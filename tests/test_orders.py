@@ -110,7 +110,7 @@ def test_real_recording_checkout(tmp_path):
     client = TestClient(create_app(tmp_path))
     result = create(client, ranges=[rng(0, 2)], delivery='combined')
     assert result.status_code == 201, result.text
-    assert result.json()['price_cents'] == 500
+    assert result.json()['price_cents'] == 17
 
 
 def test_concurrent_initialization_reuses_store(tmp_path, monkeypatch):

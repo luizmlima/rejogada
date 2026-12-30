@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from backend.admin import ASSETS, SECURITY, STATUSES, snapshot, register_order_status, PAID_CENTS_SQL
 from backend.admin_auth import load_credentials, verify
-from backend.orders import OrderStore
+from backend.orders import OrderStore, OrderConflict, OrderCapacity
 from backend.public_security import PublicGuard, safe_validation_error
 from recorder.continuous import ARENA_ZONE
 from recorder.settings import Settings, load_settings, save_settings
@@ -35,14 +35,17 @@ class OperationalSettings(BaseModel):
     start: str
     end: str
     maintenance: str
+    weekend_start: str | None = None
 
 
-def create_admin_app(storage=Path('storage'), *, testing=False):
+def create_admin_app(storage=Path('storage'), *, testing=False, local_port=8001):
+    if not isinstance(local_port, int) or not 1 <= local_port <= 65535:
+        raise ValueError('Invalid local admin port')
     storage=Path(storage).resolve()
-    app=FastAPI(title='Arena Replay Admin',docs_url=None,redoc_url=None,openapi_url=None)
+    app=FastAPI(title='Rejogada Admin',docs_url=None,redoc_url=None,openapi_url=None)
     app.add_exception_handler(RequestValidationError, safe_validation_error)
     app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost']+(['testserver'] if testing else []))
-    origins={'http://127.0.0.1:8001','http://localhost:8001'} | ({'http://testserver'} if testing else set())
+    origins={f'http://127.0.0.1:{local_port}',f'http://localhost:{local_port}'} | ({'http://testserver'} if testing else set())
     state_lock=Lock(); store_lock=Lock(); sessions={}; failures=[]; store=None
     def get_store():
         nonlocal store
@@ -138,24 +141,48 @@ def create_admin_app(storage=Path('storage'), *, testing=False):
             filters.append('created_at >= ?');args.append(datetime.combine(start,datetime.min.time(),ARENA_ZONE).astimezone(UTC).isoformat())
         if end:
             filters.append('created_at < ?');args.append(datetime.combine(end+timedelta(days=1),datetime.min.time(),ARENA_ZONE).astimezone(UTC).isoformat())
-        if status: filters.append('effective_status(status, ready_at, created_at) = ?');args.append(status)
+        if status: filters.append('(CASE WHEN payment_hold=1 THEN status ELSE effective_status(status, ready_at, created_at) END) = ?');args.append(status)
         if court: filters.append("json_extract(selection, '$.court') = ?");args.append(court)
         where=' WHERE '+' AND '.join(filters) if filters else ''
         now = datetime.now(UTC)
         with get_store().connection() as db:
             db.execute('BEGIN')
             register_order_status(db, now)
-            summary=db.execute(f"SELECT COUNT(*) n, COALESCE(SUM({PAID_CENTS_SQL}),0) paid FROM orders"+where,args).fetchone()
+            summary=db.execute(f"SELECT COUNT(*) n, COALESCE(SUM(CASE WHEN payment_source!='pix_live' THEN {PAID_CENTS_SQL} ELSE 0 END),0) paid, COALESCE(SUM(CASE WHEN payment_source='pix_live' THEN {PAID_CENTS_SQL} ELSE 0 END),0) live FROM orders"+where,args).fetchone()
             rows=db.execute('SELECT * FROM orders'+where+' ORDER BY created_at DESC,id DESC LIMIT 20 OFFSET ?',args+[(page-1)*20]).fetchall()
         data=[{k:v for k,v in OrderStore.public(row, now=now).items() if k!='ranges'} for row in rows]
-        return response({'orders':data,'total':summary['n'],'simulated_paid_cents':summary['paid'],'page':page,'page_size':20})
+        return response({'orders':data,'total':summary['n'],'simulated_paid_cents':summary['paid'],'live_paid_cents':summary['live'],'page':page,'page_size':20})
     @app.get('/api/admin/orders/{identifier}')
     def detail(request: Request,identifier: UUID):
         auth(request)
         with get_store().connection() as db:
             row=db.execute('SELECT * FROM orders WHERE id=?',(str(identifier),)).fetchone()
         if row is None: raise HTTPException(404,'Pedido não encontrado.')
-        return response(OrderStore.public(row))
+        with get_store().connection() as db:
+            events = [dict(event) for event in db.execute('SELECT event,created_at FROM order_events WHERE order_id=? ORDER BY id DESC LIMIT 20', (str(identifier),))]
+            pix = None
+            for table, label in (('pix_live','production'), ('pix_sandbox','sandbox')):
+                if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                    payment = db.execute(f'SELECT state,provider_id,payment_id FROM {table} WHERE order_id=?', (str(identifier),)).fetchone()
+                    if payment:
+                        pix = dict(payment) | {'environment': label}
+                        break
+        return response(OrderStore.public(row) | {'payment_source': row['payment_source'], 'payment_hold': bool(row['payment_hold']),
+                        'export_failures': row['export_failures'], 'export_retry_at': row['export_retry_at'],
+                        'can_requeue': OrderStore.can_admin_requeue(row), 'pix_admin': pix, 'events': events})
+    @app.post('/api/admin/orders/{identifier}/requeue')
+    def requeue(request: Request, identifier: UUID):
+        auth(request)
+        try:
+            order = get_store().admin_requeue(identifier)
+        except OrderConflict as exc:
+            raise HTTPException(409, str(exc)) from None
+        except OrderCapacity as exc:
+            raise HTTPException(503, str(exc), headers={'Retry-After':'60'}) from None
+        if order is None:
+            raise HTTPException(404, 'Pedido não encontrado.')
+        LOG.info('Administrative export retry for %s', identifier)
+        return response(order)
     app.add_middleware(PublicGuard)
     return app
 

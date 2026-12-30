@@ -139,3 +139,11 @@ def test_admin_new_navigation_is_local_and_authenticated(tmp_path):
         assert f'id="{name}"' in html
     assert client.get('/api/admin/orders?status=expired').status_code == 401
     assert client.put('/api/admin/settings', headers=AUTH, json={'start':'18:00','end':'00:00','maintenance':'04:00'}).status_code == 401
+
+
+def test_admin_custom_local_port(tmp_path):
+    provision(tmp_path, PASSWORD)
+    client = TestClient(create_admin_app(tmp_path, testing=True, local_port=18765))
+    assert client.post('/api/admin/login', headers={'Origin':'http://127.0.0.1:8001'}, json={'password':PASSWORD}).status_code == 403
+    assert client.post('/api/admin/login', headers={'Origin':'http://127.0.0.1:18765'}, json={'password':PASSWORD}).status_code == 200
+    assert client.get('/api/admin/overview').status_code == 200

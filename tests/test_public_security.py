@@ -88,7 +88,7 @@ def test_normal_public_quote(tmp_path, monkeypatch):
     start = datetime(2026,11,26,tzinfo=UTC)
     monkeypatch.setattr('backend.main.load_catalog', lambda *_: [Segment(tmp_path/'a.ts',start,start+timedelta(seconds=60))])
     client = TestClient(create_app(tmp_path,public_mode=True,test_payments=False))
-    assert client.post('/api/courts/court01/quote',json={'ranges':[{'start':start.isoformat(),'end':(start+timedelta(seconds=15)).isoformat()}]}).json()['price_cents'] == 500
+    assert client.post('/api/courts/court01/quote',json={'ranges':[{'start':start.isoformat(),'end':(start+timedelta(seconds=15)).isoformat()}]}).json()['price_cents'] == 125
 
 
 def test_concurrency_rejection_and_release():

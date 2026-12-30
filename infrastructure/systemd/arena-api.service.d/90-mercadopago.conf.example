@@ -1,0 +1,4 @@
+[Service]
+# Store root-only secrets outside Git. Keep ARENA_MP_ACCEPT_NEW=0 until
+# the exact public webhook path and protected checkout are verified.
+EnvironmentFile=/etc/arena-replay/mercadopago.env

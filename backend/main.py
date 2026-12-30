@@ -1,6 +1,6 @@
 """Local-only API prototype. Do not expose to the public internet."""
 from contextlib import asynccontextmanager, ExitStack
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,19 +12,33 @@ import os
 import time
 
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, UUID4
 
 from backend.pix_webhook import valid_signature
+from backend.pix_live import MercadoPagoProduction, LivePixService
 from backend.orders import OrderCapacity, OrderConflict, OrderStore
 from backend.pix_sandbox import PixService, PixError, require_sandbox, MARKER, AMOUNT_CENTS
 from backend.public_security import (PublicGuard, private_file, safe_validation_error,
                                      preview_capacity, PREVIEW_TTL_SECONDS)
+from backend.preview_cache import PreviewCache
+from backend.preview_warm import warm_ranges
+from backend.preview_upload import PreviewUploads
+from backend.r2_cache import make_cache
+from backend.speculative import Speculative
+from backend.catalog_cache import CatalogCache
+from recorder.deployment import StorageUnavailable, require_recording_capacity
+from backend.media_delivery import MediaDelivery
 from backend.fulfillment import Tickets, filenames, worker, worker_lease
-from recorder.catalog import CatalogError, export_ranges, load_catalog, select_range, utc
+from backend.order_upload import upload_loop
+from recorder.catalog import CatalogError, StartupPending, export_ranges, load_catalog, select_range, utc
 from recorder.continuous import ARENA_ZONE, COURTS
 from video_worker import ClipRange, generate_preview
+from video_worker.processor import generate_preview_pieces
+from video_worker.encoding import background_video, VideoBusy
+from recorder.substreams import alternate_pieces
+from video_worker.thumbnail import generate_thumbnail
 from recorder.storage_lock import StorageBusy, storage_lock
 
 log = logging.getLogger(__name__)
@@ -36,6 +50,10 @@ class TimeRange(BaseModel):
     end: datetime
 
 
+class PreviewRequest(TimeRange):
+    kind: Literal["video", "still"] = "video"
+
+
 class QuoteRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     mode: Literal['replay', 'full_hour'] = 'replay'
@@ -45,64 +63,117 @@ class QuoteRequest(BaseModel):
 class OrderRequest(QuoteRequest):
     model_config = ConfigDict(extra='forbid')
     delivery: Literal['combined', 'individual', 'both'] = 'combined'
+    quality: Literal['original', 'social'] = 'original'
+
+
+class PixRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(max_length=254)
 
 
 def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = None,
-               public_mode: bool | None = None, pix_provider=None, pix_webhook_secret: str | None = None) -> FastAPI:
+               public_mode: bool | None = None, pix_provider=None, pix_webhook_secret: str | None = None,
+               recording_window_hours: int | None = None,
+               trust_cloudflare: bool = False, catalog_cache_seconds: float = 0,
+               expose_docs: bool = True, cloud=None) -> FastAPI:
     storage = Path(storage).resolve()
     enabled = os.getenv('ARENA_TEST_PAYMENTS') == '1' if test_payments is None else test_payments
     public_mode = os.getenv('ARENA_PUBLIC_MODE') == '1' if public_mode is None else public_mode
     if public_mode and enabled:
         raise RuntimeError('Public mode cannot be combined with simulated payments.')
     pix_enabled = pix_provider is not None
-    if pix_enabled:
+    pix_live = isinstance(pix_provider, MercadoPagoProduction)
+    if pix_live:
+        if enabled or public_mode or not pix_webhook_secret or (storage / MARKER).exists():
+            raise RuntimeError("Production Pix requires a protected, non-simulated pilot with webhook authentication")
+    elif pix_enabled:
         if enabled or public_mode:
             raise RuntimeError('Pix sandbox cannot be combined with public or simulated mode')
         require_sandbox(storage)
     elif (storage / MARKER).exists():
         raise RuntimeError('Sandbox storage requires explicit Pix sandbox mode')
     if pix_webhook_secret and not pix_enabled:
-        raise RuntimeError('Webhook secret requires sandbox mode')
+        raise RuntimeError('Webhook secret requires Pix mode')
     fulfill_enabled = enabled or pix_enabled
+    # Explicit cloud instance for isolated integration tests; actual credentials opt-in.
+    cloud = cloud if cloud is not None else make_cache(storage)
+    preview_uploads = PreviewUploads(cloud) if cloud is not None else None
+    if cloud is not None and recording_window_hours != 48:
+        raise ValueError("R2 requires the bounded 48-hour pilot")
+    speculative = None
+    speculate_enabled = fulfill_enabled and os.getenv("ARENA_SPECULATIVE_EXPORT", "0") == "1"
     pix = None
     tickets = Tickets()
+    preview_tickets = Tickets()
+    if recording_window_hours is not None and recording_window_hours <= 0:
+        raise ValueError("Recording window must be positive")
+    public_window = timedelta(hours=recording_window_hours) if recording_window_hours is not None else None
+
+    def cutoff():
+        return datetime.now(UTC) - public_window if public_window is not None else None
+
+    def preview_result(identifier, start):
+        url = f"/api/previews/{identifier}"
+        if public_window is not None:
+            expires = min(int((start + public_window).timestamp()), int(time.time()) + PREVIEW_TTL_SECONDS)
+            signature = preview_tickets.signature(identifier, "preview", expires)
+            url += f"?expires={expires}&signature={signature}"
+        result = {"id": str(identifier), "url": url, "watermarked": True}
+        if cloud is not None:
+            result["local_url"] = url + ("&" if "?" in url else "?") + "local=1"
+        return result
+    media = MediaDelivery()
 
     @asynccontextmanager
-    async def lifespan(app):
+    async def operation_lifespan(app):
         # Acquire ownership before recovering interrupted jobs; a second API
         # instance must never reset jobs that an active worker still owns.
-        nonlocal pix
+        nonlocal pix, speculative
         with ExitStack() as owner:
             if fulfill_enabled:
                 owner.enter_context(worker_lease(storage))
             with storage_lock(storage):
                 store = order_store()
                 if pix_enabled:
-                    pix = PixService(store, pix_provider)
+                    pix = (LivePixService if pix_live else PixService)(store, pix_provider)
                     pix.recover()
                 if fulfill_enabled:
                     store.recover_interrupted()
-            if not fulfill_enabled:
-                yield
-                return
+                if fulfill_enabled:
+                    with store.connection() as db:
+                        has_spec = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='speculative'").fetchone()
+                    if speculate_enabled or has_spec:
+                        speculative = Speculative(store, enabled=speculate_enabled)
             stop = Event()
-            thread = Thread(target=worker, args=(storage, store, stop), daemon=True)
-            thread.start()
+            worker_args = (storage, store, stop)
+            if speculative is not None or cloud is not None:
+                worker_args += (speculative, cloud)
+            thread = Thread(target=worker, args=worker_args, daemon=True) if fulfill_enabled else None
             reconciliation = Thread(target=pix.loop, args=(storage, stop), daemon=True) if pix is not None else None
-            if reconciliation:
-                reconciliation.start()
+            warmer = Thread(target=warm_loop, args=(stop,), daemon=True) if warm_enabled else None
+            cloud_thread = Thread(target=cloud_loop, args=(store, stop), daemon=True) if cloud is not None else None
+            preview_thread = Thread(target=preview_uploads.run, args=(storage, stop), daemon=True) if preview_uploads is not None else None
+            for task in (thread, reconciliation, warmer, cloud_thread, preview_thread):
+                if task:
+                    task.start()
             try:
                 yield
             finally:
                 stop.set()
-                thread.join()
-                if reconciliation:
-                    reconciliation.join()
+                for task in (thread, reconciliation, warmer, cloud_thread, preview_thread):
+                    if task:
+                        task.join()
 
-    app = FastAPI(title='Arena Replay', version='0.3.0', description='Local prototype. Test payments only; never expose to the public internet.', lifespan=lifespan,
-                  docs_url=None if public_mode else "/docs",
-                  redoc_url=None if public_mode else "/redoc",
-                  openapi_url=None if public_mode else "/openapi.json")
+    @asynccontextmanager
+    async def lifespan(app):
+        async with media.telemetry(storage), operation_lifespan(app):
+            yield
+
+    show_docs = expose_docs and not public_mode
+    app = FastAPI(title='Rejogada', version='0.3.0', description='Local prototype. Test payments only; never expose to the public internet.', lifespan=lifespan,
+                  docs_url="/docs" if show_docs else None,
+                  redoc_url="/redoc" if show_docs else None,
+                  openapi_url="/openapi.json" if show_docs else None)
 
     class StorageMiddleware:
         def __init__(self, app):
@@ -125,9 +196,15 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
 
     app.add_exception_handler(RequestValidationError, safe_validation_error)
     app.add_middleware(StorageMiddleware)
-    app.add_middleware(PublicGuard, public_mode=public_mode)
+    app.add_middleware(PublicGuard, public_mode=public_mode, media=media, trust_cloudflare=trust_cloudflare)
     previews = storage / 'previews' / 'api'
     preview_lock = Lock()
+    preview_waiter_lock = Lock()
+    preview_waiters = 0
+    parallel_hits = os.environ.get('ARENA_PREVIEW_PARALLEL_HITS') == '1'
+    reuse_previews = os.environ.get("ARENA_PREVIEW_REUSE", "1") == "1"
+    warm_enabled = reuse_previews and os.environ.get('ARENA_PREVIEW_WARM', '0') == '1'
+    preview_cache = PreviewCache(storage, previews, max_entries=8192 if warm_enabled else 4096)
     # Initialize the store only once per app, even on concurrent first requests.
     # The store opens a separate SQLite connection for each operation.
     store_lock = Lock()
@@ -140,10 +217,14 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 cached_store = OrderStore(storage / 'database' / 'orders.sqlite3')
             return cached_store
 
-    def catalog(court: str):
+    catalog_cache = CatalogCache(COURTS, ttl=catalog_cache_seconds)
+
+    def catalog(court: str, *, listing=False):
         if court not in COURTS:
             raise HTTPException(404, 'Unknown court')
         try:
+            if listing:
+                return catalog_cache.get(court, lambda: load_catalog(storage / 'recordings', court))
             return load_catalog(storage / 'recordings', court)
         except (CatalogError, OSError):
             log.exception('Catalog unavailable')
@@ -152,7 +233,10 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
     def validate(segments, ranges):
         try:
             ordered = sorted((utc(r.start), utc(r.end)) for r in ranges)
+            earliest = cutoff()
             for index, (start, end) in enumerate(ordered):
+                if earliest is not None and start < earliest:
+                    raise CatalogError("Gravações disponíveis para consulta por até 48 horas.")
                 if end - start < timedelta(seconds=1):
                     raise CatalogError('Each range must be at least one second.')
                 if index and start < ordered[index - 1][1]:
@@ -180,21 +264,31 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         return [{'id': court, 'name': f'Quadra {i:02d}'} for i, court in enumerate(COURTS, 1)]
 
     @app.get('/api/courts/{court}/recordings')
-    def recordings(court: str, day: date | None = None):
+    def recordings(court: str, day: date | None = None, compact: bool = False):
         if day == date.max:
             raise HTTPException(422, "Invalid recording day")
-        segments = catalog(court)
+        segments = catalog(court, listing=True)
         intervals = []
+        earliest = cutoff()
+        # Preserve the legacy response by default. For the mobile timeline,
+        # coalesce only exactly touching intervals, never bridge recording gaps.
         for segment in segments:
             start = segment.start.astimezone(ARENA_ZONE)
             end = segment.end.astimezone(ARENA_ZONE)
+            if earliest is not None:
+                start = max(start, earliest.astimezone(ARENA_ZONE))
+                if start >= end:
+                    continue
             if day is not None:
                 begin = datetime.combine(day, datetime.min.time(), ARENA_ZONE)
                 finish = begin + timedelta(days=1)
                 start, end = max(start, begin), min(end, finish)
                 if start >= end:
                     continue
-            intervals.append({'start': start.isoformat(), 'end': end.isoformat()})
+            if compact and intervals and intervals[-1]['end'] == start.isoformat():
+                intervals[-1]['end'] = end.isoformat()
+            else:
+                intervals.append({'start': start.isoformat(), 'end': end.isoformat()})
         return {'court': court, 'estimated_timestamps': True, 'segments': intervals}
 
     @app.post('/api/courts/{court}/quote')
@@ -211,7 +305,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         else:
             if elapsed > timedelta(hours=1):
                 raise HTTPException(422, 'Replay selections are limited to 60 minutes in this prototype.')
-            cents = max(500, int((Decimal(micros) * 500 / 60_000_000).quantize(Decimal('1'), rounding=ROUND_HALF_UP)))
+            cents = int((Decimal(micros) * 500 / 60_000_000).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
         return {'mode': mode, 'duration_seconds': micros / 1_000_000, 'price_cents': cents, 'currency': 'BRL'}
 
     @app.post('/api/courts/{court}/orders', status_code=201)
@@ -226,6 +320,9 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             raise HTTPException(422, str(exc)) from None
         original = {'court': court, 'mode': request.mode, 'delivery': request.delivery,
                     'ranges': [{'start': a.isoformat(), 'end': b.isoformat()} for a, b in ordered]}
+        # Omit the default profile to preserve existing idempotent checkout tokens.
+        if request.quality == 'social':
+            original['quality'] = 'social'
         mode = effective_mode(request.mode, ordered)
         selection = original | {'mode': mode, 'delivery': 'combined' if mode == 'full_hour' else request.delivery}
         try:
@@ -241,11 +338,23 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             existing = store.existing(x_order_token, selection)
             if existing is not None:
                 return existing
-            return store.create(x_order_token, selection, quote(court, request))
+            order = store.create(x_order_token, selection, quote(court, request))
+            if enabled and speculate_enabled and speculative is not None:
+                speculative.schedule(order)
+            return order
         except OrderCapacity as exc:
             raise HTTPException(503, str(exc), headers={'Retry-After': '60'}) from None
         except OrderConflict as exc:
             raise HTTPException(409, str(exc)) from None
+
+    @app.post('/api/orders/recover')
+    def recover_order(x_order_token: UUID4 = Header()):
+        order = order_store().recover(x_order_token)
+        if order is None:
+            raise HTTPException(404, 'Order not found')
+        if pix is not None:
+            order['pix'] = pix.public(order['id'])
+        return order
 
     @app.get('/api/orders/{identifier}')
     def get_order(identifier: UUID, x_order_token: UUID4 = Header()):
@@ -258,19 +367,24 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
 
     @app.get('/api/checkout/config')
     def checkout_config():
+        if pix_live:
+            return {'test_payments': False, 'pix_production': True, 'pix_accept_new': pix_provider.accept_new, 'pix_max_cents': pix_provider.max_cents}
         return {'test_payments': enabled} | ({'pix_sandbox': True, 'pix_fixture_cents': AMOUNT_CENTS} if pix_enabled else {})
 
     @app.post('/api/orders/{identifier}/pix')
-    def start_pix(identifier: UUID, x_order_token: UUID4 = Header()):
+    def start_pix(identifier: UUID, x_order_token: UUID4 = Header(), payment: PixRequest | None = None):
         if pix is None:
-            raise HTTPException(404, 'Pix sandbox disabled')
+            raise HTTPException(404, 'Pix disabled')
         try:
-            order = pix.start(identifier, x_order_token)
+            order = pix.start(identifier, x_order_token, payment.email if payment else None)
         except PixError as exc:
             raise HTTPException(409, str(exc)) from None
         if order is None:
             raise HTTPException(404, 'Order not found')
-        return order | {'pix': pix.public(str(identifier))}
+        intent = pix.public(str(identifier))
+        if speculate_enabled and speculative is not None and intent and intent['state'] == 'pending' and (intent['qr_code'] or intent['qr_code_base64']):
+            speculative.schedule(order)
+        return order | {'pix': intent}
 
     @app.post('/api/pix/webhook')
     def pix_webhook(request: Request):
@@ -280,9 +394,13 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         signatures = request.headers.getlist('x-signature')
         request_ids = request.headers.getlist('x-request-id')
         if (len(ids) != 1 or len(signatures) != 1 or len(request_ids) != 1
-                or not valid_signature(pix_webhook_secret, ids[0], request_ids[0], signatures[0])):
+                or not valid_signature(pix_webhook_secret, ids[0], request_ids[0], signatures[0], production=pix_live)):
             raise HTTPException(401, 'Invalid notification')
+        if pix_live and request.query_params.getlist('type') != ['order']:
+            raise HTTPException(401, 'Invalid notification type')
         pix.notification(ids[0])
+        if pix_live:
+            log.info('Authenticated Mercado Pago order notification received')
         return {'received': True}
 
     @app.post('/api/orders/{identifier}/simulate-payment')
@@ -317,11 +435,14 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             size = path.stat().st_size
             if size <= 0:
                 raise HTTPException(404, 'Download unavailable')
-            files.append({'name': name, 'url': tickets.issue(identifier, name, deadline), 'size_bytes': size})
+            item = {'name': name, 'url': tickets.issue(identifier, name, deadline), 'size_bytes': size}
+            if cloud is not None:
+                item['local_url'] = item['url'] + '&local=1'
+            files.append(item)
         return files
 
     @app.get('/api/downloads/{identifier}/{filename}')
-    def download(identifier: UUID, filename: str, expires: int, signature: str):
+    def download(identifier: UUID, filename: str, expires: int, signature: str, local: bool = False):
         if not tickets.valid(identifier, filename, expires, signature):
             raise HTTPException(404, 'Download unavailable')
         order = order_store().ready(identifier)
@@ -330,51 +451,182 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         path = storage / 'exports' / 'orders' / str(identifier) / filename
         if not private_file(storage, path):
             raise HTTPException(404, 'Download unavailable')
+        if cloud is not None and not local:
+            url = cloud.order_url(identifier, path, min(expires, datetime.fromisoformat(order['download_expires_at']).timestamp()))
+            if url:
+                return RedirectResponse(url, status_code=307, headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
         return FileResponse(path, media_type='video/mp4', filename=filename,
                             headers={'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'})
 
-    @app.post('/api/courts/{court}/preview')
-    def preview(court: str, request: TimeRange):
-        segments = catalog(court)
-        ranges = validate(segments, [request])
-        if ranges[0][1] - ranges[0][0] > timedelta(seconds=60):
-            raise HTTPException(422, 'Preview is limited to 60 seconds in this prototype.')
-        if not preview_lock.acquire(blocking=False):
-            raise HTTPException(429, 'Another preview is being generated.', headers={'Retry-After': '5'})
-        try:
-            if previews.is_symlink() or previews.parent.is_symlink():
-                raise HTTPException(503, 'Preview storage unavailable')
-            previews.mkdir(parents=True, exist_ok=True)
-            if not preview_capacity(previews):
-                raise HTTPException(503, 'Preview storage temporarily unavailable')
-            identifier = uuid4()
-            output = previews / f'{identifier}.mp4'
-            pieces = select_range(segments, *ranges[0])
-            if os.environ.get('ARENA_PREVIEW_SINGLE_PASS', '1') == '1' and len(pieces) == 1:
-                piece = pieces[0]
+    def encode_preview(court, segments, ranges, pieces, output, still):
+        if still:
+            piece = pieces[0]
+            generate_thumbnail(piece.segment.path, output, offset=piece.start)
+            return
+        # The alternate stream is opt-in per calibrated court. Never use it to
+        # authorize a range or to export a paid order.
+        alternate = alternate_pieces(storage, court, *ranges[0])
+        def encode(source_pieces):
+            if os.environ.get('ARENA_PREVIEW_SINGLE_PASS', '1') == '1' and len(source_pieces) == 1:
+                piece = source_pieces[0]
                 generate_preview(piece.segment.path, output, clip=ClipRange(piece.start, piece.end))
+            elif os.environ.get('ARENA_PREVIEW_MULTIPASS', '1') == '0':
+                generate_preview_pieces(source_pieces, output)
             else:
                 with TemporaryDirectory(prefix='api-preview-', dir=previews) as temp:
                     raw = export_ranges(segments, ranges, Path(temp) / 'raw.mp4')
                     generate_preview(raw, output)
-            if not preview_capacity(previews):
+        if alternate is not None:
+            try:
+                if len(alternate) > 1:
+                    generate_preview_pieces(alternate, output)
+                else:
+                    piece = alternate[0]
+                    generate_preview(piece.segment.path, output, clip=ClipRange(piece.start, piece.end))
+                log.info('Secondary preview encoded: %s', court)
+                return
+            except VideoBusy:
+                raise
+            except (OSError, ValueError, RuntimeError):
+                output.unlink(missing_ok=True)
+                log.warning('Secondary preview unavailable; using original: %s', court)
+        encode(pieces)
+
+    def prepare_preview(court, segments, ranges, *, still=False, background=False):
+        nonlocal preview_waiters
+        if previews.is_symlink() or previews.parent.is_symlink():
+            raise HTTPException(503, 'Preview storage unavailable')
+        pieces = select_range(segments, *ranges[0])
+        if any(not private_file(storage, piece.segment.path) for piece in pieces):
+            raise HTTPException(404, 'Recording unavailable')
+        key = preview_cache.key(court, pieces) if reuse_previews else None
+        extension = 'jpg' if still else 'mp4'
+        if still and key is not None:
+            key = ('still', key)
+        # Already prepared media must not wait behind an unrelated warm encode.
+        cached = preview_cache.lookup(key, extension=extension)
+        if cached is not None:
+            return cached, False
+        if background:
+            with preview_waiter_lock:
+                acquired = preview_waiters == 0 and preview_lock.acquire(blocking=False)
+        elif parallel_hits:
+            # The ASGI guard still bounds admitted requests to ten. Only cache
+            # misses wait in workers; warmed hits can complete independently.
+            with preview_waiter_lock:
+                preview_waiters += 1
+            try:
+                acquired = preview_lock.acquire(timeout=60)
+            finally:
+                with preview_waiter_lock:
+                    preview_waiters -= 1
+        else:
+            acquired = preview_lock.acquire(blocking=False)
+        if not acquired:
+            raise HTTPException(429, 'Another preview is being generated.', headers={'Retry-After': '5'})
+        output = None
+        try:
+            previews.mkdir(parents=True, exist_ok=True)
+            cached = preview_cache.lookup(key, extension=extension)
+            if cached is not None:
+                return cached, False
+            try:
+                require_recording_capacity(storage)
+            except StorageUnavailable:
+                raise HTTPException(503, "Recording storage reserve protected") from None
+            if not (preview_capacity(previews, reserve_bytes=512*1024**2) if background else preview_capacity(previews)):
+                raise HTTPException(503, 'Preview storage temporarily unavailable')
+            identifier = uuid4()
+            output = previews / f'{identifier}.{extension}'
+            encode_preview(court, segments, ranges, pieces, output, still)
+            if not (preview_capacity(previews, reserve_bytes=512*1024**2) if background else preview_capacity(previews)):
                 output.unlink(missing_ok=True)
                 raise HTTPException(503, 'Preview storage temporarily unavailable')
-            return {'id': str(identifier), 'url': f'/api/previews/{identifier}', 'watermarked': True}
-        except (ValueError, RuntimeError, OSError):
-            log.exception('Preview generation failed')
-            raise HTTPException(503, 'Could not generate preview') from None
+            current_key = preview_cache.key(court, pieces)
+            if still and current_key is not None:
+                current_key = ('still', current_key)
+            if key is not None and key == current_key:
+                preview_cache.remember(key, identifier)
+            return identifier, True
+        except Exception:
+            if output is not None:
+                output.unlink(missing_ok=True)
+            raise
         finally:
             preview_lock.release()
 
+    def cloud_loop(store, stop):
+        upload_loop(storage, store, cloud, stop)
+
+    def warm_loop(stop):
+        # Only recent finalized blocks; never walk the entire 48h after restart.
+        log.info('Preview warming enabled')
+        cursor = 0
+        while not stop.wait(1):
+            court = COURTS[cursor % len(COURTS)]
+            cursor += 1
+            try:
+                with storage_lock(storage), background_video():
+                    segments = load_catalog(storage / 'recordings', court)
+                    now = datetime.now(UTC)
+                    for start, end in warm_ranges(segments, now):
+                        if stop.is_set():
+                            break
+                        try:
+                            identifier, generated = prepare_preview(court, segments, [(start, end)], background=True)
+                            if cloud is not None:
+                                preview_uploads.offer(identifier, previews/f"{identifier}.mp4", start)
+                        except CatalogError:
+                            continue
+                        if generated:
+                            log.info('Warm preview ready: %s %s', court, start.isoformat())
+                            break
+            except (StorageBusy, VideoBusy, HTTPException, StartupPending):
+                pass
+            except (OSError, ValueError, RuntimeError):
+                log.exception('Optional preview warming failed; main service continues')
+                stop.wait(5)
+
+    @app.post('/api/courts/{court}/preview')
+    def preview(court: str, request: PreviewRequest):
+        segments = catalog(court)
+        ranges = validate(segments, [request])
+        still = request.kind == 'still'
+        if still and ranges[0][1] - ranges[0][0] != timedelta(seconds=1):
+            raise HTTPException(422, 'Still preview requires a one-second interval.')
+        if ranges[0][1] - ranges[0][0] > timedelta(seconds=60):
+            raise HTTPException(422, 'Preview is limited to 60 seconds in this prototype.')
+        try:
+            identifier, generated = prepare_preview(court, segments, ranges, still=still)
+            if cloud is not None and not still:
+                path = previews/f"{identifier}.mp4"
+                if not cloud.publish_preview(identifier, path, ranges[0][0], demand=True):
+                    preview_uploads.offer(identifier, path, ranges[0][0], demand=True)
+            result = preview_result(identifier, ranges[0][0])
+            if os.environ.get('ARENA_PREVIEW_DIAGNOSTICS') == '1':
+                result['cache_hit'] = not generated
+            return result
+        except (ValueError, RuntimeError, OSError):
+            log.exception('Preview generation failed')
+            raise HTTPException(503, 'Could not generate preview') from None
+
     @app.get('/api/previews/{identifier}')
-    def get_preview(identifier: UUID):
+    def get_preview(identifier: UUID, expires: int | None = None, signature: str | None = None, local: bool = False):
+        if public_window is not None and (expires is None or signature is None or not preview_tickets.valid(identifier, "preview", expires, signature)):
+            raise HTTPException(404, "Preview not found")
         path = previews / f'{identifier}.mp4'
+        if not private_file(storage, path):
+            path = previews / f'{identifier}.jpg'
         if not private_file(storage, path) or path.stat().st_mtime <= time.time() - PREVIEW_TTL_SECONDS:
             raise HTTPException(404, 'Preview not found')
-        return FileResponse(path, media_type='video/mp4', headers={'Cache-Control': 'no-store'})
+        if cloud is not None and not local and path.suffix == '.mp4' and expires is not None:
+            url = cloud.preview_url(identifier, expires)
+            if url:
+                return RedirectResponse(url, status_code=307, headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+        return FileResponse(path, media_type='image/jpeg' if path.suffix == '.jpg' else 'video/mp4',
+                            headers={'Cache-Control': 'no-store'})
 
     return app
 
 
-app = create_app()
+app = create_app(recording_window_hours=48)

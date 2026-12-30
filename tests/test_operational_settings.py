@@ -13,7 +13,7 @@ import time
 def local(day,h,m=0):return datetime(2026,12,day,h,m,tzinfo=ARENA_ZONE)
 
 def test_config_defaults_and_atomic_save(tmp_path):
-    assert load_settings(tmp_path)==Settings()
+    assert load_settings(tmp_path)==Settings(weekend_start='15:00')
     s=Settings('20:00','02:00','04:00');save_settings(tmp_path,s);assert load_settings(tmp_path)==s
     w=RecordingWindow(parse_wall_time(s.start),parse_wall_time(s.end))
     assert w.includes(local(1,21)) and not w.includes(local(1,18)) and not w.includes(local(2,2))
@@ -93,3 +93,36 @@ def test_session_expires(tmp_path,monkeypatch):
     c=admin(tmp_path);assert login(c).status_code==200
     future=time.monotonic()+1801;monkeypatch.setattr(mod.time,'monotonic',lambda:future)
     assert c.get('/api/admin/overview').status_code==401
+
+
+def test_weekly_schedule_and_legacy(tmp_path):
+    s=load_settings(tmp_path)
+    for day,start in [(25,17),(26,15),(27,15),(28,17)]:
+        assert not s.includes(local(day,start-1,59))
+        assert s.includes(local(day,start))
+        assert s.includes(local(day,23,59))
+        assert not s.includes(local(day,0))
+        assert eligible(local(day,4),s)
+        assert not eligible(local(day,start-1,45),s)
+    path=tmp_path/'config'/'operations.json'
+    path.parent.mkdir()
+    path.write_text('{"start":"18:00","end":"00:00","maintenance":"04:00"}')
+    assert load_settings(tmp_path).start_for(local(26,0).date())=='18:00'
+    save_settings(tmp_path,s)
+    assert load_settings(tmp_path)==s
+
+
+def test_weekend_overnight_and_maintenance():
+    s=Settings('20:00','02:00','04:00', '15:00')
+    assert s.includes(local(28,1,59)) and not s.includes(local(28,2))
+    assert not s.includes(local(28,15))
+    assert not eligible(local(26,14,45),s)
+    assert eligible(local(26,14,44),s)
+
+
+def test_weekend_admin_save(tmp_path):
+    c=admin(tmp_path);assert login(c).status_code==200
+    body={'start':'17:00','weekend_start':'15:00','end':'00:00','maintenance':'04:00'}
+    assert c.put('/api/admin/settings',headers=AUTH,json=body).status_code==200
+    assert load_settings(tmp_path).weekend_start=='15:00'
+    assert c.put('/api/admin/settings',headers=AUTH,json=body|{'weekend_start':'03:00'}).status_code==422

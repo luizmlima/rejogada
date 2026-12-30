@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import logging
+import os
 import shutil
 import signal
 import subprocess
@@ -17,7 +18,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from recorder.storage_lock import StorageBusy, storage_lock
-from recorder.settings import load_settings
+from recorder.settings import Settings, load_settings
 from recorder.health import publish
 from recorder.deployment import StorageUnavailable, require_recordings_mount, require_recording_capacity
 
@@ -61,6 +62,7 @@ class Camera:
     last_progress: float = 0.0
     manifest_size: int = 0
     terminate_at: float | None = None
+    low_priority: bool = False
 
     def tick(self, root: Path, segment_seconds: int, retry_seconds: float) -> None:
         now = time.monotonic()
@@ -99,10 +101,10 @@ class Camera:
             return
         try:
             session = new_session(root, self.court)
-            self.process = subprocess.Popen(
-                ffmpeg_command(self.url, session, segment_seconds),
-                start_new_session=True,
-            )
+            command = ffmpeg_command(self.url, session, segment_seconds)
+            if self.low_priority:
+                command = ['nice', '-n', '10', *command]
+            self.process = subprocess.Popen(command, start_new_session=True)
             self.session = session
             self.last_progress = now
             self.manifest_size = 0
@@ -171,7 +173,7 @@ class RecordingSupervisor:
     root: Path
     segment_seconds: int
     retry_seconds: float
-    window: RecordingWindow | None = None
+    window: RecordingWindow | Settings | None = None
     active: bool | None = None
 
     def tick(self, now: datetime) -> None:
@@ -206,14 +208,17 @@ def main() -> int:
     root = args.root.resolve()
     def configured_window():
         settings = load_settings(root.parent)
-        return RecordingWindow(args.start or parse_wall_time(settings.start), args.end or parse_wall_time(settings.end))
+        if args.start is not None or args.end is not None:
+            return RecordingWindow(args.start or parse_wall_time(settings.start), args.end or parse_wall_time(settings.end))
+        return settings
     try:
-        window = configured_window() if args.scheduled or args.check_schedule else RecordingWindow(args.start or wall_time(18), args.end or wall_time(0))
+        window = configured_window() if args.scheduled or args.check_schedule else RecordingWindow(args.start or wall_time(17), args.end or wall_time(0))
     except ValueError as exc:
         parser.error(str(exc))
     if args.check_schedule:
         now = datetime.now(ARENA_ZONE)
-        print(f"Local time: {now.isoformat(timespec='seconds')}; window: {window.start:%H:%M}-{window.end:%H:%M}; {'OPEN' if window.includes(now) else 'CLOSED'}")
+        start, end = (window.start_for(now.date()), window.end) if isinstance(window, Settings) else (window.start.strftime("%H:%M"), window.end.strftime("%H:%M"))
+        print(f"Local time: {now.isoformat(timespec='seconds')}; window: {start}-{end}; {'OPEN' if window.includes(now) else 'CLOSED'}")
         return 0
     if args.segment_seconds < 1 or args.retry_seconds < 1:
         parser.error("segment and retry durations must be at least 1 second")
@@ -226,6 +231,18 @@ def main() -> int:
     cameras = [Camera(court, f"{args.rtsp_base.rstrip('/')}/{court}") for court in COURTS]
     supervisor = RecordingSupervisor(cameras, root, args.segment_seconds, args.retry_seconds,
                                      window if args.scheduled else None)
+    # Secondary recordings are independent and optional. Their failure never
+    # changes main-camera health or the commercial catalog.
+    from recorder.substreams import secondary_base
+    try:
+        sub_base = secondary_base()
+    except ValueError:
+        LOG.exception("Invalid secondary stream configuration; main capture continues")
+        sub_base = ''
+    sub_root = root / 'substreams'
+    secondary = [Camera(court, f"{sub_base}/{court}", low_priority=True) for court in COURTS] if sub_base else []
+    secondary_supervisor = RecordingSupervisor(secondary, sub_root, args.segment_seconds, args.retry_seconds)
+    secondary_allowed = False
     stopping = False
 
     def stop(_signum, _frame):
@@ -274,6 +291,13 @@ def main() -> int:
                 except (StorageUnavailable, OSError, ValueError) as exc:
                     LOG.error("Recording storage unavailable: %s", exc)
                     return 1
+                # Give originals a separate safety margin before optional capture.
+                if secondary:
+                    try:
+                        secondary_allowed = (not sub_root.is_symlink() and shutil.disk_usage(root).free >=
+                            (int(os.environ.get('ARENA_RECORDING_RESERVE_GIB', '0')) + 10) * 1024**3)
+                    except (OSError, ValueError):
+                        secondary_allowed = False
                 next_capacity_check = time.monotonic() + 2
             if allowed and not held:
                 try:
@@ -285,6 +309,17 @@ def main() -> int:
                     time.sleep(1)
                     continue
             supervisor.tick(now)
+            if secondary:
+                if allowed and secondary_allowed and not sub_root.is_symlink():
+                    secondary_supervisor.window = supervisor.window
+                    secondary_supervisor.tick(now)
+                elif secondary_supervisor.active:
+                    shutdown(secondary)
+                    for camera in secondary:
+                        camera.process = None
+                        camera.retry_at = 0
+                        camera.state = 'outside_window'
+                    secondary_supervisor.active = False
             if not allowed and held:
                 guard.close()
                 held = False
@@ -294,7 +329,7 @@ def main() -> int:
             time.sleep(0.25)
     finally:
         try:
-            shutdown(cameras)
+            shutdown(cameras + secondary)
         finally:
             guard.close()
             heartbeat(datetime.now(UTC), dict.fromkeys(COURTS, "offline"), running=False)

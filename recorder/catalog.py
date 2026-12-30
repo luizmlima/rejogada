@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 from dataclasses import dataclass
+from functools import lru_cache
 from datetime import UTC, datetime, timedelta
 from math import isfinite
 from pathlib import Path
@@ -16,7 +17,7 @@ from tempfile import TemporaryDirectory
 
 from recorder.continuous import ARENA_ZONE, COURTS
 from video_worker import probe_video
-from video_worker.encoding import h264_command, with_encoder
+from video_worker.encoding import h264_command, with_encoder, subprocess_command
 from video_worker.exceptions import VideoProcessingError
 
 
@@ -25,6 +26,10 @@ logger = logging.getLogger(__name__)
 
 class CatalogError(ValueError):
     """Invalid catalog, missing coverage, or failed export."""
+
+
+class StartupPending(CatalogError):
+    """The first segment needs corroboration by a second finalized segment."""
 
 
 @dataclass(frozen=True)
@@ -50,17 +55,26 @@ def utc(value: datetime) -> datetime:
 def _video_timing(path: Path) -> tuple[float, float]:
     """Read video stream start PTS and duration (seconds), not container offsets."""
     try:
+        stat = path.stat()
+        return _cached_video_timing(path, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+    except OSError as exc:
+        raise CatalogError(f"Cannot read segment timing: {path}") from exc
+
+
+@lru_cache(maxsize=2048)
+def _cached_video_timing(path: Path, device, inode, size, mtime_ns, ctime_ns):
+    try:
         output = subprocess.run(
             ["ffprobe", "-v", "error", "-select_streams", "v:0",
              "-show_entries", "stream=start_time,duration", "-of", "json", str(path)],
-            check=True, capture_output=True, text=True,
+            check=True, capture_output=True, text=True, timeout=15,
         )
         stream = json.loads(output.stdout)["streams"][0]
         start, duration = float(stream["start_time"]), float(stream["duration"])
         if not (isfinite(start) and isfinite(duration) and duration > 0):
             raise ValueError("invalid video timing")
         return start, duration
-    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, IndexError, TypeError) as exc:
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError) as exc:
         raise CatalogError(f"Cannot read segment timing: {path}") from exc
 
 
@@ -74,6 +88,8 @@ def _first_segment_begin(rows: list[tuple[Path, float, float]]) -> float:
     tolerance = 0.05  # timestamp/frame rounding; not the export duration tolerance
     if abs(deficit) <= tolerance:
         return begin
+    if deficit > 0 and len(rows) == 1:
+        raise StartupPending(f"Unverified startup timestamp discrepancy: {path}")
     if deficit > 0 and len(rows) > 1:
         next_path, next_begin, next_end = rows[1]
         if abs(next_begin - end) <= 0.000002 and _usable(next_path):
@@ -119,6 +135,8 @@ def load_catalog(root: str | Path, court: str) -> list[Segment]:
                 if finish <= start:
                     raise ValueError("segment is shorter than timestamp precision")
                 result.append(Segment(path, start, finish))
+        except StartupPending:
+            raise
         except (OSError, ValueError, csv.Error, OverflowError) as exc:
             raise CatalogError(f"Invalid manifest {manifest}: {exc}") from exc
     return sorted(result, key=lambda item: (item.start, item.end, item.path))
@@ -146,15 +164,17 @@ def select_range(segments: list[Segment], start: datetime, end: datetime) -> lis
     return pieces
 
 
-def _run(*args: str) -> None:
+def _run(*args: str, timeout=180) -> None:
     try:
-        subprocess.run(args, check=True, capture_output=True, text=True)
-    except (OSError, subprocess.CalledProcessError) as exc:
+        subprocess.run(subprocess_command(args), check=True, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
         raise CatalogError(getattr(exc, "stderr", None) or str(exc)) from exc
 
 
-def export_ranges(segments: list[Segment], ranges: list[tuple[datetime, datetime]], destination: str | Path) -> Path:
+def export_ranges(segments: list[Segment], ranges: list[tuple[datetime, datetime]], destination: str | Path, *, delivery_quality: str | None = None) -> Path:
     """Export chronological non-overlapping ranges to a silent 30 FPS MP4."""
+    if delivery_quality not in (None, 'original', 'social'):
+        raise CatalogError('Invalid delivery quality.')
     ordered = sorted((utc(a), utc(b)) for a, b in ranges)
     if not ordered:
         raise CatalogError("Select at least one range.")
@@ -175,7 +195,8 @@ def export_ranges(segments: list[Segment], ranges: list[tuple[datetime, datetime
     full_hour = len(ordered) == 1 and (ordered[0][1]-ordered[0][0]).total_seconds() == 3600
 
     def operation(encoder):
-        if full_hour and mode != 'off':
+        # Paid deliverables require an embedded watermark; stream copy cannot add it.
+        if delivery_quality is None and full_hour and mode != 'off':
             from recorder.fast_export import export_fast, FastExportError
             try:
                 result = export_fast(pieces, destination, encoder, hybrid=mode == 'hybrid',
@@ -184,12 +205,12 @@ def export_ranges(segments: list[Segment], ranges: list[tuple[datetime, datetime
                 return result
             except FastExportError as exc:
                 logger.warning('Fast export unavailable; using full exact encode: %s', exc)
-        return _export_ranges_encoded(pieces, destination, encoder)
+        return _export_ranges_encoded(pieces, destination, encoder, delivery_quality=delivery_quality)
 
     return with_encoder(operation, (CatalogError, VideoProcessingError))
 
 
-def _export_ranges_encoded(pieces: list[Piece], destination: Path, encoder: str) -> Path:
+def _export_ranges_encoded(pieces: list[Piece], destination: Path, encoder: str, *, delivery_quality: str | None = None) -> Path:
     with TemporaryDirectory(prefix="catalog-", dir=destination.parent) as tmp:
         work = Path(tmp)
         names = []
@@ -204,18 +225,31 @@ def _export_ranges_encoded(pieces: list[Piece], destination: Path, encoder: str)
             output = work / name
             filters = (f"setpts=PTS-STARTPTS,trim=start={piece.start:.6f}:end={piece.end:.6f},"
                        f"setpts=PTS-STARTPTS,scale={dimensions[0]}:{dimensions[1]},fps=30")
+            if delivery_quality == 'social':
+                ratio = min(1, 1280 / dimensions[0], 720 / dimensions[1])
+                filters += f",scale={max(2, int(dimensions[0]*ratio)//2*2)}:{max(2, int(dimensions[1]*ratio)//2*2)}"
+            if delivery_quality is not None:
+                filters += (",drawtext=text='REJOGADA':fontcolor=white@0.8:"
+                            "fontsize=max(10\\,h/36):box=1:boxcolor=black@0.25:boxborderw=3:"
+                            "x=w-tw-max(8\\,w/60):y=h-th-max(8\\,h/60)")
+            crf = '25' if delivery_quality == 'social' else '18' if delivery_quality == 'original' else '20'
+            rate = ('-b:v', '1400k', '-maxrate', '1800k', '-bufsize', '3600k') if delivery_quality == 'social' else ()
             _run(*h264_command(("ffmpeg", "-v", "error", "-xerror", "-nostdin", "-y", "-i", str(source),
-                 "-map", "0:v:0", "-an", "-vf", filters, "-c:v", "libx264", "-preset", "fast",
-                 "-crf", "20", "-pix_fmt", "yuv420p", str(output)), encoder))
+                 "-map", "0:v:0", "-an", "-vf", filters, "-t", str(piece.end-piece.start), "-c:v", "libx264", "-preset", "fast",
+                 "-crf", crf, *rate, "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output)), encoder, social=delivery_quality == 'social'))
             actual = probe_video(output).duration
             if abs(actual - (piece.end - piece.start)) > 0.12:
                 raise CatalogError(f"Decoded duration differs from manifest: {source}")
             names.append(name)
+        if len(names) == 1:
+            # Already encoded and checked; no concat/remux for a single piece.
+            (work / names[0]).replace(destination)
+            return destination
         manifest = work / "concat.txt"
         manifest.write_text("".join(f"file '{name}'\n" for name in names), encoding="utf-8")
         result = work / "result.mp4"
         _run("ffmpeg", "-v", "error", "-xerror", "-nostdin", "-y", "-f", "concat", "-safe", "1",
-             "-i", str(manifest), "-map", "0:v:0", "-c", "copy", "-movflags", "+faststart", str(result))
+             "-i", str(manifest), "-map", "0:v:0", "-c", "copy", "-movflags", "+faststart", str(result), timeout=600)
         probe_video(result)
         result.replace(destination)
     return destination

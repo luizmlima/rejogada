@@ -100,3 +100,112 @@ def test_api_jobs_concurrently_with_real_recorded_segments(tmp_path):
             server.wait(timeout=10)
         except subprocess.TimeoutExpired:
             server.kill(); server.wait()
+
+
+def test_editor_ranges_clock_alignment_and_gap():
+    from recorder.benchmark import editor_ranges
+    start=datetime(2026,12,1,21,0,1,tzinfo=UTC)
+    row=lambda a,b: {'start':(start+timedelta(seconds=a)).isoformat(),'end':(start+timedelta(seconds=b)).isoformat()}
+    assert not editor_ranges([row(0,60),row(61,120)])
+    ranges=editor_ranges([row(0,180)])
+    assert [datetime.fromisoformat(r['start']).second for r in ranges]==[30,0,30]
+    assert all(datetime.fromisoformat(r['end'])-datetime.fromisoformat(r['start'])==timedelta(seconds=30) for r in ranges)
+    assert datetime.fromisoformat(ranges[-1]['start'])==start+timedelta(seconds=149)
+
+
+def test_editor_job_reuses_ranges_and_retries(monkeypatch):
+    import recorder.benchmark as b
+    from urllib.error import HTTPError
+    from email.message import Message
+    headers=Message();headers['Retry-After']='5'
+    calls=[]
+    def api(base,path,body=None,**kwargs):
+        calls.append((path,body))
+        if len(calls)==1:raise HTTPError(base+path,429,'busy',headers,None)
+        if kwargs.get('download'):return 100
+        return {'url':'/api/previews/test','id':'test'}
+    monkeypatch.setattr(b,'api',api);monkeypatch.setattr(b.time,'sleep',lambda _:None)
+    ranges=[{'start':'a','end':'b'},{'start':'c','end':'d'},{'start':'e','end':'f'}]
+    result=b.editor_job('http://localhost','court01',ranges)
+    assert result['bytes']==300 and result['requests'][0]['admission_retries']==1
+    assert [r['range'] for r in result['requests']]==ranges
+    assert calls[0]==calls[1]
+
+
+def test_reserved_api_socket_avoids_occupied_port():
+    import socket
+    from recorder.benchmark import reserve_api_socket
+    with reserve_api_socket(0) as first:
+        port = first.getsockname()[1]
+        assert first.getsockname()[0] == '127.0.0.1'
+        with pytest.raises(OSError):
+            reserve_api_socket(port)
+        with reserve_api_socket(0) as second:
+            assert second.getsockname()[1] != port
+            with socket.create_connection(second.getsockname(), timeout=2):
+                conn, _ = second.accept()
+                conn.close()
+
+
+def test_uvicorn_inherits_reserved_socket(tmp_path):
+    import sys
+    import time
+    from recorder.benchmark import reserve_api_socket, api
+    with reserve_api_socket(0) as listener:
+        port = listener.getsockname()[1]
+        fd = listener.fileno()
+        proc = subprocess.Popen([sys.executable, '-c',
+            'import socket,sys,uvicorn; from pathlib import Path; from backend.main import create_app; '
+            'sock=socket.socket(fileno=int(sys.argv[2])); '
+            'app=create_app(Path(sys.argv[1]),test_payments=True,public_mode=False); '
+            'uvicorn.Server(uvicorn.Config(app,proxy_headers=False,access_log=False)).run(sockets=[sock])',
+            str(tmp_path), str(fd)], pass_fds=(fd,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        deadline = time.monotonic()+15
+        while True:
+            try:
+                assert api(f'http://127.0.0.1:{port}', '/api/health', timeout=1) is not None
+                break
+            except OSError:
+                if proc.poll() is not None or time.monotonic() > deadline:
+                    raise
+                time.sleep(.1)
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill(); proc.wait()
+
+
+def test_preview_failure_diagnostic_is_allowlisted(monkeypatch):
+    import recorder.benchmark as b
+    from io import BytesIO
+    from email.message import Message
+    from urllib.error import HTTPError
+    import json
+    for detail, expected in [('Preview queue busy. Please retry.', 'preview_queue'),
+                             ('Could not generate preview', 'preview_generation'),
+                             ('https://example.invalid/?secret=private', 'unknown')]:
+        def rejected(*args, **kwargs):
+            raise HTTPError('http://localhost/secret', 503, 'busy', Message(),
+                            BytesIO(json.dumps({'detail': detail}).encode()))
+        monkeypatch.setattr(b, 'api', rejected)
+        with pytest.raises(RuntimeError, match=f'Preview API HTTP 503; reason={expected}; retries=0') as error:
+            b.editor_job('http://localhost', 'court01', [{'start': 'a', 'end': 'b'}])
+        assert 'secret' not in str(error.value)
+
+
+def test_preview_admission_exhaustion_keeps_reason(monkeypatch):
+    import recorder.benchmark as b
+    from io import BytesIO
+    from email.message import Message
+    from urllib.error import HTTPError
+    headers = Message(); headers['Retry-After'] = '5'
+    def rejected(*args, **kwargs):
+        raise HTTPError('http://localhost', 503, 'busy', headers,
+                        BytesIO(b'{"detail":"Preview queue busy. Please retry."}'))
+    monkeypatch.setattr(b, 'api', rejected)
+    monkeypatch.setattr(b.time, 'sleep', lambda _: None)
+    with pytest.raises(RuntimeError, match='reason=preview_queue; retries=4'):
+        b.editor_job('http://localhost', 'court01', [{'start': 'a', 'end': 'b'}])

@@ -25,14 +25,16 @@ def maintenance_day(now: datetime, settings: Settings) -> date | None:
     local = now.astimezone(ARENA_ZONE)
     current = local.hour*60 + local.minute
     begin = minutes(settings.maintenance)
-    span = (minutes(settings.start)-begin)%1440-15
+    day = local.date() - timedelta(days=int(current < begin))
+    openings = [i*1440 + minutes(settings.start_for(day+timedelta(days=i))) for i in (0,1)]
+    span = min(t-begin for t in openings if t > begin)-15
     if (current-begin)%1440 >= span:
         return None
-    return local.date() - timedelta(days=int(current < begin))
+    return day
 
 
 def eligible(now: datetime, settings: Settings | None = None) -> bool:
-    return maintenance_day(now, settings or Settings()) is not None
+    return maintenance_day(now, settings or Settings(weekend_start='15:00')) is not None
 
 
 def daily_tick(storage: Path, now: datetime) -> str:

@@ -1,125 +1,142 @@
 import {useEffect,useRef,useState} from 'react';
 import {clock} from './timeline.mjs';
-import TrimSlider from './TrimSlider';
-import {Notice} from './Feedback';
+import EditorTimeline from './EditorTimeline';
 import {friendlyError} from './feedback.mjs';
-import {clipBounds,createClipPlayback} from './clipPlayback.mjs';
-import {moveMarker,quickRange,previewRange,playbackOffset,trackSpan} from './selection.mjs';
+import {fetchPreviewWithRetry} from './previewRetry.mjs';
+import {previewSession,releaseVideo} from './previewSession.mjs';
+import {nextEditorBlock,selectedPosition,editorPriceCents,bufferedIntervals,avcCodec,seekSelection,editorBufferTarget,editorEvictBefore} from './editorBuffer.mjs';
 type Range={start:number;end:number};
-type Props={court:string;window:Range;range:Range;cart:Range[];onRange:(range:Range)=>void;requestPreview:(court:string,start:number,end:number,signal:AbortSignal)=>Promise<{url:string}>};
-type Preview=Range&{url:string};
+type Props={court:string;window:Range;range:Range;cart:Range[];onRange:(range:Range)=>void;requestPreview:(court:string,start:number,end:number,signal:AbortSignal,kind?:'still')=>Promise<{url:string;local_url?:string}>};
 const elapsed=(s:number)=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+const money=(cents:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
+function eventDone(target:EventTarget,success:string,failure:string,signal:AbortSignal){return new Promise<void>((resolve,reject)=>{
+ if(signal.aborted){reject(new DOMException('Aborted','AbortError'));return;}
+ const clean=()=>{target.removeEventListener(success,ok);target.removeEventListener(failure,bad);signal.removeEventListener('abort',abort);};
+ const ok=()=>{clean();resolve();},bad=()=>{clean();reject(new Error('Não foi possível preparar o vídeo.'));},abort=()=>{clean();reject(new DOMException('Aborted','AbortError'));};
+ target.addEventListener(success,ok,{once:true});target.addEventListener(failure,bad,{once:true});signal.addEventListener('abort',abort,{once:true});
+});}
 export default function ReplaySelection({court,window:recording,range,cart,onRange,requestPreview}:Props){
- const duration=(recording.end-recording.start)/1000;
- const [cursor,setCursor]=useState(0),[preview,setPreview]=useState<Preview|null>(null),[busy,setBusy]=useState(false),[player,setPlayer]=useState<'loading'|'ready'|'buffering'|'error'>('loading'),[metadata,setMetadata]=useState(false),[position,setPosition]=useState(0),[error,setError]=useState('');
- const [wholeScale,setWholeScale]=useState(false);
- const [cancelled,setCancelled]=useState(false);
- const [selectionMode,setSelectionMode]=useState(false);
- const video=useRef<HTMLVideoElement>(null),pending=useRef<AbortController|null>(null);
- const mode=useRef(false),playback=useRef(createClipPlayback());
- useEffect(()=>()=>{pending.current?.abort();pending.current=null;},[]);
- const time=(offset:number)=>clock(recording.start+offset*1000);
- const absolute={start:recording.start+range.start*1000,end:recording.start+range.end*1000};
- const selectedSpan=trackSpan(absolute,recording);
- const loadedSpan=preview&&trackSpan({start:recording.start+preview.start*1000,end:recording.start+preview.end*1000},recording);
- const canMark=!!preview&&metadata&&player!=='error';
- const inPreview=!!preview&&range.start>=preview.start&&range.end<=preview.end;
- const shortSelection=range.end-range.start<=60;
- const availableBounds=canMark&&video.current?clipBounds(range,preview,video.current.duration):null;
- const closeScale=!!preview&&inPreview&&!wholeScale;
- const scope=closeScale&&preview?{start:preview.start,end:preview.end}:{start:0,end:duration};
- const savedOffsets=cart.map(r=>({start:(r.start-recording.start)/1000,end:(r.end-recording.start)/1000}));
- function seekTo(offset:number){const v=video.current;if(!v||!canMark||!preview||offset<preview.start||offset>preview.end||!Number.isFinite(v.duration))return;v.currentTime=Math.min(v.duration,Math.max(0,offset-preview.start));sync();}
- function switchMode(selected:boolean){mode.current=selected;setSelectionMode(selected);playback.current.reset();}
- function updateRange(next:Range){
-   if(next.start===range.start&&next.end===range.end)return;
-   video.current?.pause();switchMode(next.end-next.start<=60);onRange(next);
- }
- function change(which:'start'|'end',n:number){updateRange(moveMarker(range,which,n,duration));}
- function currentBounds(v:HTMLVideoElement){return clipBounds(range,preview,v.duration);}
- function checkPlayback(){const v=video.current;if(v&&mode.current)playback.current.tick(v,currentBounds(v));}
- function handlePlay(){const v=video.current;if(v&&mode.current)playback.current.start(v,currentBounds(v));}
- // timeupdate is intentionally retained as a fallback when animation frames are throttled.
+ const duration=Math.floor((recording.end-recording.start)/1000);
+ const video=useRef<HTMLVideoElement>(null),owner=useRef(Symbol('editor'));
+ const rangeRef=useRef(range),requestRef=useRef(requestPreview);rangeRef.current=range;requestRef.current=requestPreview;
+ const [position,setPosition]=useState(0),[playing,setPlaying]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[loadedRanges,setLoadedRanges]=useState<number[][]>([]);
+ const controls=useRef<{toggle:()=>void;pause:()=>void;edit:(r:Range)=>void;seek:(r:Range,n:number)=>void}>({toggle:()=>{},pause:()=>{},edit:()=>{},seek:()=>{}});
  useEffect(()=>{
-   const v=video.current;if(!v||!selectionMode||!preview)return;
-   let frame:number|null=null;
-   function stop(){if(frame!==null){cancelAnimationFrame(frame);frame=null;}}
-   function loop(){frame=null;if(!v||v.paused||!mode.current)return;playback.current.tick(v,clipBounds(range,preview,v.duration));if(!v.paused)frame=requestAnimationFrame(loop);}
-   function run(){stop();frame=requestAnimationFrame(loop);}
-   v.addEventListener('play',run);v.addEventListener('pause',stop);v.addEventListener('ended',stop);
-   if(!v.paused)run();
-   return()=>{stop();v.removeEventListener('play',run);v.removeEventListener('pause',stop);v.removeEventListener('ended',stop);};
- },[preview,range.start,range.end,selectionMode]);
- function playSelection(){
-   if(!shortSelection||busy)return;
-   const v=video.current,bounds=v&&canMark?currentBounds(v):null;
-   if(!v||!bounds){void load(range.start,true);return;}
-   switchMode(true);playback.current.start(v,bounds);
-   void v.play().catch(()=>{/* Native play remains available if autoplay is blocked. */});
- }
- async function load(at=cursor,selected=false){
-   if(pending.current)return;
-   const next=previewRange(at,duration),controller=new AbortController();pending.current=controller;
-   video.current?.pause();switchMode(selected);setCursor(next.start);setWholeScale(false);setBusy(true);setError('');setCancelled(false);setPreview(null);setMetadata(false);setPlayer('loading');setPosition(next.start);
-   try{const result=await requestPreview(court,recording.start+next.start*1000,recording.start+next.end*1000,controller.signal);
-     if(!controller.signal.aborted)setPreview({...next,url:result.url});
-   }catch(e){if(!controller.signal.aborted)setError(friendlyError(e,'preview'));}
-   finally{if(pending.current===controller){pending.current=null;setBusy(false);}}
- }
- function cancel(){pending.current?.abort();pending.current=null;setBusy(false);setCancelled(true);setError('');}
- function sync(){if(video.current&&preview)setPosition(playbackOffset(preview,video.current.currentTime));}
- function seek(delta:number){const v=video.current;if(!v||!canMark||!preview||!Number.isFinite(v.duration))return;v.currentTime=Math.max(0,Math.min(v.duration,preview.end-preview.start,v.currentTime+delta));sync();}
- function mark(which:'start'|'end'){if(video.current&&preview&&canMark)change(which,playbackOffset(preview,video.current.currentTime));}
- return <div className="replaySelection selectionCompact">
-   <div className="previewPicker">
-     <label htmlFor="preview-cursor">Assistir a partir de <strong>{time(cursor)}</strong></label>
-     <input id="preview-cursor" type="range" min="0" max={Math.max(0,duration-1)} step="1" value={cursor} disabled={busy||duration<=1} aria-valuetext={time(cursor)} onChange={e=>setCursor(Number(e.target.value))}/>
-     {busy?<button type="button" className="secondary" onClick={cancel}>Parar de esperar</button>:<button type="button" className="secondary" onClick={()=>void load()}>{preview?'Assistir neste horário':'Assistir prévia'}</button>}
-     {error&&<Notice kind="error">{error}</Notice>}{cancelled&&<Notice kind="info">Espera interrompida neste aparelho. O servidor pode continuar preparando a prévia.</Notice>}
-   </div>
-   <div className="player replayPlayer">
-     {preview?<><video key={preview.url} ref={video} src={preview.url} controls playsInline preload="metadata"
-       onLoadStart={()=>{setMetadata(false);setPlayer('loading');}}
-       onLoadedMetadata={()=>{setMetadata(true);const v=video.current;if(v&&mode.current){const bounds=currentBounds(v);if(bounds)v.currentTime=bounds.start;}sync();}}
-       onCanPlay={()=>setPlayer('ready')} onPlaying={()=>setPlayer('ready')} onWaiting={()=>setPlayer('buffering')}
-       onPlay={handlePlay} onEnded={()=>{if(mode.current)playback.current.ended();sync();}}
-       onTimeUpdate={()=>{checkPlayback();sync();}} onSeeked={()=>{checkPlayback();sync();}} onError={()=>{setPlayer('error');setMetadata(false);}}/>
-       {(player==='loading'||player==='buffering')&&<div className="playerOverlay" role="status"><span className="replaySpinner" aria-hidden="true"/>Carregando vídeo…</div>}</>:
-       <div className="placeholder" role="status">{busy?<><span className="replaySpinner" aria-hidden="true"/><p>Preparando prévia…</p><small>Se o servidor estiver ocupado, tentaremos novamente.</small></>:<><span aria-hidden="true">▶</span><p>Escolha um horário e assista.</p><small>Prévia protegida de até 60 segundos.</small></>}</div>}
-   </div>
-   {preview&&<div className="previewNow"><small>Prévia: {time(preview.start)} – {time(preview.end)}</small><strong>{time(position)}</strong></div>}
-   {preview&&player==='error'&&<Notice kind="error" onRetry={()=>void load(preview.start,mode.current)}>Não foi possível reproduzir esta prévia.</Notice>}
-   <h3 className="compactHeading">Selecione sua jogada</h3>
-   <div className="trimScale"><small>{closeScale?'Ajustando na prévia':'Gravação completa'}</small>{preview&&(inPreview?<button type="button" className="quiet" onClick={()=>setWholeScale(closeScale)}>{closeScale?'Ver bloco inteiro':'Ajustar na prévia'}</button>:<button type="button" className="quiet" onClick={()=>{updateRange(quickRange(preview.start,Math.min(30,preview.end-preview.start),duration));switchMode(true);setWholeScale(false);}}>Selecionar nesta prévia</button>)}</div>
-   <TrimSlider range={range} scope={scope} saved={savedOffsets} position={preview?position:null} labelTime={time} onRange={updateRange} onDragStart={()=>video.current?.pause()} onSeek={seekTo}/>
-   <small className="trimHint">Arraste as duas pontas para escolher a jogada.</small>
-   <div className="selectionSummary" aria-live="polite"><div><small>Trecho selecionado</small><strong>{time(range.start)} – {time(range.end)}</strong></div><b>{elapsed(range.end-range.start)}</b></div>
-   {shortSelection?<div className="clipPlaybackControls">
-     <button type="button" className="secondary clipPlayButton" disabled={busy||!!preview&&inPreview&&!metadata&&player!=='error'} onClick={playSelection}>{availableBounds?'▶ Reproduzir jogada':'Carregar prévia da jogada'}</button>
-     {preview&&selectionMode&&<button type="button" className="quiet clipFullButton" onClick={()=>{video.current?.pause();switchMode(false);}}>Voltar à prévia completa</button>}
-     {selectionMode&&<small role="status">{availableBounds?'Modo jogada · reprodução limitada ao recorte.':'Carregue a prévia da jogada para conferir o trecho selecionado.'}</small>}
-   </div>:<small className="trimHint">A prévia permite conferir até 60 segundos por vez. Você pode selecionar e comprar trechos maiores.</small>}
-   <details className="fineSelection">
-     <summary>Ajuste fino</summary>
-     <div className="fineContents">
-       <small>Altere o trecho mesmo sem abrir uma prévia.</small>
-   <div className="markControls"><button type="button" className="markPosition" disabled={!canMark} onClick={()=>mark('start')}>Marcar início</button><button type="button" className="markPosition" disabled={!canMark} onClick={()=>mark('end')}>Marcar fim</button></div>
-       <div className="selectionTrack" aria-hidden="true">
-         {cart.map(r=>{const span=trackSpan(r,recording);return span&&<span key={r.start} className="trackSaved" style={{left:`${span.left}%`,width:`${span.width}%`}}/>;})}
-         {loadedSpan&&<span className="trackPreview" style={{left:`${loadedSpan.left}%`,width:`${loadedSpan.width}%`}}/>}
-         {selectedSpan&&<span className="trackCurrent" style={{left:`${selectedSpan.left}%`,width:`${selectedSpan.width}%`}}/>}
-       </div>
-       <div className="rangeLabels"><span>{time(0)}</span><span>{time(duration)}</span></div>
-       <div className="trackLegend"><span><i className="legendCurrent"/>Seleção atual</span>{cart.some(r=>trackSpan(r,recording))&&<span><i className="legendSaved"/>Adicionadas</span>}{preview&&<span><i className="legendPreview"/>Prévia</span>}</div>
-       {preview&&<div className="seekButtons"><button type="button" disabled={!canMark} onClick={()=>seek(-5)}>Vídeo −5 s</button><button type="button" disabled={!canMark} onClick={()=>seek(5)}>Vídeo +5 s</button></div>}
-       <div className="seekButtons"><button type="button" disabled={busy||cursor===0} onClick={()=>setCursor(Math.max(0,cursor-60))}>Horário −1 min</button><button type="button" disabled={busy||cursor>=duration-1} onClick={()=>setCursor(Math.min(duration-1,cursor+60))}>Horário +1 min</button></div>
-       <div className="quickClips" aria-label="Duração rápida da jogada">{[15,30,60].map(s=><button key={s} type="button" aria-pressed={range.end-range.start===s} disabled={duration-range.start<s} onClick={()=>updateRange(quickRange(range.start,s,duration))}>{s===60?'1 min':`${s} s`}</button>)}</div>
-       <div className="preciseMarkers">{(['start','end'] as const).map(which=>{const isStart=which==='start',value=range[which],min=isStart?0:1,max=isStart?duration-1:duration,label=isStart?'Início':'Fim';return <div key={which} className="markerCard">
-         <label htmlFor={`marker-${which}`}>{label}<strong>{time(value)}</strong></label>
-         <input id={`marker-${which}`} type="range" min={min} max={max} step="1" value={value} disabled={min===max} aria-valuetext={time(value)} onChange={e=>change(which,Number(e.target.value))}/>
-         <div className="markerSteps">{[-5,-1,1,5].map(delta=><button type="button" key={delta} disabled={delta<0?value<=min:value>=max} aria-label={`${label}: ${delta<0?'voltar':'avançar'} ${Math.abs(delta)} segundo${Math.abs(delta)===1?'':'s'}`} onClick={()=>change(which,value+delta)}>{delta>0?'+':'−'}{Math.abs(delta)} s</button>)}</div>
-       </div>;})}</div>
-     </div>
-   </details>
+  const v=video.current!;
+  let disposed=false,active=false,restart=true,initial=true,position=0,pending:AbortController|null=null;
+  let source:MediaSource|null=null,buffer:SourceBuffer|null=null,mime='',url='',native=false,nativePage:Range|null=null;
+  let frame=0,evicting=false,scheduled=false,loadMs=0;
+  const saveData=()=>Boolean((navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData);
+  const updateLoaded=()=>setLoadedRanges(native?(nativePage?[[nativePage.start,nativePage.end]]:[]):buffer?bufferedIntervals(buffer.buffered):[]);
+  const MSE=(window as typeof window & {ManagedMediaSource?:typeof MediaSource}).ManagedMediaSource??window.MediaSource;
+  const replaceUrl=(next:string)=>{releaseVideo(v);if(url)URL.revokeObjectURL(url);url=next;if(next)v.src=next;};
+  const positionNow=()=>native&&nativePage?nativePage.start+v.currentTime:v.currentTime;
+  function pause(){active=false;initial=false;v.pause();pending?.abort();setPlaying(false);setBusy(false);}
+  function resetBuffer(){source=null;buffer=null;mime='';nativePage=null;evicting=false;replaceUrl('');setLoadedRanges([]);}
+  function close(){pause();restart=true;resetBuffer();previewSession.release(owner.current);}
+  function stopAtEnd(){const end=rangeRef.current.end;pause();restart=true;position=end;setPosition(end);if(native&&nativePage)v.currentTime=Math.min(v.duration||0,Math.max(0,end-nativePage.start));else if(source&&v.readyState)v.currentTime=end;}
+  function fail(e:unknown){if(disposed)return;pause();setError(friendlyError(e,'preview'));}
+  function schedule(){if(scheduled||disposed)return;scheduled=true;queueMicrotask(()=>{scheduled=false;void pump();});}
+  async function append(data:ArrayBuffer,part:Range,signal:AbortSignal){
+    const type=`video/mp4; codecs="${avcCodec(data)}"`;
+    if(!native&&(!MSE||!MSE.isTypeSupported(type)))native=true;
+    if(native){nativePage=part;const loaded=eventDone(v,'loadedmetadata','error',signal);replaceUrl(URL.createObjectURL(new Blob([data],{type:'video/mp4'})));await loaded;if(signal.aborted)return;v.currentTime=Math.max(0,position-part.start);return;}
+    if(!source){source=new MSE();const opened=eventDone(source,'sourceopen','sourceclose',signal);replaceUrl(URL.createObjectURL(source));await opened;if(signal.aborted)return;source.duration=duration;buffer=source.addSourceBuffer(type);mime=type;}
+    if(!buffer||!source||source.readyState!=='open')throw new Error('Player indisponível.');
+    if(buffer.updating)await eventDone(buffer,'updateend','error',signal);
+    if(signal.aborted)return;
+    if(mime!==type){if(typeof buffer.changeType!=='function')throw new Error('O formato da gravação mudou.');buffer.changeType(type);mime=type;}
+    buffer.timestampOffset=part.start;
+    const appended=eventDone(buffer,'updateend','error',signal);buffer.appendBuffer(data);await appended;
+    if(signal.aborted)return;
+    if(Math.abs(v.currentTime-position)>.15&&(restart||v.paused))v.currentTime=position;
+  }
+  async function pump(){
+    if(disposed||pending||evicting||document.hidden||(!active&&!initial))return;
+    const bounds=rangeRef.current;
+    const current=Math.max(bounds.start,Math.min(bounds.end,position));
+    const loaded=native?(nativePage?[[nativePage.start,nativePage.end]]:[]):buffer?bufferedIntervals(buffer.buffered):[];
+    // Native fallback loads only when the previous block finishes; MSE prefetches while playing.
+    if(native&&active&&nativePage&&current<nativePage.end-.08&&current>=nativePage.start&&!restart)return;
+    const part=nextEditorBlock(bounds,current,loaded,active,initial,editorBufferTarget(loadMs,saveData()));
+    if(!part){initial=false;return;}
+    const controller=new AbortController();pending=controller;
+    const wasInitial=initial;initial=false;
+    const started=performance.now();
+    if(!loaded.some(([a,b])=>a<=current+.1&&b>current+.1))setBusy(true);
+    try{
+      const result=await requestRef.current(court,recording.start+part.start*1000,recording.start+part.end*1000,controller.signal);
+      async function read(path:string){const response=await fetchPreviewWithRetry(path,{signal:controller.signal,referrerPolicy:'no-referrer'});if(!response.ok)throw new Error(`HTTP ${response.status}`);return response.arrayBuffer();}
+      let data:ArrayBuffer;
+      try{data=await read(result.url);}catch(e){if(!result.local_url||controller.signal.aborted)throw e;data=await read(result.local_url);}
+      if(controller.signal.aborted||disposed)return;
+      await append(data,part,controller.signal);if(controller.signal.aborted||disposed)return;
+      const elapsedLoad=performance.now()-started;loadMs=loadMs===0?elapsedLoad:loadMs*.7+elapsedLoad*.3;updateLoaded();
+      if(active){if(restart||wasInitial){v.currentTime=native?Math.max(0,position-part.start):position;restart=false;}if(v.paused)await v.play();}
+      else if(wasInitial){setPosition(position);}
+    }catch(e){
+      if(source&&!buffer){source=null;mime='';replaceUrl('');}
+      if(native&&v.readyState===0){nativePage=null;replaceUrl('');}
+      if(!controller.signal.aborted&&!disposed)fail(e);
+    }
+    finally{if(pending===controller){pending=null;if(!disposed){setBusy(false);if(active||initial)schedule();}}}
+  }
+  function tick(){
+    if(disposed||!active)return;
+    if(!v.paused)position=positionNow();
+    const bounds=rangeRef.current;
+    if(position>=bounds.end-.04){stopAtEnd();return;}
+    setPosition(Math.floor(Math.max(bounds.start,Math.min(bounds.end,position))));
+    // Keep the previous block for quick review, then evict older data.
+    const before=editorEvictBefore(position);
+    if(buffer&&!pending&&!evicting&&!buffer.updating&&buffer.buffered.length&&buffer.buffered.start(0)<before-.5){
+      evicting=true;const b=buffer;const done=()=>{if(disposed||buffer!==b)return;evicting=false;updateLoaded();schedule();};b.addEventListener('updateend',done,{once:true});try{b.remove(0,before);}catch{b.removeEventListener('updateend',done);evicting=false;}
+    }
+    schedule();
+  }
+  function loop(){tick();if(!disposed)frame=requestAnimationFrame(loop);}
+  function toggle(){
+    if(active){pause();return;}
+    if(disposed||document.hidden)return;
+    previewSession.claim(owner.current,close);setError('');
+    const bounds=rangeRef.current;position=selectedPosition(bounds,position,restart);setPosition(position);
+    active=true;initial=false;setPlaying(true);
+    const ready=native?nativePage&&position>=nativePage.start&&position<nativePage.end-.04:buffer&&bufferedIntervals(buffer.buffered).some(([a,b])=>a<=position+.1&&b>position+.04);
+    if(ready){v.currentTime=native&&nativePage?position-nativePage.start:position;restart=false;void v.play().catch(fail);}
+    schedule();
+  }
+  function edit(next:Range){
+    pause();rangeRef.current=next;restart=true;position=next.start;setPosition(position);setError('');
+    // Scrubbing the handles is virtual: show the frame only if it is already
+    // in memory. Never generate or transfer video while the handle is moving.
+    if(native&&nativePage&&position>=nativePage.start&&position<nativePage.end-.04)v.currentTime=position-nativePage.start;
+    else if(buffer&&bufferedIntervals(buffer.buffered).some(([a,b])=>a<=position+.04&&b>position+.04))v.currentTime=position;
+  }
+  function seek(next:Range,at:number){
+    pause();previewSession.claim(owner.current,close);rangeRef.current=next;position=at;restart=false;setPosition(at);setError('');
+    const ready=native?nativePage&&at>=nativePage.start&&at<nativePage.end-.04:buffer&&bufferedIntervals(buffer.buffered).some(([a,b])=>a<=at+.04&&b>at+.04);
+    if(ready){v.currentTime=native&&nativePage?at-nativePage.start:at;return;}
+    // A distant jump discards the old MSE window, without touching the source recording.
+    resetBuffer();initial=true;schedule();
+  }
+  controls.current={toggle,pause,edit,seek};
+  const ended=()=>{if(!active)return;if(native&&nativePage){position=nativePage.end;if(position>=rangeRef.current.end-.04)stopAtEnd();else{restart=true;schedule();}}else stopAtEnd();};
+  const mediaError=()=>{if(!disposed&&v.error)fail(new Error('Falha na reprodução.'));};
+  const hidden=()=>{if(document.hidden)close();};
+  const pagehide=()=>close();
+  v.addEventListener('ended',ended);v.addEventListener('error',mediaError);document.addEventListener('visibilitychange',hidden);window.addEventListener('pagehide',pagehide);
+  frame=requestAnimationFrame(loop);previewSession.claim(owner.current,close);schedule();
+  return()=>{disposed=true;cancelAnimationFrame(frame);v.removeEventListener('ended',ended);v.removeEventListener('error',mediaError);document.removeEventListener('visibilitychange',hidden);window.removeEventListener('pagehide',pagehide);pending?.abort();releaseVideo(v);if(url)URL.revokeObjectURL(url);previewSession.release(owner.current);};
+ },[court,recording.start,recording.end,duration]);
+ const time=(n:number)=>clock(recording.start+Math.round(n)*1000);
+ const saved=cart.map(r=>({start:(r.start-recording.start)/1000,end:(r.end-recording.start)/1000}));
+ return <div className="replaySelection videoEditor">
+   <div className="player replayPlayer editorPlayer"><video ref={video} playsInline muted preload="none" disableRemotePlayback aria-label="Vídeo da jogada"/>
+   {busy&&<div className="playerOverlay" role="status"><span className="replaySpinner" aria-hidden="true"/>Carregando vídeo…</div>}</div>
+   <div className="editorTransport"><button type="button" className="editorPlay" aria-label={playing?'Pausar':'Reproduzir'} onClick={()=>controls.current.toggle()}>{playing?'❚❚':'▶'}</button><strong>{time(position)}</strong><small>{elapsed(position)} / {elapsed(duration)}</small></div>
+   {error&&<p className="error" role="alert">{error} Toque em reproduzir para tentar novamente.</p>}
+   <EditorTimeline duration={duration} range={range} saved={saved} position={position} buffered={loadedRanges} time={time} onSeek={n=>{const target=seekSelection(range,n,duration);controls.current.seek(target.range,target.position);onRange(target.range);}} onDragStart={()=>controls.current.pause()} onRange={r=>{controls.current.edit(r);onRange(r);}}/>
+   <small className="trimHint">Toque na barra para buscar um horário. Arraste as pontas para cortar.</small>
+   <div className="selectionSummary" aria-live="polite"><div><small>{time(range.start)} – {time(range.end)}</small><strong>{elapsed(range.end-range.start)}</strong></div><b>{money(editorPriceCents(range,range.end-range.start===3600))}</b></div>
  </div>;
 }

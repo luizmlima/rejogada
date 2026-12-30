@@ -76,7 +76,7 @@ def verify_snapshot(folder: Path):
             raise ValueError('Backup checksum mismatch')
     check_database(folder/DB)
     data = json.loads((folder/CONFIG).read_text())
-    if not isinstance(data,dict) or set(data) != {'start','end','maintenance'}:
+    if not isinstance(data,dict) or set(data) not in ({'start','end','maintenance'}, {'start','end','maintenance','weekend_start'}):
         raise ValueError('Invalid saved settings')
     Settings(**data)
     return created

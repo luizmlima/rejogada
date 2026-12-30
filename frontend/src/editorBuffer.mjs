@@ -1,0 +1,68 @@
+// A virtual recording is served in canonical 30-second blocks, clipped only
+// at the selected boundaries. Loading and commercial selection are independent.
+export const BLOCK_SECONDS=30;
+export const AHEAD_SECONDS=60;
+export const MAX_AHEAD_SECONDS=90;
+export const BEHIND_SECONDS=30;
+// A slow preparation/download benefits from another block of headroom.
+// Save-Data keeps the smaller target; neither setting prefetches while paused.
+export function editorBufferTarget(loadMs,saveData=false){
+  return !saveData&&Number.isFinite(loadMs)&&loadMs>=4000?MAX_AHEAD_SECONDS:AHEAD_SECONDS;
+}
+export function editorEvictBefore(position){
+  return Math.max(0,Math.floor((position-BEHIND_SECONDS)/BLOCK_SECONDS)*BLOCK_SECONDS);
+}
+export function nextEditorBlock(range,position,buffered,playing,initial=false,target=AHEAD_SECONDS){
+  if(!playing&&!initial)return null;
+  const at=Math.max(range.start,Math.min(range.end,position));
+  if(at>=range.end)return null;
+  if(initial)return buffered.some(([a,b])=>a<=at+.04&&b>at+.04)?null:seekBlock(range,at);
+  let cursor=at;
+  for(const [start,end] of buffered){
+    if(start<=cursor+.12&&end>cursor)cursor=end;
+  }
+  const ahead=Math.max(BLOCK_SECONDS,Math.min(MAX_AHEAD_SECONDS,target));
+  if(cursor>=range.end-.12||cursor>=at+ahead-.12)return null;
+  // Reuse the same clock-aligned blocks across different selections. At a
+  // buffered boundary, tolerate frame rounding; never skip an unbuffered gap.
+  const hasCoverage=cursor>at+.12;
+  const part=seekBlock(range,hasCoverage?Math.round(cursor):cursor);
+  if(hasCoverage)part.start=Math.max(part.start,Math.round(cursor));
+  if(part.start>=part.end)return null;
+  // Whole blocks may exceed the soft target, but never the 90s hard cap.
+  if(hasCoverage&&part.end>at+MAX_AHEAD_SECONDS+.12)return null;
+  return part;
+}
+export function selectedPosition(range,position,restart){
+  return restart||position<range.start||position>=range.end-.04?range.start:position;
+}
+export function editorPriceCents(range,fullHour=false){
+  return fullHour?5000:Math.round((range.end-range.start)*500/60);
+}
+export function bufferedIntervals(buffer){
+  return Array.from({length:buffer.length},(_,i)=>[buffer.start(i),buffer.end(i)]);
+}
+// avcC starts with configurationVersion, AVCProfileIndication, compatibility, level.
+export function avcCodec(data){
+  const bytes=new Uint8Array(data);
+  for(let i=4;i+8<=bytes.length;i++){
+    if(bytes[i]===97&&bytes[i+1]===118&&bytes[i+2]===99&&bytes[i+3]===67&&bytes[i+4]===1){
+      const size=new DataView(bytes.buffer,bytes.byteOffset+i-4,4).getUint32(0);
+      if(size>=15&&i-4+size<=bytes.length)return 'avc1.'+Array.from(bytes.subarray(i+5,i+8),v=>v.toString(16).padStart(2,'0')).join('');
+    }
+  }
+  throw new Error('Formato H.264 indisponível.');
+}
+
+// The recording has a full virtual duration; a seek never downloads the skipped interval.
+export function seekSelection(range,position,duration){
+  const at=Math.max(0,Math.min(duration-1,Math.round(position)));
+  if(at>=range.start&&at<range.end)return {range,position:at};
+  const start=Math.min(at,Math.max(0,duration-BLOCK_SECONDS));
+  return {range:{start,end:Math.min(duration,start+BLOCK_SECONDS)},position:at};
+}
+export function seekBlock(range,position){
+  const at=Math.max(range.start,Math.min(range.end-1,Math.floor(position)));
+  const aligned=Math.floor(at/BLOCK_SECONDS)*BLOCK_SECONDS;
+  return {start:Math.max(range.start,aligned),end:Math.min(range.end,aligned+BLOCK_SECONDS)};
+}

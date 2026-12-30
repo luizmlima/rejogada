@@ -11,9 +11,32 @@ from recorder.maintenance import daily_tick, eligible, MARKER
 from recorder.storage_lock import storage_lock
 from test_storage_manager import session, NOW
 
-@pytest.mark.parametrize('hour,minute,expected', [(3,59,False),(4,0,True),(12,0,True),(17,44,True),(17,45,False),(18,0,False),(0,0,False)])
-def test_daily_window(hour,minute,expected):
-    assert eligible(datetime(2026,12,1,hour,minute,tzinfo=ARENA_ZONE)) is expected
+@pytest.mark.parametrize('day,opening', [(25,17),(26,15),(27,15),(28,17)])
+@pytest.mark.parametrize('case', ['midnight','before_maintenance','maintenance_start',
+                                 'midday','last_eligible_minute','safety_margin',
+                                 'recording_start','late_recording'])
+def test_daily_window(day,opening,case):
+    hour,minute,expected = {
+        'midnight': (0,0,False),
+        'before_maintenance': (3,59,False),
+        'maintenance_start': (4,0,True),
+        'midday': (12,0,True),
+        'last_eligible_minute': (opening-1,44,True),
+        'safety_margin': (opening-1,45,False),
+        'recording_start': (opening,0,False),
+        'late_recording': (23,59,False),
+    }[case]
+    assert eligible(datetime(2026,12,day,hour,minute,tzinfo=ARENA_ZONE)) is expected
+
+
+def test_legacy_daily_window(tmp_path):
+    # Existing installations keep the saved daily schedule until explicitly changed.
+    from recorder.settings import Settings, save_settings, load_settings
+    save_settings(tmp_path, Settings('18:00','00:00','04:00'))
+    settings = load_settings(tmp_path)
+    for day in (25,26,27,28):
+        assert eligible(datetime(2026,12,day,17,44,tzinfo=ARENA_ZONE),settings)
+        assert not eligible(datetime(2026,12,day,17,45,tzinfo=ARENA_ZONE),settings)
 
 
 def test_daily_cleanup_checkpoint_survives_restart(tmp_path):

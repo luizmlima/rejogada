@@ -15,10 +15,10 @@ O benchmark inicia publicadores próprios, gravador e API em `127.0.0.1:8765`. N
 
 ## Etapas
 
-1. Teste inicial (15 min, segmentos de 60 s, prévia e pedido de 30 s simultâneos, repetição aproximadamente a cada dois minutos):
+1. Teste inicial (15 min, segmentos de 60 s, quatro clientes de prévias e um pedido de 30 s simultâneos, repetição aproximadamente a cada dois minutos):
 
 ```sh
-uv run python -m recorder.benchmark --minutes 15 --bitrate-mbps 4
+uv run python -m recorder.benchmark --minutes 15 --bitrate-mbps 4 --preview-clients 4
 ```
 
 2. Após analisar o relatório, repita com `--bitrate-mbps 8` (cenário de maior tráfego, não necessariamente uma imagem mais difícil de comprimir). Para testar uma compra de hora completa com uma hora de gravação efetiva, execute separadamente:
@@ -27,7 +27,7 @@ uv run python -m recorder.benchmark --minutes 15 --bitrate-mbps 4
 uv run python -m recorder.benchmark --minutes 130 --bitrate-mbps 4 --full-hour
 ```
 
-O teste aguarda uma hora alinhada completa no relógio, depois compra/processa o vídeo junto de uma prévia. O ensaio continua após os 130 minutos caso a última tarefa ainda esteja em andamento, respeitando o tempo de espera de processamento. Limite de espera de uma hora completa: 30 minutos após confirmar o pagamento; não é uma meta comercial. A compra de hora completa de 1080p pode exigir otimização posterior.
+O teste de prévias solicita três blocos de 30 s alinhados ao relógio por cliente (inicial, seguinte e salto para o fim do intervalo disponível), com pares de clientes compartilhando os mesmos objetos. Registra latência por bloco, identificador de cache, bytes e retentativas de admissão. Não simula reprodução em tempo real: os clientes solicitam os blocos sucessivamente, sem pausas, para medir pressão sobre a API. `--preview-clients` permite de 1 a 12 clientes sintéticos por ciclo. O teste aguarda uma hora alinhada completa no relógio, depois compra/processa o vídeo junto de uma prévia. O ensaio continua após os 130 minutos caso a última tarefa ainda esteja em andamento, respeitando o tempo de espera de processamento. Limite de espera de uma hora completa: 30 minutos após confirmar o pagamento; não é uma meta comercial. A compra de hora completa de 1080p pode exigir otimização posterior.
 
 3. Ensaio contínuo de estabilidade por 72 horas (somente depois de avaliar os testes curtos):
 
@@ -39,6 +39,6 @@ Esse perfil de bitrate baixo é **apenas** um teste prolongado de continuidade d
 
 ## Relatórios e interpretação
 
-`summary.json` resume resultados; `metrics.csv` contém amostras temporais de CPU geral, iowait, RAM disponível, espaço livre, crescimento do uso de disco no filesystem, bytes/s no loopback, CPU aproximada de árvores de processos (publicadores, gravador, API e subprocessos FFmpeg) e estados/segmentos por quadra. CPU por grupo é em unidades de **um núcleo lógico**: 100% = um núcleo; o total do host está entre 0–100%. MediaMTX, outros processos e o próprio benchmark entram no total do host, mas não nos três grupos. Amostragem e filhos muito curtos podem distorcer os números por processo. Loopback inclui todo o tráfego local, inclusive downloads; não mede Ethernet/PoE ou upload WAN. O uso de disco também inclui outros processos que escrevam no mesmo filesystem. O tempo de geração de pedido inclui fila/polling; o total inclui download local. Logs por processo ficam na pasta do ensaio. O programa retorna `review_required` se houver falhas, falta de tarefas ou cobertura aproximada dos manifests abaixo de 95%. Isso não é aprovação automática de qualidade, continuidade exata ou capacidade: examine as lacunas/estados e tempos de espera. O teste não testa perda de conexão deliberada (já testada no monitoramento), concorrência massiva, backups/limpeza sob agenda ou reinicialização do sistema operacional. A rotina agendada deverá ser verificada na instalação definitiva.
+`summary.json` resume resultados; `metrics.csv` contém amostras temporais de CPU geral, iowait, RAM disponível, espaço livre, crescimento do uso de disco no filesystem, bytes/s no loopback, CPU aproximada de árvores de processos (publicadores, gravador, API e subprocessos FFmpeg) e estados/segmentos por quadra. CPU por grupo é em unidades de **um núcleo lógico**: 100% = um núcleo; o total do host está entre 0–100%. MediaMTX, outros processos e o próprio benchmark entram no total do host, mas não nos três grupos. Amostragem e filhos muito curtos podem distorcer os números por processo. Loopback inclui todo o tráfego local, inclusive downloads; não mede Ethernet/PoE ou upload WAN. O uso de disco também inclui outros processos que escrevam no mesmo filesystem. O tempo de geração de pedido inclui fila/polling; o total inclui download local. Logs por processo ficam na pasta do ensaio. O programa retorna `review_required` se houver falhas, falta de tarefas ou cobertura aproximada dos manifests abaixo de 95%. Isso não é aprovação automática de qualidade, continuidade exata ou capacidade: examine as lacunas/estados e tempos de espera. O teste não testa perda de conexão deliberada (já testada no monitoramento), concorrência massiva ou sessões reais de navegador, backups/limpeza sob agenda ou reinicialização do sistema operacional. A rotina agendada deverá ser verificada na instalação definitiva.
 
 Metas preliminares para análise, não garantias: quatro quadras gravando após aquecimento, nenhum erro de prévia/pedido, CPU sem saturação sustentada, RAM livre suficiente, iowait sem picos prolongados, espaço livre seguro e tempos de geração aceitáveis. Validar latência e qualidade com a câmera física antes de decidir se o hardware é suficiente. Primeiro medir uma câmera física real (resolução, codec, FPS, GOP, bitrate médio e pico, qualidade noturna), depois quatro no Dell/HD/PoE final com a rede real e as rotinas programadas. Não extrapolar linearmente o processamento de prévias/exports nem considerar aprovação da operação comercial pelo ensaio sintético.

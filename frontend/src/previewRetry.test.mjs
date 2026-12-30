@@ -30,3 +30,11 @@ test('cancel interrupts retry wait without issuing another request',async()=>{
 test('network failure is not retried',async()=>{
   let calls=0;await assert.rejects(fetchPreviewWithRetry(path,{},async()=>{calls++;throw new TypeError('offline');}),TypeError);assert.equal(calls,1);
 });
+test('read-only media fetch retries admission and preserves the abort signal',async()=>{
+ const signal=new AbortController().signal;const init={signal,referrerPolicy:'no-referrer'};
+ const path='/api/previews/id?signature=opaque';let calls=0;
+ const result=await fetchPreviewWithRetry(path,init,async(p,opts)=>{
+  assert.equal(p,path);assert.equal(opts,init);return ++calls===1?res(503,'5'):res(200);
+ },async()=>{},()=>0);
+ assert.equal(result.status,200);assert.equal(calls,2);
+});

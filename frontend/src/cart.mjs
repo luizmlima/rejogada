@@ -1,3 +1,4 @@
+import {reusablePreviewPage} from './previewSession.mjs';
 import {conflictingRange,isFullHour,lengthSeconds} from './timeline.mjs';
 export const CART_KEY='arena-replay.cart.v1';
 export function validCart(ranges,mode){
@@ -31,4 +32,7 @@ export function editCart(ranges,index,next,recording){
  if(!validCart(updated,mode))return {error:'Seleção inválida. Limite total: 60 minutos.'};
  return {ranges:updated,mode};
 }
-export function previewClip(range){return {start:range.start,end:Math.min(range.end,range.start+60000)};}
+// Long purchases are inspected in sequential, on-demand 30-second pages.
+export function previewClip(range,at=range.start){
+ return reusablePreviewPage(range,at,30000,1000);
+}

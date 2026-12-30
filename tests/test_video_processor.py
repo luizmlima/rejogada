@@ -83,6 +83,9 @@ def test_preview(source: Path, tmp_path: Path) -> None:
     info = probe_video(out)
     assert info.height == 480
     assert info.duration == pytest.approx(4, abs=0.08)
+    # An initialization segment and media fragments are required for MSE.
+    data = out.read_bytes()
+    assert b"moov" in data and b"moof" in data and b"mdat" in data
 
 
 def test_trimmed_preview_duration_content_and_watermark(source, tmp_path):

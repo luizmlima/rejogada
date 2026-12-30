@@ -1,0 +1,8 @@
+{
+  "r2_test": true,
+  "optimized": true,
+  "speculative": true,
+  "encoder_requested": "vaapi",
+  "secondary": false,
+  "synthetic": true
+}

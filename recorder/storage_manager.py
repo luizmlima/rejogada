@@ -131,8 +131,11 @@ def protected(storage: Path, now: datetime) -> dict[str, list[tuple[datetime, da
         columns = {row[1] for row in db.execute('PRAGMA table_info(orders)')}
         ready_column = 'ready_at' if 'ready_at' in columns else 'NULL'
         hold_column = 'payment_hold' if 'payment_hold' in columns else '0'
-        rows = db.execute(f'SELECT id, selection, status, {ready_column}, created_at, {hold_column} FROM orders').fetchall()
-    for identifier, raw, status, ready_at, created_at, hold in rows:
+        refund_column = 'refund_state' if 'refund_state' in columns else "'none'"
+        rows = db.execute(f'SELECT id, selection, status, {ready_column}, created_at, {hold_column}, {refund_column} FROM orders').fetchall()
+    for identifier, raw, status, ready_at, created_at, hold, refund in rows:
+        if status == 'failed' and refund in ('confirmed','simulated') and not hold:
+            continue
         deadline = download_deadline(ready_at)
         if status == 'pending_payment' and not hold and now >= payment_deadline(created_at):
             continue
@@ -211,10 +214,35 @@ def plan(storage: Path, now: datetime, days: int = 7) -> list[Candidate]:
                     continue
                 if end <= cutoff and not any(start < b and a < end for a,b in holds[court]):
                     result.append(Candidate(session,'recording',size))
+    # Secondary capture is disposable and never backs a paid export. Retain
+    # finalized sessions for 48h; use the same verified/staged deletion rules.
+    subroot = storage / 'recordings' / 'substreams'
+    if not subroot.is_symlink():
+        for court in COURTS:
+            court_dir = subroot / court
+            if court_dir.is_symlink():
+                continue
+            for day in sorted(court_dir.glob('*')):
+                if day.is_symlink() or not day.is_dir():
+                    continue
+                result.extend(staged_recordings(day))
+                for session in sorted(day.iterdir()):
+                    if session.name == DELETION_STAGE:
+                        continue
+                    try:
+                        _, end, size = session_info(session)
+                        if max(p.stat().st_mtime for p in [session, *session.iterdir()]) > (now-timedelta(hours=1)).timestamp():
+                            continue
+                    except (ValueError, OSError, csv.Error, OverflowError):
+                        continue
+                    if end <= now-timedelta(hours=48):
+                        result.append(Candidate(session, 'recording', size))
     result.extend(expired_exports(storage, now))
     result.extend(abandoned_work(storage, now))
     # Only generated API previews, never arbitrary temp files.
-    for path in sorted((storage / 'previews' / 'api').glob('*.mp4')):
+    for path in sorted((storage / 'previews' / 'api').glob('*')):
+        if path.suffix not in ('.mp4', '.jpg'):
+            continue
         if path.is_symlink() or not path.is_file():
             continue
         try:

@@ -38,3 +38,19 @@ test('Pix POST sends only order token, no client amount or approval',async()=>{
  await startPix(e,async(url,opts)=>{assert.equal(url,'/api/orders/order-1/pix');assert.equal(opts.method,'POST');assert.equal(opts.headers['X-Order-Token'],entry.token);assert.equal(opts.body,undefined);return {ok:true,json:async()=>result};});
  await assert.rejects(startPix(e,async()=>({ok:false})),/mesmo pedido/);
 });
+
+test('quality is part of checkout identity; legacy entries match original',()=>{
+ assert.equal(matchingEntry([entry],entry.court,{...entry.body,quality:'original'}),entry);
+ assert.equal(matchingEntry([entry],entry.court,{...entry.body,quality:'social'}),undefined);
+});
+
+test('real Pix requires explicit non-simulated mode and separate enable switch',async()=>{
+ const config=async c=>checkoutConfig(async()=>({ok:true,json:async()=>c}));
+ assert.equal((await config({pix_production:true,test_payments:true})).pix_production,false);
+ assert.equal((await config({pix_production:true,test_payments:false,pix_accept_new:false})).pix_accept_new,false);
+ assert.equal((await config({pix_production:true,test_payments:false,pix_accept_new:true,pix_max_cents:250})).pix_max_cents,250);
+});
+test('real Pix sends only buyer email and private token, not amount or credentials',async()=>{
+ const e={...entry,id:result.id};
+ await startPix(e,async(url,opts)=>{assert.equal(opts.headers['Content-Type'],'application/json');assert.equal(opts.headers['X-Order-Token'],entry.token);assert.deepEqual(JSON.parse(opts.body),{email:'buyer@example.com'});return {ok:true,json:async()=>result};},'buyer@example.com');
+});

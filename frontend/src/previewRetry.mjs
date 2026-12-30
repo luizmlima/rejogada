@@ -1,4 +1,4 @@
-// Only preview requests use this helper. Never retry payments or ambiguous network failures.
+// Only preview creation and media reads use this helper. Never retry payments or ambiguous network failures.
 /** @param {number} ms @param {AbortSignal|null|undefined} signal */
 export function abortableDelay(ms, signal) {
   return new Promise((resolve, reject) => {

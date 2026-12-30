@@ -10,6 +10,7 @@ import math
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -17,9 +18,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError
 from uuid import uuid4
 
 from recorder.health import COURTS, read_health
+from recorder.benchmark_cloud import download_media, exclusive_bucket, test_environment
 
 GIB = 1024 ** 3
 HZ = os.sysconf('SC_CLK_TCK')
@@ -45,6 +48,54 @@ def publisher_command(path: Path, url: str) -> list[str]:
     return ['ffmpeg', '-hide_banner', '-v', 'warning', '-nostdin', '-re', '-stream_loop', '-1',
             '-i', str(path), '-map', '0:v:0', '-an', '-c:v', 'copy', '-f', 'rtsp',
             '-rtsp_transport', 'tcp', url]
+
+
+def secondary_source_command(source: Path, output: Path, fps: int):
+    """Encode the same synthetic picture at a camera-like secondary profile."""
+    return ['ffmpeg','-hide_banner','-v','error','-nostdin','-y','-i',str(source),
+            '-an','-vf','scale=854:480','-c:v','libx264','-preset','veryfast','-threads','2',
+            '-pix_fmt','yuv420p','-g',str(fps*2),'-keyint_min',str(fps*2),'-sc_threshold','0','-bf','0',
+            '-b:v','500k','-minrate','500k','-maxrate','500k','-bufsize','1000k',
+            '-x264-params','nal-hrd=cbr:force-cfr=1',str(output)]
+
+
+def benchmark_environment(args, prefix):
+    # Never pass production mounts, camera URLs, or payment config into a benchmark.
+    env = {k:v for k,v in os.environ.items() if not k.startswith(('ARENA_', 'MERCADO_PAGO_', 'MERCADOPAGO_', 'MP_'))}
+    for key in ('ARENA_VAAPI_DEVICE','ARENA_VAAPI_QP','ARENA_VAAPI_PREVIEW_QP',
+                'ARENA_VAAPI_PREVIEW_RATE_CONTROL','ARENA_STREAM_COPY','ARENA_PREVIEW_SINGLE_PASS'):
+        if key in os.environ:
+            env[key] = os.environ[key]
+    env.update(ARENA_VIDEO_ENCODER=args.encoder or os.getenv('ARENA_VIDEO_ENCODER','cpu'),
+               ARENA_VIDEO_CONCURRENCY=os.getenv('ARENA_VIDEO_CONCURRENCY','2'),
+               ARENA_PREVIEW_BITRATE_KBPS='500', ARENA_PREVIEW_DIAGNOSTICS='1')
+    if args.optimized:
+        env.update(ARENA_PREVIEW_WARM='1', ARENA_PREVIEW_MULTIPASS='0', ARENA_PREVIEW_CANVAS='854x480',
+                   ARENA_PREVIEW_PARALLEL_HITS='1',
+                   ARENA_VAAPI_PREVIEW_RATE_CONTROL='vbr', ARENA_CPU_VIDEO_PRESET='veryfast',
+                   ARENA_CPU_VIDEO_THREADS='2')
+    if getattr(args, 'payment_delay', 0):
+        env['ARENA_SPECULATIVE_EXPORT']='1'
+        if args.optimized:
+            env.update(ARENA_EXPORT_WORKERS='2', ARENA_SPECULATIVE_MAX_RECENT='32')
+    if args.dual_stream:
+        env.update(ARENA_SUBSTREAM_RTSP_BASE=prefix+'/sub', ARENA_USE_SUBSTREAM='1',
+                   ARENA_PREVIEW_SUBSTREAM_OFFSETS=json.dumps(dict.fromkeys(COURTS,0)))
+    if getattr(args, 'r2_test', False):
+        env.update(test_environment(os.environ))
+    return env
+
+
+def stage_metrics(log):
+    result = {'render': [], 'upload': []}
+    for line in log.splitlines():
+        for label, prefix in [('render','Render metric: '), ('upload','Upload metric: ')]:
+            if prefix in line:
+                try:
+                    result[label].append(json.loads(line.split(prefix,1)[1]))
+                except ValueError:
+                    continue
+    return result
 
 
 def host_stats():
@@ -104,11 +155,14 @@ def tree_ticks(snapshot, roots):
         family = new
 
 
-def manifest_stats(storage):
+def manifest_stats(storage, *, secondary=False):
     result = {}
     for court in COURTS:
         count, seconds = 0, 0.0
-        for path in (storage / 'recordings' / court).glob('*/*/segments.csv'):
+        root = storage / 'recordings'
+        if secondary:
+            root /= 'substreams'
+        for path in (root / court).glob('*/*/segments.csv'):
             try:
                 with path.open(newline='') as f:
                     for row in csv.reader(f):
@@ -164,6 +218,105 @@ def preview_job(base, court, seconds):
             'total_s': round(time.monotonic() - begin, 2), 'bytes': size}
 
 
+def editor_ranges(segments, *, virtual=False):
+    """Three 30s requests, including a direct seek near the end.
+
+    Optimized mode uses the browser's exact hourly-window anchor. The legacy
+    clock-grid model remains available to reproduce the previous benchmark.
+    """
+    if virtual:
+        from backend.preview_warm import warm_ranges
+        from recorder.catalog import Segment
+        rows = [Segment(Path('.'),datetime.fromisoformat(s['start']),datetime.fromisoformat(s['end'])) for s in segments]
+        if not rows:
+            return []
+        end = max(s.end for s in rows)
+        ranges = warm_ranges(rows, end, lookback=3600)
+        # Choose three blocks from one continuous virtual window. Keep the
+        # same first/next/last workload shape as the previous benchmark.
+        groups = []
+        for a,b in reversed(ranges):
+            if groups and groups[-1][-1][1]==a and groups[-1][0][0].timestamp()//3600==a.timestamp()//3600:
+                groups[-1].append((a,b))
+            else:
+                groups.append([(a,b)])
+        for group in reversed(groups):
+            if len(group)>=3:
+                return [dict(start=a.isoformat(),end=b.isoformat()) for a,b in (group[0],group[1],group[-1])]
+        return []
+    for segment in reversed(segments):
+        a = datetime.fromisoformat(segment['start'])
+        b = datetime.fromisoformat(segment['end'])
+        first = math.ceil(a.timestamp()/30)*30
+        last = math.floor(b.timestamp()/30)*30-30
+        if last >= first+60:
+            return [dict(start=datetime.fromtimestamp(t,UTC).isoformat(),
+                         end=datetime.fromtimestamp(t+30,UTC).isoformat())
+                    for t in (first,first+30,last)]
+    return []
+
+
+# Only known static API messages may reach a report. Never serialize arbitrary
+# response bodies, signed URLs, provider credentials or order tokens.
+PREVIEW_HTTP_REASONS = {
+    'Server busy. Please retry.': 'api_admission',
+    'Preview queue busy. Please retry.': 'preview_queue',
+    'Another preview is being generated.': 'preview_encoder_busy',
+    'Maintenance in progress. Please retry.': 'maintenance',
+    'Recording catalog unavailable': 'catalog_unavailable',
+    'Preview storage unavailable': 'preview_storage',
+    'Preview storage temporarily unavailable': 'preview_storage',
+    'Recording storage reserve protected': 'recording_reserve',
+    'Could not generate preview': 'preview_generation',
+    'Too many requests. Try again shortly.': 'rate_limit',
+}
+
+
+def preview_http_reason(exc):
+    try:
+        data = json.loads(exc.read(4096))
+        detail = data.get('detail') if isinstance(data, dict) else None
+        return PREVIEW_HTTP_REASONS.get(detail, 'unknown') if isinstance(detail, str) else 'unknown'
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 'unknown'
+
+
+def editor_job(base, court, ranges, r2_account=None):
+    """API load model, not a browser playback or WAN measurement."""
+    begin = time.monotonic()
+    requests = []
+    for selection in ranges:
+        started = time.monotonic()
+        retries = 0
+        for attempt in range(5):
+            try:
+                preview = api(base, f'/api/courts/{court}/preview', selection, timeout=120)
+                break
+            except HTTPError as exc:
+                delay = exc.headers.get('Retry-After','')
+                retryable = exc.code in (429,503) and delay.isdigit() and 1 <= int(delay) <= 60
+                reason = preview_http_reason(exc)
+                exc.close()
+                if not retryable or attempt == 4:
+                    raise RuntimeError(f'Preview API HTTP {exc.code}; reason={reason}; retries={retries}') from None
+                retries += 1
+                time.sleep(int(delay)+.1)
+        generated = time.monotonic()-started
+        transferred = time.monotonic()
+        diag = {'media_admission_retries':0, 'media_admission_wait_s':0}
+        if r2_account:
+            size, transport = download_media(base, preview['url'], r2_account, 'previews', diagnostics=diag)
+        else:
+            size, transport = api(base, preview['url'], download=True), 'local'
+        requests.append({'range':selection,'id':preview['id'],'admission_retries':retries,
+                         'generated_s':round(generated,2),'total_s':round(time.monotonic()-started,2),'bytes':size,
+                         'cache_hit':preview.get('cache_hit'), 'transport':transport,
+                         'transfer_s':round(time.monotonic()-transferred,2), **diag})
+    return {'kind':'preview','court':court,'pattern':'editor','requests':requests,
+            'generated_s':round(sum(r['generated_s'] for r in requests),2),
+            'total_s':round(time.monotonic()-begin,2),'bytes':sum(r['bytes'] for r in requests)}
+
+
 def complete_hour(segments):
     """Find a complete clock-aligned hour without crossing a recording gap."""
     intervals = sorted((datetime.fromisoformat(s['start']), datetime.fromisoformat(s['end'])) for s in segments)
@@ -182,7 +335,7 @@ def complete_hour(segments):
     return None
 
 
-def order_job(base, court, seconds, selection=None, timeout=240):
+def order_job(base, court, seconds, selection=None, timeout=240, payment_delay=0, r2_account=None):
     begin = time.monotonic()
     full_hour = selection is not None
     if selection is None:
@@ -190,6 +343,9 @@ def order_job(base, court, seconds, selection=None, timeout=240):
     token = str(uuid4())
     order = api(base, f'/api/courts/{court}/orders', {'mode': 'full_hour' if full_hour else 'replay', 'delivery': 'combined', 'ranges': [selection]}, token)
     path = '/api/orders/' + order['id']
+    if payment_delay:
+        time.sleep(payment_delay)
+    paid_at = time.monotonic()
     api(base, path + '/simulate-payment', {}, token)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -202,12 +358,24 @@ def order_job(base, court, seconds, selection=None, timeout=240):
     else:
         raise TimeoutError(f'Order not ready after {timeout} seconds')
     generated = time.monotonic() - begin
+    payment_to_ready = time.monotonic() - paid_at
     files = api(base, path + '/files', token=token)
     if not files:
         raise RuntimeError('No purchased files')
-    size = sum(api(base, f['url'], download=True) for f in files)
+    transferred = time.monotonic()
+    downloads = []
+    for f in files:
+        diag = {'media_admission_retries':0, 'media_admission_wait_s':0}
+        if r2_account:
+            size, transport = download_media(base, f['url'], r2_account, 'orders', diagnostics=diag)
+        else:
+            size, transport = api(base, f['url'], download=True), 'local'
+        downloads.append({'bytes':size, 'transport':transport, **diag})
+    size = sum(f['bytes'] for f in downloads)
     return {'kind': 'full_hour' if full_hour else 'order', 'court': court, 'generated_s': round(generated, 2),
-            'total_s': round(time.monotonic() - begin, 2), 'bytes': size}
+            'total_s': round(time.monotonic() - begin, 2), 'bytes': size,
+            'payment_to_ready_s': round(payment_to_ready, 2), 'payment_delay_s': payment_delay,
+            'transfer_s':round(time.monotonic()-transferred,2), 'downloads':downloads}
 
 
 def stop_process(proc, group=False):
@@ -229,13 +397,27 @@ def stop_process(proc, group=False):
         pass
 
 
+def reserve_api_socket(port):
+    """Reserve a loopback-only listening socket until the API inherits it."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind(('127.0.0.1', port))
+        sock.listen(128)
+        return sock
+    except BaseException:
+        sock.close()
+        raise
+
+
 def run(args):
     parent = Path(args.output).resolve()
     # Refuse production storage as a direct destination: always a fresh run directory.
     parent.mkdir(parents=True, exist_ok=True)
     duration = args.minutes * 60
     reserve = args.reserve_gib * GIB
-    needed = estimated_bytes(args.bitrate_mbps, duration + (2100 if args.full_hour else 300)) + reserve
+    needed = estimated_bytes(args.bitrate_mbps + (.5 if args.dual_stream else 0), duration + (2100 if args.full_hour else 300)) + reserve
+    if args.dual_stream:
+        needed += 10*GIB  # same optional secondary capture guard as production
     free = shutil.disk_usage(parent).free
     if free < needed:
         raise ValueError(f'Insufficient space: need about {needed/GIB:.1f} GiB including reserve, have {free/GIB:.1f} GiB')
@@ -251,27 +433,30 @@ def run(args):
     prefix = 'rtsp://127.0.0.1:8554'
     if not args.standard_paths:
         prefix += '/bench-' + uuid4().hex[:10]
-    base = f'http://127.0.0.1:{args.port}'
-    # Verify the port is available before creating the isolated API.
-    import socket
-    with socket.socket() as sock:
-        sock.bind(('127.0.0.1', args.port))
+    secondary_fixture = run_dir / 'secondary.mp4'
+    if args.dual_stream:
+        subprocess.run(secondary_source_command(fixture, secondary_fixture, args.fps), check=True)
+    env = benchmark_environment(args, prefix)
+    r2_account = env.get('ARENA_R2_ACCOUNT') if getattr(args, 'r2_test', False) else None
+    api_socket = None
+    api_port = None
     children = []
     handles = []
     jobs = []
     results = []
     samples = []
     errors = []
-    pool = ThreadPoolExecutor(max_workers=2)
+    pool = ThreadPoolExecutor(max_workers=args.preview_clients+args.purchase_clients)
     recorder = server = None
     publishers = []
     begin = None
     status = 'incomplete'
 
-    def launch(name, cmd):
+    def launch(name, cmd, *, pass_fds=()):
         handle = (run_dir / f'{name}.log').open('wb')
         handles.append(handle)
-        process = subprocess.Popen(cmd, stdout=handle, stderr=subprocess.STDOUT, start_new_session=True)
+        child_env = env if name == 'api' else {k:v for k,v in env.items() if not k.startswith('ARENA_R2_')}
+        process = subprocess.Popen(cmd, stdout=handle, stderr=subprocess.STDOUT, start_new_session=True, env=child_env, pass_fds=pass_fds)
         children.append(process)
         return process
 
@@ -288,17 +473,28 @@ def run(args):
                     print('Job failed:', errors[-1], flush=True)
 
     try:
+        api_socket = reserve_api_socket(args.port)
+        api_port = api_socket.getsockname()[1]
+        base = f'http://127.0.0.1:{api_port}'
+        print(f'Isolated API port reserved: {api_port}', flush=True)
         for court in COURTS:
             publishers.append(launch('publisher-' + court, publisher_command(fixture, prefix + '/' + court)))
+        if args.dual_stream:
+            for court in COURTS:
+                publishers.append(launch('publisher-sub-' + court, publisher_command(secondary_fixture, prefix + '/sub/' + court)))
         time.sleep(3)
         if any(p.poll() is not None for p in publishers):
             raise RuntimeError('RTSP publisher stopped. Check MediaMTX and publisher logs.')
         recorder = launch('recorder', [sys.executable, '-m', 'recorder.continuous', '--root', str(storage / 'recordings'),
                                      '--segment-seconds', str(args.segment_seconds), '--rtsp-base', prefix])
         server = launch('api', [sys.executable, '-c',
-                        'import sys,uvicorn; from pathlib import Path; from backend.main import create_app; '
-                        'uvicorn.run(create_app(Path(sys.argv[1]),test_payments=True,public_mode=False),host="127.0.0.1",port=int(sys.argv[2]),proxy_headers=False,access_log=False)',
-                        str(storage), str(args.port)])
+                        'import sys,socket,uvicorn,logging; logging.basicConfig(level=logging.INFO); from pathlib import Path; from backend.main import create_app; '
+                        'sock=socket.socket(fileno=int(sys.argv[2])); '
+                        'app=create_app(Path(sys.argv[1]),test_payments=True,public_mode=False,recording_window_hours=48 if sys.argv[3]=="1" else None,trust_cloudflare=sys.argv[3]=="1",catalog_cache_seconds=5 if sys.argv[3]=="1" else 0); '
+                        'uvicorn.Server(uvicorn.Config(app,proxy_headers=False,access_log=False)).run(sockets=[sock])',
+                        str(storage), str(api_socket.fileno()), '1' if r2_account else '0'], pass_fds=(api_socket.fileno(),))
+        api_socket.close()
+        api_socket = None
         deadline = time.monotonic() + 30
         while True:
             if server.poll() is not None:
@@ -318,7 +514,7 @@ def run(args):
         groups = {'publisher': [p.pid for p in publishers], 'recorder': [recorder.pid], 'api': [server.pid]}
         previous_ticks = {k: tree_ticks(snap, v) for k, v in groups.items()}
         baseline_free = shutil.disk_usage(parent).free
-        next_job = max(2 * args.segment_seconds + 10, 30)
+        next_job = max(2 * args.segment_seconds + 10, 120)
         cycle = 0
         full_hour_started = False
         fields = ['elapsed_s', 'phase', 'host_cpu_pct', 'host_ram_used_mib', 'host_ram_available_mib',
@@ -371,15 +567,24 @@ def run(args):
                     break
                 if elapsed < duration and elapsed >= next_job and not jobs:
                     if all(counts[c][0] >= 2 for c in COURTS):
-                        c1, c2 = COURTS[cycle % 4], COURTS[(cycle+1) % 4]
+                        c2 = COURTS[(cycle+1) % 4]
                         hour = None
                         if args.full_hour and not full_hour_started and elapsed >= 3600:
                             hour = complete_hour(api(base, f'/api/courts/{c2}/recordings', timeout=20)['segments'])
                         order_label = 'full_hour' if hour else 'order'
+                        # Share the same clock-aligned ranges between paired clients, exercising reuse.
+                        courts = [COURTS[(cycle+i//2)%4] for i in range(args.preview_clients)]
+                        ranges = {court: editor_ranges(api(base, f'/api/courts/{court}/recordings?compact=true', timeout=20)['segments'], virtual=args.optimized) for court in set(courts)}
+                        if not all(ranges.values()):
+                            next_job = elapsed + args.sample_seconds
+                            continue
+                        jobs = [(pool.submit(editor_job, base, court, ranges[court], r2_account), f'preview-{i+1}')
+                                for i,court in enumerate(courts)]
+                        for i in range(args.purchase_clients):
+                            selected = hour if i == 0 else None
+                            jobs.append((pool.submit(order_job, base, COURTS[(cycle+1+i)%4], args.clip_seconds, selected, 1800 if selected else 240, args.payment_delay, r2_account), f'{order_label}-{i+1}'))
                         if hour:
                             full_hour_started = True
-                        jobs = [(pool.submit(preview_job, base, c1, args.clip_seconds), 'preview'),
-                                (pool.submit(order_job, base, c2, args.clip_seconds, hour, 1800 if hour else 240), order_label)]
                         cycle += 1
                         next_job = elapsed + args.job_interval
                     else:
@@ -392,6 +597,8 @@ def run(args):
     except Exception as exc:
         errors.append(f'{type(exc).__name__}: {exc}')
     finally:
+        if api_socket is not None:
+            api_socket.close()
         # Stop the API first so no new work is accepted, then stop recorder while publishers still run.
         if server is not None:
             stop_process(server, group=True)
@@ -419,10 +626,44 @@ def run(args):
         if status == 'completed' and any(nonrecording.values()):
             errors.append('Non-recording samples after warmup; inspect recorder logs')
         temperatures = [r['cpu_temperature_c'] for r in samples if r['cpu_temperature_c'] is not None]
+        api_log = (run_dir / 'api.log').read_text(errors='replace') if (run_dir / 'api.log').exists() else ''
+        secondary_counts = manifest_stats(storage, secondary=True) if args.dual_stream else None
+        if status == 'completed' and args.dual_stream and (not all(v[0] for v in secondary_counts.values()) or 'Secondary preview encoded:' not in api_log):
+            errors.append('Dual-stream profile not exercised; inspect secondary manifests and logs')
+        if status == 'completed' and args.optimized and 'Warm preview ready:' not in api_log:
+            errors.append('Warming was not exercised; inspect API log')
+        requests = [q for item in results if item['kind']=='preview' for q in item.get('requests',[])]
+        downloads = [q for item in results for q in item.get('downloads',[])]
+        cloud_delivery = {group: {transport: sum(q.get('transport')==transport for q in entries)
+                                  for transport in ('r2','local')}
+                          for group, entries in [('previews',requests),('orders',downloads)]}
+        if r2_account and status == 'completed' and any(not v['r2'] for v in cloud_delivery.values()):
+            errors.append('R2 delivery not exercised in both media groups')
+        stages = stage_metrics(api_log)
         report = {'status': status if not errors else 'review_required', 'synthetic': True,
-                  'requested_minutes': args.minutes, 'sampled_seconds': elapsed,
-                  'encoder_requested': os.getenv('ARENA_VIDEO_ENCODER', 'cpu'),
-                  'video_concurrency_requested': os.getenv('ARENA_VIDEO_CONCURRENCY', '2'),
+                  'r2_test': bool(r2_account), 'cloud_delivery': cloud_delivery, 'api_port': api_port,
+                  'request_limit_profile': 'tunnel_shared_ip' if r2_account else 'local',
+                  'requested_minutes': args.minutes, 'preview_clients': args.preview_clients, 'purchase_clients': args.purchase_clients, 'payment_delay_s': args.payment_delay, 'sampled_seconds': elapsed,
+                  'encoder_requested': env['ARENA_VIDEO_ENCODER'],
+                  'video_concurrency_requested': env['ARENA_VIDEO_CONCURRENCY'],
+                  'export_workers_requested': int(env.get('ARENA_EXPORT_WORKERS','1')),
+                  'speculative_max_recent': int(env.get('ARENA_SPECULATIVE_MAX_RECENT','8')),
+                  'fulfillment_stages': stages,
+                  'r2_upload_profile': ({'total_mbps': int(env['ARENA_R2_UPLOAD_MBPS']),
+                      'preview_limit_bytes': int(env['ARENA_R2_PREVIEW_BYTES']),
+                      'order_limit_bytes': int(env['ARENA_R2_ORDER_BYTES']),
+                      'preview_share': 0.375, 'order_share': 0.625,
+                      'unique_orders_uploaded': len({u['order'] for u in stages['upload'] if u.get('ok') and 'order' in u}),
+                      'orders_budget_blocked_events': api_log.count('R2 order budget full; keeping local file:')} if r2_account else None),
+                  'optimized': args.optimized, 'dual_stream': args.dual_stream,
+                  'secondary_manifest_counts_and_seconds': secondary_counts,
+                  'warm_previews_generated': api_log.count('Warm preview ready:'),
+                  'secondary_previews_encoded': api_log.count('Secondary preview encoded:'),
+                  'secondary_fallbacks': api_log.count('Secondary preview unavailable;'),
+                  'vaapi_fallbacks': api_log.count('VAAPI export failed;'),
+                  'vaapi_operations_completed': api_log.count('VAAPI operation completed'),
+                  'cache_hits': sum(q.get('cache_hit') is True for q in requests),
+                  'cache_observations': sum(q.get('cache_hit') is not None for q in requests),
                   'cpu_temperature_peak_c': max(temperatures, default=None),
                   'cpu_temperature_samples': len(temperatures),
                   'source_size': args.size, 'fps': args.fps, 'requested_mbps_per_camera': args.bitrate_mbps,
@@ -452,18 +693,29 @@ def main():
     p.add_argument('--fps', type=int, choices=[15,25,30], default=30)
     p.add_argument('--segment-seconds', type=int, default=60)
     p.add_argument('--clip-seconds', type=int, default=30)
+    p.add_argument('--preview-clients', type=int, default=4, help='Concurrent virtual-editor API clients per workload cycle (1–16)')
+    p.add_argument('--purchase-clients', type=int, default=1, choices=[1,2,4], help='Concurrent purchases; actual encoding uses the single fulfillment queue')
+    p.add_argument('--payment-delay', type=int, default=0, help='Seconds of simulated Pix interaction (enables private pre-export)')
     p.add_argument('--job-interval', type=int, default=120)
     p.add_argument('--sample-seconds', type=int, default=5)
     p.add_argument('--reserve-gib', type=int, default=10)
     p.add_argument('--output', default='storage/benchmarks')
-    p.add_argument('--port', type=int, default=8765)
+    p.add_argument('--port', type=int, default=0, help='Loopback API port; 0 reserves an available port automatically')
     p.add_argument('--standard-paths', action='store_true', help='Use court01–04 instead of unique paths; stop all other camera publishers first')
     p.add_argument('--full-hour', action='store_true', help='Also buy one recorded aligned clock-hour; requires at least 130 minutes')
+    p.add_argument('--optimized', action='store_true', help='Warm previews, single-pass joins and bounded CPU fallback')
+    p.add_argument('--dual-stream', action='store_true', help='Add four synthetic low-resolution publishers; requires --optimized')
+    p.add_argument('--encoder', choices=['cpu','vaapi','vaapi-strict'], help='Explicit video encoder for this isolated run')
+    p.add_argument('--r2-test', action='store_true', help='Real R2, exclusive empty test bucket only')
     a = p.parse_args()
+    if a.r2_test and (not a.optimized or not a.payment_delay or a.full_hour or a.minutes>15):
+        p.error('--r2-test requires optimized profile, payment delay, at most 15 minutes, no full-hour purchase')
+    if a.dual_stream and not a.optimized:
+        p.error('--dual-stream requires --optimized')
     if not (math.isfinite(a.minutes) and math.isfinite(a.bitrate_mbps) and 0.2 <= a.bitrate_mbps <= 20 and
-            a.minutes*60 >= 2*a.segment_seconds+30 and 5 <= a.segment_seconds <= 120 and
+            a.minutes*60 >= max(2*a.segment_seconds+30,180) and 1<=a.preview_clients<=16 and 0<=a.payment_delay<=60 and 5 <= a.segment_seconds <= 120 and
             1 <= a.clip_seconds <= min(60,a.segment_seconds-2) and a.job_interval>=60 and 1<=a.sample_seconds<=30 and
-            a.reserve_gib>=5 and 1024<=a.port<=65535 and (not a.full_hour or a.minutes>=130)):
+            a.reserve_gib>=5 and (a.port==0 or 1024<=a.port<=65535) and (not a.full_hour or a.minutes>=130)):
         p.error('Invalid parameters; duration must allow two finalized segments and workload')
     if not sys.platform.startswith('linux') or not all(shutil.which(x) for x in ('ffmpeg','ffprobe')):
         p.error('Linux, FFmpeg and FFprobe required')
@@ -471,6 +723,9 @@ def main():
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, terminate)
     try:
+        if a.r2_test:
+            with exclusive_bucket(test_environment(os.environ)):
+                return run(a)
         return run(a)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         p.exit(1, f'Benchmark error: {exc}\n')

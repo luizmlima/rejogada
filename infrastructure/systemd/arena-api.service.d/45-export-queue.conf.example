@@ -1,0 +1,4 @@
+# Enable after the comparative benchmark is accepted.
+[Service]
+Environment=ARENA_EXPORT_WORKERS=2
+Environment=ARENA_SPECULATIVE_MAX_RECENT=32

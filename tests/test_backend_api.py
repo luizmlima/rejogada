@@ -38,7 +38,7 @@ def test_recordings_midnight(client):
     assert client.get('/api/courts/court02/recordings').json()['segments'] == []
 
 
-@pytest.mark.parametrize('ranges,cents', [([rng(0, 30)], 500), ([rng(0, 60), rng(65, 95)], 750), ([rng(0, 61)], 508)])
+@pytest.mark.parametrize('ranges,cents', [([rng(0, 30)], 250), ([rng(0, 1)], 8), ([rng(0, 15)], 125), ([rng(0, 60)], 500), ([rng(0, 60), rng(65, 95)], 750), ([rng(0, 61)], 508)])
 def test_replay_price(client, ranges, cents):
     response = client.post('/api/courts/court01/quote', json={'ranges': ranges})
     assert response.status_code == 200
@@ -84,6 +84,8 @@ def test_preview_selects_safe_pipeline(tmp_path, monkeypatch, switch, split, fas
     segments = [Segment(tmp_path/'a.ts',BASE,BASE+timedelta(seconds=10 if split else 60))]
     if split:
         segments.append(Segment(tmp_path/'b.ts',BASE+timedelta(seconds=10),BASE+timedelta(seconds=60)))
+    for segment in segments:
+        segment.path.write_bytes(b'mocked-recording')
     monkeypatch.setattr('backend.main.load_catalog',lambda *_: segments)
     exports, previews = [], []
     def export(*args):
@@ -105,3 +107,31 @@ def test_preview_selects_safe_pipeline(tmp_path, monkeypatch, switch, split, fas
         assert (previews[0][1]['clip'].start,previews[0][1]['clip'].end) == (2,22)
     else:
         assert previews[0][0].name == 'raw.mp4' and previews[0][1] == {}
+
+
+def test_compact_recordings_preserve_gaps_and_legacy_response(tmp_path, monkeypatch):
+    starts_ends = [(0, 5), (5, 10), (10, 15), (17, 20), (20, 30)]
+    segments = [Segment(tmp_path/f'{a}.ts', BASE+timedelta(seconds=a), BASE+timedelta(seconds=b)) for a,b in starts_ends]
+    monkeypatch.setattr('backend.main.load_catalog', lambda *_: segments)
+    client = TestClient(create_app(tmp_path))
+    path = '/api/courts/court01/recordings'
+    legacy = client.get(path).json()['segments']
+    compact = client.get(path+'?compact=true').json()['segments']
+    assert len(legacy) == 5
+    assert compact == [{'start': legacy[0]['start'], 'end': legacy[2]['end']},
+                       {'start': legacy[3]['start'], 'end': legacy[4]['end']}]
+    midnight = client.get(path+'?compact=true&day=2026-11-26').json()['segments']
+    assert midnight[0]['start'] == '2026-11-26T00:00:00-03:00'
+    assert midnight[0]['end'] == compact[0]['end']
+    assert midnight[1] == compact[1]
+    # Actual purchases remain validated against original source segments.
+    assert client.post('/api/courts/court01/quote', json={'ranges':[rng(0,15)]}).status_code == 200
+    assert client.post('/api/courts/court01/quote', json={'ranges':[rng(0,30)]}).status_code == 422
+
+
+def test_compact_recordings_does_not_hide_overlapping_source_intervals(tmp_path, monkeypatch):
+    segments = [Segment(tmp_path/f'{a}.ts', BASE+timedelta(seconds=a), BASE+timedelta(seconds=b)) for a,b in [(0,10),(5,15)]]
+    monkeypatch.setattr('backend.main.load_catalog', lambda *_: segments)
+    client=TestClient(create_app(tmp_path))
+    assert len(client.get('/api/courts/court01/recordings?compact=true').json()['segments']) == 2
+    assert client.post('/api/courts/court01/quote',json={'ranges':[rng(0,15)]}).status_code == 422

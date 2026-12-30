@@ -5,9 +5,10 @@ import re
 import time
 
 
-def valid_signature(secret: str, provider_id: str, request_id: str, signature: str, *, now=None) -> bool:
+def valid_signature(secret: str, provider_id: str, request_id: str, signature: str, *, now=None, production=False) -> bool:
     # Orders IDs are case-sensitive. Require all manifest fields in this pilot.
-    if not secret or not re.fullmatch(r'ORDTST[A-Za-z0-9_-]{1,100}', provider_id):
+    pattern = r'ORD(?!TST)[A-Z0-9]{1,100}' if production else r'ORDTST[A-Za-z0-9_-]{1,100}'
+    if not secret or not re.fullmatch(pattern, provider_id):
         return False
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,128}', request_id) or len(signature) > 256:
         return False
@@ -25,4 +26,12 @@ def valid_signature(secret: str, provider_id: str, request_id: str, signature: s
         return False
     manifest = f'id:{provider_id};request-id:{request_id};ts:{ts};'
     expected = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, digest.lower())
+    if hmac.compare_digest(expected, digest.lower()):
+        return True
+    # Mercado Pago integrations may normalize alphanumeric data.id to lower case
+    # in the signature manifest; the authenticated GET still uses the original ID.
+    if production:
+        manifest = f'id:{provider_id.lower()};request-id:{request_id};ts:{ts};'
+        normalized = hmac.new(secret.encode(), manifest.encode(), hashlib.sha256).hexdigest()
+        return hmac.compare_digest(normalized, digest.lower())
+    return False

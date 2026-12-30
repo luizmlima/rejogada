@@ -33,7 +33,7 @@ The manual command above is unchanged. To run the daily scheduler:
 uv run python -m recorder.continuous --scheduled
 ```
 
-The default window is 18:00 inclusive to 00:00 exclusive in America/Fortaleza,
+New installations default to 17:00 Monday–Friday and 15:00 Saturday–Sunday, inclusive, to 00:00 exclusive in America/Fortaleza. Previously saved daily settings are preserved until explicitly changed in the private admin panel. The schedule runs
 regardless of the operating system's timezone. The process stays running outside
 that window, starts all four recorders when it opens, and gracefully stops them
 when it closes. It resumes automatically the next day while the process remains

@@ -66,10 +66,13 @@ def test_preview_and_unknown_files(storage):
     folder=storage/'previews'/'api'; folder.mkdir(parents=True)
     preview=folder/f'{uuid4()}.mp4'; preview.write_bytes(b'preview')
     other=folder/'unknown.mp4'; other.write_bytes(b'unknown')
+    still=folder/f'{uuid4()}.jpg'; still.write_bytes(b'still')
+    unknown_still=folder/'unknown.jpg'; unknown_still.write_bytes(b'unknown')
     stamp=(NOW-timedelta(days=2)).timestamp()
-    for p in (preview,other): os.utime(p,(stamp,stamp))
+    for p in (preview,other,still,unknown_still): os.utime(p,(stamp,stamp))
     run(storage,now=NOW,apply=True)
     assert not preview.exists() and other.exists()
+    assert not still.exists() and unknown_still.exists()
 
 
 def test_busy_storage(storage):
@@ -148,3 +151,19 @@ def test_staging_symlink_aborts_without_touching_source(storage):
     with pytest.raises(ValueError,match='Unsafe recording deletion stage'):
         run(storage,now=NOW,apply=True)
     assert old.exists() and not list(external.iterdir())
+
+
+def test_secondary_retention_independent_of_paid_originals(storage):
+    original,_ = session(storage,3)
+    root=storage/'recordings'/'substreams'
+    old,_=session(storage,3,court='court02')
+    target=root/'court02'/old.parent.name/old.name
+    target.parent.mkdir(parents=True)
+    old.rename(target)
+    young,_=session(storage,1,court='court03')
+    young_target=root/'court03'/young.parent.name/young.name
+    young_target.parent.mkdir(parents=True)
+    young.rename(young_target)
+    items=run(storage,now=NOW,apply=True)
+    assert [i.path for i in items]==[target]
+    assert original.exists() and young_target.exists() and not target.exists()

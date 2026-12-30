@@ -14,7 +14,8 @@ from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 
 from backend.orders import OrderStore, effective_status
-from recorder.continuous import ARENA_ZONE, COURTS, RecordingWindow, parse_wall_time
+from backend.media_delivery import read_metrics
+from recorder.continuous import ARENA_ZONE, COURTS
 from recorder.settings import load_settings
 from recorder.health import read_health
 from recorder.backup import backup_status
@@ -74,9 +75,12 @@ def snapshot(storage: Path, store: OrderStore, limit: int, now: datetime | None 
         counts = {status: 0 for status in STATUSES}
         register_order_status(db, now)
         paid_cents = 0
-        for row in db.execute(f'SELECT CASE WHEN payment_hold=1 THEN status ELSE effective_status(status, ready_at, created_at) END AS effective, COUNT(*) AS n, SUM({PAID_CENTS_SQL}) AS cents FROM orders GROUP BY effective'):
+        live_cents = 0
+        for row in db.execute(f"SELECT CASE WHEN payment_hold=1 THEN status ELSE effective_status(status, ready_at, created_at) END AS effective, COUNT(*) AS n, SUM(CASE WHEN payment_source!='pix_live' THEN {PAID_CENTS_SQL} ELSE 0 END) AS cents, SUM(CASE WHEN payment_source='pix_live' THEN {PAID_CENTS_SQL} ELSE 0 END) AS live FROM orders GROUP BY effective"):
             counts[row['effective']] = row['n']
             paid_cents += row['cents']
+            live_cents += row['live']
+        refunds = db.execute("SELECT COALESCE(SUM(CASE WHEN payment_source!='pix_live' AND refund_state IN ('confirmed','simulated') THEN price_cents ELSE 0 END),0) AS cents, COALESCE(SUM(CASE WHEN payment_source='pix_live' AND refund_state='confirmed' THEN price_cents ELSE 0 END),0) AS live, COALESCE(SUM(CASE WHEN status='failed' AND refund_state NOT IN ('confirmed','simulated') THEN 1 ELSE 0 END),0) AS pending FROM orders").fetchone()
         rows = db.execute('SELECT id, selection, duration_seconds, price_cents, CASE WHEN payment_hold=1 THEN status ELSE effective_status(status, ready_at, created_at) END AS status, created_at '
                           'FROM orders ORDER BY created_at DESC, id DESC LIMIT ?', (limit,)).fetchall()
         orders = []
@@ -101,9 +105,11 @@ def snapshot(storage: Path, store: OrderStore, limit: int, now: datetime | None 
         except (OSError, ValueError):
             pass
     return {'as_of': local.isoformat(), 'orders': orders, 'counts': counts,
-            'simulated_paid_cents': paid_cents,
+            'simulated_paid_cents': paid_cents, 'live_paid_cents': live_cents,
+            'refunds': {'test_refunded_cents': refunds['cents'], 'live_refunded_cents': refunds['live'], 'pending_review': refunds['pending']},
+            'media': read_metrics(storage, now.timestamp()),
             'disk': {'total_bytes': disk.total, 'used_bytes': disk.used, 'free_bytes': disk.free},
             'cameras': cameras, 'last_maintenance': last_maintenance, 'backup': backup_status(storage),
-            'defaults': settings.payload() | {'within_recording_window': RecordingWindow(parse_wall_time(settings.start), parse_wall_time(settings.end)).includes(now)}}
+            'defaults': settings.payload() | {'within_recording_window': settings.includes(now), 'today_start': settings.start_for(now.astimezone(ARENA_ZONE).date())}}
 
 

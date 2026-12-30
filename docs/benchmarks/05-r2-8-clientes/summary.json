@@ -1,0 +1,3234 @@
+{
+  "status": "completed",
+  "synthetic": true,
+  "r2_test": true,
+  "cloud_delivery": {
+    "previews": {
+      "r2": 136,
+      "local": 32
+    },
+    "orders": {
+      "r2": 4,
+      "local": 10
+    }
+  },
+  "api_port": 39815,
+  "requested_minutes": 15.0,
+  "preview_clients": 8,
+  "purchase_clients": 2,
+  "payment_delay_s": 20,
+  "sampled_seconds": 913.4,
+  "encoder_requested": "vaapi",
+  "video_concurrency_requested": "2",
+  "optimized": true,
+  "dual_stream": true,
+  "secondary_manifest_counts_and_seconds": {
+    "court01": [
+      16,
+      914.23
+    ],
+    "court02": [
+      16,
+      914.2
+    ],
+    "court03": [
+      16,
+      914.2
+    ],
+    "court04": [
+      16,
+      914.2
+    ]
+  },
+  "warm_previews_generated": 95,
+  "secondary_previews_encoded": 95,
+  "secondary_fallbacks": 0,
+  "vaapi_fallbacks": 0,
+  "vaapi_operations_completed": 126,
+  "cache_hits": 151,
+  "cache_observations": 168,
+  "cpu_temperature_peak_c": 85.0,
+  "cpu_temperature_samples": 182,
+  "source_size": "1920x1080",
+  "fps": 30,
+  "requested_mbps_per_camera": 4.0,
+  "measured_fixture_mbps": 4.124,
+  "segment_seconds": 60,
+  "host_cpu_peak_pct": 75.3,
+  "host_cpu_mean_pct": 15.26,
+  "host_iowait_peak_pct": 3.28,
+  "publisher_cpu_peak_pct_one_core": 7.58,
+  "recorder_cpu_peak_pct_one_core": 15.78,
+  "api_cpu_peak_pct_one_core": 560.88,
+  "ram_available_min_mib": 5622.9,
+  "disk_free_min_gib": 193.254,
+  "manifest_counts_and_seconds": {
+    "court01": [
+      16,
+      914.2
+    ],
+    "court02": [
+      16,
+      914.23
+    ],
+    "court03": [
+      16,
+      914.2
+    ],
+    "court04": [
+      16,
+      914.23
+    ]
+  },
+  "approximate_coverage_pct": {
+    "court01": 100.1,
+    "court02": 100.1,
+    "court03": 100.1,
+    "court04": 100.1
+  },
+  "camera_nonrecording_samples_after_warmup": {
+    "court01": 0,
+    "court02": 0,
+    "court03": 0,
+    "court04": 0
+  },
+  "jobs": [
+    {
+      "kind": "preview",
+      "court": "court01",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "7f04f87d-08f2-404a-a633-b23d9a8d009a",
+          "admission_retries": 0,
+          "generated_s": 8.37,
+          "total_s": 9.65,
+          "bytes": 1841851,
+          "cache_hit": false,
+          "transport": "r2",
+          "transfer_s": 1.28
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "929c2260-8026-41e9-ac15-a76b45000909",
+          "admission_retries": 0,
+          "generated_s": 5.8,
+          "total_s": 11.35,
+          "bytes": 1833410,
+          "cache_hit": false,
+          "transport": "local",
+          "transfer_s": 5.55
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:46+00:00",
+            "end": "2026-12-29T15:54:16+00:00"
+          },
+          "id": "b0a7223a-970d-486d-9a94-a07bd2b004ed",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.23,
+          "bytes": 1854600,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.22
+        }
+      ],
+      "generated_s": 14.17,
+      "total_s": 22.23,
+      "bytes": 5529861
+    },
+    {
+      "kind": "preview",
+      "court": "court01",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "7f04f87d-08f2-404a-a633-b23d9a8d009a",
+          "admission_retries": 0,
+          "generated_s": 6.16,
+          "total_s": 11.76,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.59
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "929c2260-8026-41e9-ac15-a76b45000909",
+          "admission_retries": 0,
+          "generated_s": 3.69,
+          "total_s": 9.26,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.57
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:46+00:00",
+            "end": "2026-12-29T15:54:16+00:00"
+          },
+          "id": "b0a7223a-970d-486d-9a94-a07bd2b004ed",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.21,
+          "bytes": 1854600,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.21
+        }
+      ],
+      "generated_s": 9.85,
+      "total_s": 22.24,
+      "bytes": 5529861
+    },
+    {
+      "kind": "preview",
+      "court": "court02",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "e57811e9-ea46-415b-a976-60c0238d7c62",
+          "admission_retries": 0,
+          "generated_s": 8.56,
+          "total_s": 14.15,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.6
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "5ac0d5b0-a705-42a5-ae77-1661d9098987",
+          "admission_retries": 0,
+          "generated_s": 2.91,
+          "total_s": 8.59,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.68
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:54:16+00:00",
+            "end": "2026-12-29T15:54:46+00:00"
+          },
+          "id": "eae6a808-fa7c-4b47-beb5-ab999e6a96df",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.03,
+          "bytes": 1849970,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.02
+        }
+      ],
+      "generated_s": 11.48,
+      "total_s": 23.77,
+      "bytes": 5525231
+    },
+    {
+      "kind": "preview",
+      "court": "court02",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "e57811e9-ea46-415b-a976-60c0238d7c62",
+          "admission_retries": 0,
+          "generated_s": 10.75,
+          "total_s": 11.94,
+          "bytes": 1841851,
+          "cache_hit": false,
+          "transport": "r2",
+          "transfer_s": 1.2
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "5ac0d5b0-a705-42a5-ae77-1661d9098987",
+          "admission_retries": 0,
+          "generated_s": 5.12,
+          "total_s": 10.68,
+          "bytes": 1833410,
+          "cache_hit": false,
+          "transport": "local",
+          "transfer_s": 5.56
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:54:16+00:00",
+            "end": "2026-12-29T15:54:46+00:00"
+          },
+          "id": "eae6a808-fa7c-4b47-beb5-ab999e6a96df",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.16,
+          "bytes": 1849970,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.15
+        }
+      ],
+      "generated_s": 15.88,
+      "total_s": 23.78,
+      "bytes": 5525231
+    },
+    {
+      "kind": "preview",
+      "court": "court03",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "f02c0e81-214e-40e8-9b64-267bf4434be7",
+          "admission_retries": 0,
+          "generated_s": 13.59,
+          "total_s": 14.81,
+          "bytes": 1841851,
+          "cache_hit": false,
+          "transport": "r2",
+          "transfer_s": 1.22
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "d07b112a-3bca-448e-8bb4-dbe46bace073",
+          "admission_retries": 0,
+          "generated_s": 3.86,
+          "total_s": 9.5,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.63
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:46+00:00",
+            "end": "2026-12-29T15:54:16+00:00"
+          },
+          "id": "05ab8537-fe42-4527-8bc5-c45122d625e3",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.12,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.12
+        }
+      ],
+      "generated_s": 17.46,
+      "total_s": 25.43,
+      "bytes": 5517112
+    },
+    {
+      "kind": "preview",
+      "court": "court03",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "f02c0e81-214e-40e8-9b64-267bf4434be7",
+          "admission_retries": 0,
+          "generated_s": 13.86,
+          "total_s": 14.8,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 0.95
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "d07b112a-3bca-448e-8bb4-dbe46bace073",
+          "admission_retries": 0,
+          "generated_s": 5.89,
+          "total_s": 7.03,
+          "bytes": 1833410,
+          "cache_hit": false,
+          "transport": "r2",
+          "transfer_s": 1.14
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:46+00:00",
+            "end": "2026-12-29T15:54:16+00:00"
+          },
+          "id": "05ab8537-fe42-4527-8bc5-c45122d625e3",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 5.62,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.58
+        }
+      ],
+      "generated_s": 19.79,
+      "total_s": 27.45,
+      "bytes": 5517112
+    },
+    {
+      "kind": "preview",
+      "court": "court04",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "79b5d6a9-8bc0-4533-a155-3e7cdc1351e2",
+          "admission_retries": 0,
+          "generated_s": 16.05,
+          "total_s": 17.19,
+          "bytes": 1841851,
+          "cache_hit": false,
+          "transport": "r2",
+          "transfer_s": 1.14
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "165e4e66-3d9f-4a91-a197-c817c4446a09",
+          "admission_retries": 0,
+          "generated_s": 3.07,
+          "total_s": 8.63,
+          "bytes": 1833410,
+          "cache_hit": false,
+          "transport": "local",
+          "transfer_s": 5.55
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:54:16+00:00",
+            "end": "2026-12-29T15:54:46+00:00"
+          },
+          "id": "41afcf87-5c01-4e6f-8011-6c15c0266766",
+          "admission_retries": 0,
+          "generated_s": 3.62,
+          "total_s": 9.23,
+          "bytes": 1849970,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.61
+        }
+      ],
+      "generated_s": 22.74,
+      "total_s": 35.05,
+      "bytes": 5525231
+    },
+    {
+      "kind": "preview",
+      "court": "court04",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "79b5d6a9-8bc0-4533-a155-3e7cdc1351e2",
+          "admission_retries": 0,
+          "generated_s": 13.86,
+          "total_s": 19.42,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.56
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "165e4e66-3d9f-4a91-a197-c817c4446a09",
+          "admission_retries": 0,
+          "generated_s": 0.84,
+          "total_s": 6.44,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.6
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:54:16+00:00",
+            "end": "2026-12-29T15:54:46+00:00"
+          },
+          "id": "41afcf87-5c01-4e6f-8011-6c15c0266766",
+          "admission_retries": 0,
+          "generated_s": 3.57,
+          "total_s": 9.16,
+          "bytes": 1849970,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.59
+        }
+      ],
+      "generated_s": 18.27,
+      "total_s": 35.02,
+      "bytes": 5525231
+    },
+    {
+      "kind": "order",
+      "court": "court02",
+      "generated_s": 23.09,
+      "total_s": 45.26,
+      "bytes": 23000927,
+      "payment_to_ready_s": 3.01,
+      "payment_delay_s": 20,
+      "transfer_s": 22.17,
+      "downloads": [
+        {
+          "bytes": 23000927,
+          "transport": "local"
+        }
+      ]
+    },
+    {
+      "kind": "order",
+      "court": "court03",
+      "generated_s": 23.1,
+      "total_s": 45.24,
+      "bytes": 22966044,
+      "payment_to_ready_s": 3.02,
+      "payment_delay_s": 20,
+      "transfer_s": 22.14,
+      "downloads": [
+        {
+          "bytes": 22966044,
+          "transport": "local"
+        }
+      ]
+    },
+    {
+      "kind": "preview",
+      "court": "court04",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "79b5d6a9-8bc0-4533-a155-3e7cdc1351e2",
+          "admission_retries": 0,
+          "generated_s": 0.03,
+          "total_s": 1.07,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.04
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "165e4e66-3d9f-4a91-a197-c817c4446a09",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.41,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.38
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:56:16+00:00",
+            "end": "2026-12-29T15:56:46+00:00"
+          },
+          "id": "45251869-3f99-419b-aa9b-f304b380eab9",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.25,
+          "bytes": 1849970,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.24
+        }
+      ],
+      "generated_s": 0.06,
+      "total_s": 3.73,
+      "bytes": 5525231
+    },
+    {
+      "kind": "preview",
+      "court": "court04",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "79b5d6a9-8bc0-4533-a155-3e7cdc1351e2",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.06,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.04
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "165e4e66-3d9f-4a91-a197-c817c4446a09",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.41,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.39
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:56:16+00:00",
+            "end": "2026-12-29T15:56:46+00:00"
+          },
+          "id": "45251869-3f99-419b-aa9b-f304b380eab9",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.26,
+          "bytes": 1849970,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.25
+        }
+      ],
+      "generated_s": 0.05,
+      "total_s": 3.73,
+      "bytes": 5525231
+    },
+    {
+      "kind": "preview",
+      "court": "court03",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "f02c0e81-214e-40e8-9b64-267bf4434be7",
+          "admission_retries": 0,
+          "generated_s": 0.03,
+          "total_s": 1.05,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.02
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "d07b112a-3bca-448e-8bb4-dbe46bace073",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.07,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.06
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:55:46+00:00",
+            "end": "2026-12-29T15:56:16+00:00"
+          },
+          "id": "bc045563-d2be-46ec-b89e-256817dd95ed",
+          "admission_retries": 0,
+          "generated_s": 4.92,
+          "total_s": 6.16,
+          "bytes": 1841851,
+          "cache_hit": false,
+          "transport": "r2",
+          "transfer_s": 1.23
+        }
+      ],
+      "generated_s": 4.96,
+      "total_s": 8.27,
+      "bytes": 5517112
+    },
+    {
+      "kind": "preview",
+      "court": "court01",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "7f04f87d-08f2-404a-a633-b23d9a8d009a",
+          "admission_retries": 0,
+          "generated_s": 0.03,
+          "total_s": 1.01,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 0.98
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "929c2260-8026-41e9-ac15-a76b45000909",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.27,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.26
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:55:46+00:00",
+            "end": "2026-12-29T15:56:16+00:00"
+          },
+          "id": "71a3b497-e769-4b3f-b501-ae95cc4f49f2",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 5.63,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.62
+        }
+      ],
+      "generated_s": 0.05,
+      "total_s": 7.92,
+      "bytes": 5517112
+    },
+    {
+      "kind": "preview",
+      "court": "court01",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "7f04f87d-08f2-404a-a633-b23d9a8d009a",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 1.08,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.04
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "929c2260-8026-41e9-ac15-a76b45000909",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.2,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.18
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:55:46+00:00",
+            "end": "2026-12-29T15:56:16+00:00"
+          },
+          "id": "71a3b497-e769-4b3f-b501-ae95cc4f49f2",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 5.61,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.6
+        }
+      ],
+      "generated_s": 0.07,
+      "total_s": 7.89,
+      "bytes": 5517112
+    },
+    {
+      "kind": "preview",
+      "court": "court02",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "e57811e9-ea46-415b-a976-60c0238d7c62",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.05,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.03
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "5ac0d5b0-a705-42a5-ae77-1661d9098987",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.35,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.34
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:56:16+00:00",
+            "end": "2026-12-29T15:56:46+00:00"
+          },
+          "id": "bf58c8fa-0696-4893-a4fd-5f08f1c6253a",
+          "admission_retries": 0,
+          "generated_s": 10.91,
+          "total_s": 12.13,
+          "bytes": 1849970,
+          "cache_hit": false,
+          "transport": "r2",
+          "transfer_s": 1.22
+        }
+      ],
+      "generated_s": 10.94,
+      "total_s": 14.53,
+      "bytes": 5525231
+    },
+    {
+      "kind": "preview",
+      "court": "court03",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "f02c0e81-214e-40e8-9b64-267bf4434be7",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.05,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.03
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "d07b112a-3bca-448e-8bb4-dbe46bace073",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.1,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.09
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:55:46+00:00",
+            "end": "2026-12-29T15:56:16+00:00"
+          },
+          "id": "bc045563-d2be-46ec-b89e-256817dd95ed",
+          "admission_retries": 0,
+          "generated_s": 2.77,
+          "total_s": 8.37,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.6
+        }
+      ],
+      "generated_s": 2.81,
+      "total_s": 10.52,
+      "bytes": 5517112
+    },
+    {
+      "kind": "preview",
+      "court": "court02",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "e57811e9-ea46-415b-a976-60c0238d7c62",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.06,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.04
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "5ac0d5b0-a705-42a5-ae77-1661d9098987",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.34,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.33
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:56:16+00:00",
+            "end": "2026-12-29T15:56:46+00:00"
+          },
+          "id": "bf58c8fa-0696-4893-a4fd-5f08f1c6253a",
+          "admission_retries": 0,
+          "generated_s": 8.81,
+          "total_s": 14.41,
+          "bytes": 1849970,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.6
+        }
+      ],
+      "generated_s": 8.84,
+      "total_s": 16.82,
+      "bytes": 5525231
+    },
+    {
+      "kind": "order",
+      "court": "court03",
+      "generated_s": 65.15,
+      "total_s": 67.73,
+      "bytes": 22966044,
+      "payment_to_ready_s": 45.07,
+      "payment_delay_s": 20,
+      "transfer_s": 2.58,
+      "downloads": [
+        {
+          "bytes": 22966044,
+          "transport": "r2"
+        }
+      ]
+    },
+    {
+      "kind": "order",
+      "court": "court04",
+      "generated_s": 65.14,
+      "total_s": 68.27,
+      "bytes": 23000927,
+      "payment_to_ready_s": 45.08,
+      "payment_delay_s": 20,
+      "transfer_s": 3.13,
+      "downloads": [
+        {
+          "bytes": 23000927,
+          "transport": "r2"
+        }
+      ]
+    },
+    {
+      "kind": "preview",
+      "court": "court01",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "7f04f87d-08f2-404a-a633-b23d9a8d009a",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.12,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.1
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "929c2260-8026-41e9-ac15-a76b45000909",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 1.05,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.01
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:57:46+00:00",
+            "end": "2026-12-29T15:58:16+00:00"
+          },
+          "id": "ac05b77a-8a58-4ffa-82cb-e2f4d1f046d1",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.14,
+          "bytes": 1854600,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.13
+        }
+      ],
+      "generated_s": 0.06,
+      "total_s": 3.31,
+      "bytes": 5529861
+    },
+    {
+      "kind": "preview",
+      "court": "court01",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "7f04f87d-08f2-404a-a633-b23d9a8d009a",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.11,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.1
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "929c2260-8026-41e9-ac15-a76b45000909",
+          "admission_retries": 0,
+          "generated_s": 0.03,
+          "total_s": 1.04,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.0
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:57:46+00:00",
+            "end": "2026-12-29T15:58:16+00:00"
+          },
+          "id": "ac05b77a-8a58-4ffa-82cb-e2f4d1f046d1",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.17,
+          "bytes": 1854600,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.16
+        }
+      ],
+      "generated_s": 0.06,
+      "total_s": 3.32,
+      "bytes": 5529861
+    },
+    {
+      "kind": "preview",
+      "court": "court02",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "e57811e9-ea46-415b-a976-60c0238d7c62",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.1,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.08
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "5ac0d5b0-a705-42a5-ae77-1661d9098987",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.13,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.12
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:58:16+00:00",
+            "end": "2026-12-29T15:58:46+00:00"
+          },
+          "id": "daede49d-5538-4615-b549-eb3c3e939d6c",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.04,
+          "bytes": 1849970,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.04
+        }
+      ],
+      "generated_s": 0.04,
+      "total_s": 3.28,
+      "bytes": 5525231
+    },
+    {
+      "kind": "preview",
+      "court": "court02",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "e57811e9-ea46-415b-a976-60c0238d7c62",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.06,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.04
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "5ac0d5b0-a705-42a5-ae77-1661d9098987",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.05,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.04
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:58:16+00:00",
+            "end": "2026-12-29T15:58:46+00:00"
+          },
+          "id": "daede49d-5538-4615-b549-eb3c3e939d6c",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.18,
+          "bytes": 1849970,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.17
+        }
+      ],
+      "generated_s": 0.04,
+      "total_s": 3.29,
+      "bytes": 5525231
+    },
+    {
+      "kind": "preview",
+      "court": "court04",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "79b5d6a9-8bc0-4533-a155-3e7cdc1351e2",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.06,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.05
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "165e4e66-3d9f-4a91-a197-c817c4446a09",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.09,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.08
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:58:16+00:00",
+            "end": "2026-12-29T15:58:46+00:00"
+          },
+          "id": "e6e94185-265e-4fa0-a7c3-2e5dd2943688",
+          "admission_retries": 0,
+          "generated_s": 5.97,
+          "total_s": 11.6,
+          "bytes": 1849970,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.63
+        }
+      ],
+      "generated_s": 6.01,
+      "total_s": 13.76,
+      "bytes": 5525231
+    },
+    {
+      "kind": "preview",
+      "court": "court04",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "79b5d6a9-8bc0-4533-a155-3e7cdc1351e2",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.06,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.05
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "165e4e66-3d9f-4a91-a197-c817c4446a09",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.01,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 0.99
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:58:16+00:00",
+            "end": "2026-12-29T15:58:46+00:00"
+          },
+          "id": "e6e94185-265e-4fa0-a7c3-2e5dd2943688",
+          "admission_retries": 0,
+          "generated_s": 6.05,
+          "total_s": 11.66,
+          "bytes": 1849970,
+          "cache_hit": false,
+          "transport": "local",
+          "transfer_s": 5.61
+        }
+      ],
+      "generated_s": 6.07,
+      "total_s": 13.73,
+      "bytes": 5525231
+    },
+    {
+      "kind": "preview",
+      "court": "court03",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "f02c0e81-214e-40e8-9b64-267bf4434be7",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.11,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.1
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "d07b112a-3bca-448e-8bb4-dbe46bace073",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.04,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.02
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:57:46+00:00",
+            "end": "2026-12-29T15:58:16+00:00"
+          },
+          "id": "64516c77-dc48-4335-a57e-7eb85dd9a3f5",
+          "admission_retries": 0,
+          "generated_s": 7.41,
+          "total_s": 12.98,
+          "bytes": 1841851,
+          "cache_hit": false,
+          "transport": "local",
+          "transfer_s": 5.57
+        }
+      ],
+      "generated_s": 7.44,
+      "total_s": 15.14,
+      "bytes": 5517112
+    },
+    {
+      "kind": "preview",
+      "court": "court03",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "f02c0e81-214e-40e8-9b64-267bf4434be7",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.11,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.1
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "d07b112a-3bca-448e-8bb4-dbe46bace073",
+          "admission_retries": 0,
+          "generated_s": 0.03,
+          "total_s": 1.06,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.02
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:57:46+00:00",
+            "end": "2026-12-29T15:58:16+00:00"
+          },
+          "id": "64516c77-dc48-4335-a57e-7eb85dd9a3f5",
+          "admission_retries": 0,
+          "generated_s": 7.39,
+          "total_s": 12.98,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.59
+        }
+      ],
+      "generated_s": 7.43,
+      "total_s": 15.15,
+      "bytes": 5517112
+    },
+    {
+      "kind": "order",
+      "court": "court01",
+      "generated_s": 32.45,
+      "total_s": 34.97,
+      "bytes": 22966044,
+      "payment_to_ready_s": 12.4,
+      "payment_delay_s": 20,
+      "transfer_s": 2.51,
+      "downloads": [
+        {
+          "bytes": 22966044,
+          "transport": "r2"
+        }
+      ]
+    },
+    {
+      "kind": "order",
+      "court": "court04",
+      "generated_s": 38.54,
+      "total_s": 60.75,
+      "bytes": 23000927,
+      "payment_to_ready_s": 18.47,
+      "payment_delay_s": 20,
+      "transfer_s": 22.21,
+      "downloads": [
+        {
+          "bytes": 23000927,
+          "transport": "local"
+        }
+      ]
+    },
+    {
+      "kind": "preview",
+      "court": "court04",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "79b5d6a9-8bc0-4533-a155-3e7cdc1351e2",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.22,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.21
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "165e4e66-3d9f-4a91-a197-c817c4446a09",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 1.15,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.11
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:59:16+00:00",
+            "end": "2026-12-29T15:59:46+00:00"
+          },
+          "id": "2e29cbd8-7206-42bf-ac52-363f27135dfe",
+          "admission_retries": 0,
+          "generated_s": 0.03,
+          "total_s": 1.23,
+          "bytes": 1849970,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.2
+        }
+      ],
+      "generated_s": 0.09,
+      "total_s": 3.6,
+      "bytes": 5525231
+    },
+    {
+      "kind": "preview",
+      "court": "court04",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "79b5d6a9-8bc0-4533-a155-3e7cdc1351e2",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.22,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.2
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "165e4e66-3d9f-4a91-a197-c817c4446a09",
+          "admission_retries": 0,
+          "generated_s": 0.03,
+          "total_s": 1.16,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.13
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:59:16+00:00",
+            "end": "2026-12-29T15:59:46+00:00"
+          },
+          "id": "2e29cbd8-7206-42bf-ac52-363f27135dfe",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 1.23,
+          "bytes": 1849970,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.19
+        }
+      ],
+      "generated_s": 0.09,
+      "total_s": 3.61,
+      "bytes": 5525231
+    },
+    {
+      "kind": "preview",
+      "court": "court02",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "e57811e9-ea46-415b-a976-60c0238d7c62",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.26,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.25
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "5ac0d5b0-a705-42a5-ae77-1661d9098987",
+          "admission_retries": 0,
+          "generated_s": 0.05,
+          "total_s": 1.1,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.06
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:59:16+00:00",
+            "end": "2026-12-29T15:59:46+00:00"
+          },
+          "id": "d70e06bb-55c1-4b18-a291-c072b422dd02",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.31,
+          "bytes": 1849970,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.31
+        }
+      ],
+      "generated_s": 0.08,
+      "total_s": 3.68,
+      "bytes": 5525231
+    },
+    {
+      "kind": "preview",
+      "court": "court02",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "e57811e9-ea46-415b-a976-60c0238d7c62",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.23,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.2
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "5ac0d5b0-a705-42a5-ae77-1661d9098987",
+          "admission_retries": 0,
+          "generated_s": 0.05,
+          "total_s": 1.15,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.11
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:59:16+00:00",
+            "end": "2026-12-29T15:59:46+00:00"
+          },
+          "id": "d70e06bb-55c1-4b18-a291-c072b422dd02",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 1.29,
+          "bytes": 1849970,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.25
+        }
+      ],
+      "generated_s": 0.11,
+      "total_s": 3.67,
+      "bytes": 5525231
+    },
+    {
+      "kind": "preview",
+      "court": "court01",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "7f04f87d-08f2-404a-a633-b23d9a8d009a",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.22,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.21
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "929c2260-8026-41e9-ac15-a76b45000909",
+          "admission_retries": 0,
+          "generated_s": 0.05,
+          "total_s": 1.14,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.09
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:59:16+00:00",
+            "end": "2026-12-29T15:59:46+00:00"
+          },
+          "id": "46ca1110-b915-4af5-874a-111d13495d02",
+          "admission_retries": 0,
+          "generated_s": 5.18,
+          "total_s": 6.42,
+          "bytes": 1833410,
+          "cache_hit": false,
+          "transport": "r2",
+          "transfer_s": 1.24
+        }
+      ],
+      "generated_s": 5.24,
+      "total_s": 8.79,
+      "bytes": 5508671
+    },
+    {
+      "kind": "preview",
+      "court": "court01",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "7f04f87d-08f2-404a-a633-b23d9a8d009a",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.23,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.22
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "929c2260-8026-41e9-ac15-a76b45000909",
+          "admission_retries": 0,
+          "generated_s": 0.05,
+          "total_s": 1.14,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.09
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:59:16+00:00",
+            "end": "2026-12-29T15:59:46+00:00"
+          },
+          "id": "46ca1110-b915-4af5-874a-111d13495d02",
+          "admission_retries": 0,
+          "generated_s": 3.3,
+          "total_s": 8.85,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.55
+        }
+      ],
+      "generated_s": 3.37,
+      "total_s": 11.23,
+      "bytes": 5508671
+    },
+    {
+      "kind": "preview",
+      "court": "court03",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "f02c0e81-214e-40e8-9b64-267bf4434be7",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.21,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.19
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "d07b112a-3bca-448e-8bb4-dbe46bace073",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.19,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.17
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:59:16+00:00",
+            "end": "2026-12-29T15:59:46+00:00"
+          },
+          "id": "9c5d851b-5924-46cf-95b7-ac2dd004ee9d",
+          "admission_retries": 0,
+          "generated_s": 5.9,
+          "total_s": 11.46,
+          "bytes": 1833410,
+          "cache_hit": false,
+          "transport": "local",
+          "transfer_s": 5.56
+        }
+      ],
+      "generated_s": 5.94,
+      "total_s": 13.85,
+      "bytes": 5508671
+    },
+    {
+      "kind": "preview",
+      "court": "court03",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T15:52:46+00:00",
+            "end": "2026-12-29T15:53:16+00:00"
+          },
+          "id": "f02c0e81-214e-40e8-9b64-267bf4434be7",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.24,
+          "bytes": 1841851,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.21
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:53:16+00:00",
+            "end": "2026-12-29T15:53:46+00:00"
+          },
+          "id": "d07b112a-3bca-448e-8bb4-dbe46bace073",
+          "admission_retries": 0,
+          "generated_s": 0.06,
+          "total_s": 1.15,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.09
+        },
+        {
+          "range": {
+            "start": "2026-12-29T15:59:16+00:00",
+            "end": "2026-12-29T15:59:46+00:00"
+          },
+          "id": "9c5d851b-5924-46cf-95b7-ac2dd004ee9d",
+          "admission_retries": 0,
+          "generated_s": 5.91,
+          "total_s": 11.49,
+          "bytes": 1833410,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.58
+        }
+      ],
+      "generated_s": 5.99,
+      "total_s": 13.88,
+      "bytes": 5508671
+    },
+    {
+      "kind": "order",
+      "court": "court01",
+      "generated_s": 23.07,
+      "total_s": 45.21,
+      "bytes": 22966044,
+      "payment_to_ready_s": 3.02,
+      "payment_delay_s": 20,
+      "transfer_s": 22.13,
+      "downloads": [
+        {
+          "bytes": 22966044,
+          "transport": "local"
+        }
+      ]
+    },
+    {
+      "kind": "order",
+      "court": "court02",
+      "generated_s": 23.08,
+      "total_s": 45.25,
+      "bytes": 23000927,
+      "payment_to_ready_s": 3.01,
+      "payment_delay_s": 20,
+      "transfer_s": 22.17,
+      "downloads": [
+        {
+          "bytes": 23000927,
+          "transport": "local"
+        }
+      ]
+    },
+    {
+      "kind": "preview",
+      "court": "court01",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "8c3a2be0-3673-4bb5-9395-a8b33ba6acaa",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.24,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.21
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "4c6bf725-3e7f-400e-bd91-c02dcd77ad65",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.46,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.46
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:02:00+00:00",
+            "end": "2026-12-29T16:02:30+00:00"
+          },
+          "id": "3d41457c-cef5-4cf8-9c3a-d82a6b1fa594",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.24,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.23
+        }
+      ],
+      "generated_s": 0.02,
+      "total_s": 3.94,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court01",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "8c3a2be0-3673-4bb5-9395-a8b33ba6acaa",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 1.21,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.17
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "4c6bf725-3e7f-400e-bd91-c02dcd77ad65",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.49,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.49
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:02:00+00:00",
+            "end": "2026-12-29T16:02:30+00:00"
+          },
+          "id": "3d41457c-cef5-4cf8-9c3a-d82a6b1fa594",
+          "admission_retries": 0,
+          "generated_s": 0.35,
+          "total_s": 1.35,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 0.99
+        }
+      ],
+      "generated_s": 0.39,
+      "total_s": 4.05,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court02",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "406d5585-985c-490a-a341-569e46bec941",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 1.33,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.29
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "0065ff1a-ec8c-4534-9951-83505e215f9a",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.47,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.46
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:02:00+00:00",
+            "end": "2026-12-29T16:02:30+00:00"
+          },
+          "id": "38e08ed8-4a89-4688-9dd0-1fa7f1dbeea4",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.15,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.14
+        }
+      ],
+      "generated_s": 0.04,
+      "total_s": 3.94,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court02",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "406d5585-985c-490a-a341-569e46bec941",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.34,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.32
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "0065ff1a-ec8c-4534-9951-83505e215f9a",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.44,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.44
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:02:00+00:00",
+            "end": "2026-12-29T16:02:30+00:00"
+          },
+          "id": "38e08ed8-4a89-4688-9dd0-1fa7f1dbeea4",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.16,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.15
+        }
+      ],
+      "generated_s": 0.02,
+      "total_s": 3.94,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court03",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "84ecd54b-3fc3-46a9-9a3d-a9d5bef5a319",
+          "admission_retries": 0,
+          "generated_s": 0.03,
+          "total_s": 1.51,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.48
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "dd569942-929c-4952-aded-bfeff70aa535",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.32,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.32
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:02:00+00:00",
+            "end": "2026-12-29T16:02:30+00:00"
+          },
+          "id": "3e84e55a-d228-43b4-9cb7-141f6813953a",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.23,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.23
+        }
+      ],
+      "generated_s": 0.03,
+      "total_s": 4.07,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court03",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "84ecd54b-3fc3-46a9-9a3d-a9d5bef5a319",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 1.52,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.48
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "dd569942-929c-4952-aded-bfeff70aa535",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.32,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.32
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:02:00+00:00",
+            "end": "2026-12-29T16:02:30+00:00"
+          },
+          "id": "3e84e55a-d228-43b4-9cb7-141f6813953a",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.22,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.22
+        }
+      ],
+      "generated_s": 0.04,
+      "total_s": 4.06,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court04",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "d2da5b65-5f40-47bd-9599-cc6aa4dd9922",
+          "admission_retries": 0,
+          "generated_s": 0.03,
+          "total_s": 1.57,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.54
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "ab7c70f9-93fa-421f-bc23-2cecdaf20776",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.47,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.46
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:02:00+00:00",
+            "end": "2026-12-29T16:02:30+00:00"
+          },
+          "id": "3873db81-7389-4f52-bf5f-c225fe478863",
+          "admission_retries": 0,
+          "generated_s": 3.51,
+          "total_s": 4.8,
+          "bytes": 1825736,
+          "cache_hit": false,
+          "transport": "r2",
+          "transfer_s": 1.29
+        }
+      ],
+      "generated_s": 3.55,
+      "total_s": 7.84,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court04",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "d2da5b65-5f40-47bd-9599-cc6aa4dd9922",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 1.57,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.53
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "ab7c70f9-93fa-421f-bc23-2cecdaf20776",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.51,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.51
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:02:00+00:00",
+            "end": "2026-12-29T16:02:30+00:00"
+          },
+          "id": "3873db81-7389-4f52-bf5f-c225fe478863",
+          "admission_retries": 0,
+          "generated_s": 1.52,
+          "total_s": 7.04,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.52
+        }
+      ],
+      "generated_s": 1.57,
+      "total_s": 10.13,
+      "bytes": 5488553
+    },
+    {
+      "kind": "order",
+      "court": "court02",
+      "generated_s": 26.09,
+      "total_s": 48.27,
+      "bytes": 23000927,
+      "payment_to_ready_s": 6.02,
+      "payment_delay_s": 20,
+      "transfer_s": 22.17,
+      "downloads": [
+        {
+          "bytes": 23000927,
+          "transport": "local"
+        }
+      ]
+    },
+    {
+      "kind": "order",
+      "court": "court03",
+      "generated_s": 32.12,
+      "total_s": 54.24,
+      "bytes": 22966044,
+      "payment_to_ready_s": 12.03,
+      "payment_delay_s": 20,
+      "transfer_s": 22.12,
+      "downloads": [
+        {
+          "bytes": 22966044,
+          "transport": "local"
+        }
+      ]
+    },
+    {
+      "kind": "preview",
+      "court": "court03",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "84ecd54b-3fc3-46a9-9a3d-a9d5bef5a319",
+          "admission_retries": 0,
+          "generated_s": 0.03,
+          "total_s": 1.18,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.15
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "dd569942-929c-4952-aded-bfeff70aa535",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.01,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.0
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:04:00+00:00",
+            "end": "2026-12-29T16:04:30+00:00"
+          },
+          "id": "28e2880f-68be-4397-8905-05719a43d559",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.06,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.05
+        }
+      ],
+      "generated_s": 0.03,
+      "total_s": 3.24,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court03",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "84ecd54b-3fc3-46a9-9a3d-a9d5bef5a319",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 1.03,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 0.99
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "dd569942-929c-4952-aded-bfeff70aa535",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 0.97,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 0.97
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:04:00+00:00",
+            "end": "2026-12-29T16:04:30+00:00"
+          },
+          "id": "28e2880f-68be-4397-8905-05719a43d559",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.23,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.23
+        }
+      ],
+      "generated_s": 0.04,
+      "total_s": 3.23,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court04",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "d2da5b65-5f40-47bd-9599-cc6aa4dd9922",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 1.01,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 0.98
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "ab7c70f9-93fa-421f-bc23-2cecdaf20776",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.04,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.03
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:04:00+00:00",
+            "end": "2026-12-29T16:04:30+00:00"
+          },
+          "id": "49ceb684-35c0-4331-b7c7-52a23006fdbf",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.19,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.19
+        }
+      ],
+      "generated_s": 0.04,
+      "total_s": 3.24,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court04",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "d2da5b65-5f40-47bd-9599-cc6aa4dd9922",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 1.07,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.03
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "ab7c70f9-93fa-421f-bc23-2cecdaf20776",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.03,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.02
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:04:00+00:00",
+            "end": "2026-12-29T16:04:30+00:00"
+          },
+          "id": "49ceb684-35c0-4331-b7c7-52a23006fdbf",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.14,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.14
+        }
+      ],
+      "generated_s": 0.05,
+      "total_s": 3.24,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court02",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "406d5585-985c-490a-a341-569e46bec941",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.0,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 0.98
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "0065ff1a-ec8c-4534-9951-83505e215f9a",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 0.97,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 0.97
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:04:00+00:00",
+            "end": "2026-12-29T16:04:30+00:00"
+          },
+          "id": "1caf5484-01b3-4586-a581-024f49467ff7",
+          "admission_retries": 0,
+          "generated_s": 3.48,
+          "total_s": 5.02,
+          "bytes": 1825736,
+          "cache_hit": false,
+          "transport": "r2",
+          "transfer_s": 1.54
+        }
+      ],
+      "generated_s": 3.5,
+      "total_s": 6.99,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court02",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "406d5585-985c-490a-a341-569e46bec941",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 1.02,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 0.98
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "0065ff1a-ec8c-4534-9951-83505e215f9a",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.02,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.02
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:04:00+00:00",
+            "end": "2026-12-29T16:04:30+00:00"
+          },
+          "id": "1caf5484-01b3-4586-a581-024f49467ff7",
+          "admission_retries": 0,
+          "generated_s": 1.44,
+          "total_s": 6.96,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.52
+        }
+      ],
+      "generated_s": 1.48,
+      "total_s": 9.0,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court01",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "8c3a2be0-3673-4bb5-9395-a8b33ba6acaa",
+          "admission_retries": 0,
+          "generated_s": 0.05,
+          "total_s": 1.1,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.05
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "4c6bf725-3e7f-400e-bd91-c02dcd77ad65",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 0.97,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 0.97
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:04:00+00:00",
+            "end": "2026-12-29T16:04:30+00:00"
+          },
+          "id": "dc5d8c2f-7495-45f2-bf1b-c935694d8d2e",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 5.52,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.52
+        }
+      ],
+      "generated_s": 0.06,
+      "total_s": 7.59,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court01",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "8c3a2be0-3673-4bb5-9395-a8b33ba6acaa",
+          "admission_retries": 0,
+          "generated_s": 0.04,
+          "total_s": 1.06,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.02
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "4c6bf725-3e7f-400e-bd91-c02dcd77ad65",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 0.97,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 0.96
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:04:00+00:00",
+            "end": "2026-12-29T16:04:30+00:00"
+          },
+          "id": "dc5d8c2f-7495-45f2-bf1b-c935694d8d2e",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 5.52,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.51
+        }
+      ],
+      "generated_s": 0.05,
+      "total_s": 7.55,
+      "bytes": 5488553
+    },
+    {
+      "kind": "order",
+      "court": "court03",
+      "generated_s": 26.09,
+      "total_s": 48.24,
+      "bytes": 22966044,
+      "payment_to_ready_s": 6.02,
+      "payment_delay_s": 20,
+      "transfer_s": 22.14,
+      "downloads": [
+        {
+          "bytes": 22966044,
+          "transport": "local"
+        }
+      ]
+    },
+    {
+      "kind": "order",
+      "court": "court04",
+      "generated_s": 32.11,
+      "total_s": 54.27,
+      "bytes": 23000927,
+      "payment_to_ready_s": 12.03,
+      "payment_delay_s": 20,
+      "transfer_s": 22.16,
+      "downloads": [
+        {
+          "bytes": 23000927,
+          "transport": "local"
+        }
+      ]
+    },
+    {
+      "kind": "preview",
+      "court": "court01",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "8c3a2be0-3673-4bb5-9395-a8b33ba6acaa",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.2,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.19
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "4c6bf725-3e7f-400e-bd91-c02dcd77ad65",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 0.97,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 0.96
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:06:00+00:00",
+            "end": "2026-12-29T16:06:30+00:00"
+          },
+          "id": "c3709172-6674-42d2-9389-a8efc045ea34",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.21,
+          "bytes": 1849495,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.21
+        }
+      ],
+      "generated_s": 0.03,
+      "total_s": 3.38,
+      "bytes": 5512312
+    },
+    {
+      "kind": "preview",
+      "court": "court01",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "8c3a2be0-3673-4bb5-9395-a8b33ba6acaa",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.21,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.19
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "4c6bf725-3e7f-400e-bd91-c02dcd77ad65",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.01,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.0
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:06:00+00:00",
+            "end": "2026-12-29T16:06:30+00:00"
+          },
+          "id": "c3709172-6674-42d2-9389-a8efc045ea34",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.16,
+          "bytes": 1849495,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.15
+        }
+      ],
+      "generated_s": 0.04,
+      "total_s": 3.38,
+      "bytes": 5512312
+    },
+    {
+      "kind": "preview",
+      "court": "court02",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "406d5585-985c-490a-a341-569e46bec941",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.16,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.14
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "0065ff1a-ec8c-4534-9951-83505e215f9a",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.05,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.05
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:06:00+00:00",
+            "end": "2026-12-29T16:06:30+00:00"
+          },
+          "id": "ce7f0e0f-118f-467a-9646-e8ddf0d37203",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.17,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.17
+        }
+      ],
+      "generated_s": 0.02,
+      "total_s": 3.38,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court02",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "406d5585-985c-490a-a341-569e46bec941",
+          "admission_retries": 0,
+          "generated_s": 0.02,
+          "total_s": 1.17,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.15
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "0065ff1a-ec8c-4534-9951-83505e215f9a",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.04,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.03
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:06:00+00:00",
+            "end": "2026-12-29T16:06:30+00:00"
+          },
+          "id": "ce7f0e0f-118f-467a-9646-e8ddf0d37203",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.17,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.17
+        }
+      ],
+      "generated_s": 0.03,
+      "total_s": 3.38,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court03",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "84ecd54b-3fc3-46a9-9a3d-a9d5bef5a319",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.2,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.19
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "dd569942-929c-4952-aded-bfeff70aa535",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.02,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.02
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:06:00+00:00",
+            "end": "2026-12-29T16:06:30+00:00"
+          },
+          "id": "bdef1350-987c-413d-8bf3-57ed94f56bec",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 5.55,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.54
+        }
+      ],
+      "generated_s": 0.03,
+      "total_s": 7.77,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court03",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "84ecd54b-3fc3-46a9-9a3d-a9d5bef5a319",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.19,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.18
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "dd569942-929c-4952-aded-bfeff70aa535",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 1.02,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.02
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:06:00+00:00",
+            "end": "2026-12-29T16:06:30+00:00"
+          },
+          "id": "bdef1350-987c-413d-8bf3-57ed94f56bec",
+          "admission_retries": 0,
+          "generated_s": 0.0,
+          "total_s": 5.52,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.52
+        }
+      ],
+      "generated_s": 0.01,
+      "total_s": 7.74,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court04",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "d2da5b65-5f40-47bd-9599-cc6aa4dd9922",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.2,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.19
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "ab7c70f9-93fa-421f-bc23-2cecdaf20776",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.03,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.02
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:06:00+00:00",
+            "end": "2026-12-29T16:06:30+00:00"
+          },
+          "id": "6f3d7d88-b712-46cc-905b-f19fc6b8bb9f",
+          "admission_retries": 0,
+          "generated_s": 1.49,
+          "total_s": 7.04,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "local",
+          "transfer_s": 5.54
+        }
+      ],
+      "generated_s": 1.51,
+      "total_s": 9.27,
+      "bytes": 5488553
+    },
+    {
+      "kind": "preview",
+      "court": "court04",
+      "pattern": "editor",
+      "requests": [
+        {
+          "range": {
+            "start": "2026-12-29T16:00:00+00:00",
+            "end": "2026-12-29T16:00:30+00:00"
+          },
+          "id": "d2da5b65-5f40-47bd-9599-cc6aa4dd9922",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.17,
+          "bytes": 1825736,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.16
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:00:30+00:00",
+            "end": "2026-12-29T16:01:00+00:00"
+          },
+          "id": "ab7c70f9-93fa-421f-bc23-2cecdaf20776",
+          "admission_retries": 0,
+          "generated_s": 0.01,
+          "total_s": 1.04,
+          "bytes": 1837081,
+          "cache_hit": true,
+          "transport": "r2",
+          "transfer_s": 1.03
+        },
+        {
+          "range": {
+            "start": "2026-12-29T16:06:00+00:00",
+            "end": "2026-12-29T16:06:30+00:00"
+          },
+          "id": "6f3d7d88-b712-46cc-905b-f19fc6b8bb9f",
+          "admission_retries": 0,
+          "generated_s": 1.52,
+          "total_s": 7.04,
+          "bytes": 1825736,
+          "cache_hit": false,
+          "transport": "local",
+          "transfer_s": 5.52
+        }
+      ],
+      "generated_s": 1.54,
+      "total_s": 9.25,
+      "bytes": 5488553
+    },
+    {
+      "kind": "order",
+      "court": "court01",
+      "generated_s": 26.07,
+      "total_s": 48.21,
+      "bytes": 22966044,
+      "payment_to_ready_s": 6.03,
+      "payment_delay_s": 20,
+      "transfer_s": 22.14,
+      "downloads": [
+        {
+          "bytes": 22966044,
+          "transport": "local"
+        }
+      ]
+    },
+    {
+      "kind": "order",
+      "court": "court04",
+      "generated_s": 56.12,
+      "total_s": 58.73,
+      "bytes": 23000927,
+      "payment_to_ready_s": 36.06,
+      "payment_delay_s": 20,
+      "transfer_s": 2.61,
+      "downloads": [
+        {
+          "bytes": 23000927,
+          "transport": "r2"
+        }
+      ]
+    }
+  ],
+  "errors": []
+}

@@ -26,3 +26,34 @@ storage/
 
 # Logs
 *.log
+
+# Local configuration, database sidecars and generated artifacts
+*.env
+*.env.*
+!*.env.example
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+*.db-wal
+*.db-shm
+*.pem
+*.key
+*.patch
+*.tar.gz
+*.zip
+
+# Additional local credentials and diagnostic artifacts
+.envrc
+.ssh/
+.cloudflared/
+.aws/
+*.p12
+*.pfx
+*.kdbx
+*.db-journal
+*.sqlite-journal
+*.sqlite3-journal
+playwright-report/
+test-results/

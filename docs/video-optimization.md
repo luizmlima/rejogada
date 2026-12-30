@@ -1,55 +1,41 @@
-# Video optimization — pilot configuration
+# Rejogada — pipeline otimizado (piloto local)
 
-The first VAAPI patch must already be applied. This second patch adds a shared,
-process-local limit on expensive video exports and a guarded full-hour fast
-path. No database, payments, recording, or frontend changes are required.
+## Invariantes
 
-## Environment (set before starting the server or benchmark)
+O stream principal continua sendo a única fonte de catálogo, autorização de recortes e exportações compradas. Captura em MPEG-TS por stream copy, agenda semanal, 48 h de catálogo, sete dias de originais, duas horas de compras, marca-d'água e editor virtual não mudam. Nenhum upload, integração R2, Pix real ou contratação é executado por este pacote.
 
-| Variable | Default | Pilot / notes |
-|---|---|---|
-| `ARENA_VIDEO_ENCODER` | `cpu` | `vaapi` retries on CPU; `vaapi-strict` fails instead for controlled benchmarks |
-| `ARENA_VAAPI_DEVICE` | `/dev/dri/renderD128` | Confirm Intel vendor and permissions on the actual notebook |
-| `ARENA_VAAPI_QP` | `24` | Try `25` and compare sports footage, file size and bitrate; no hard bitrate guarantee |
-| `ARENA_VAAPI_PREVIEW_QP` | `26` | Preserve the measured setting |
-| `ARENA_VIDEO_CONCURRENCY` | `2` | Maximum expensive video operations per Python process, 1–8; restart to change |
-| `ARENA_STREAM_COPY` | `aligned` | `off` disables; `aligned` allows only full compatible segments; `hybrid` also encodes partial boundaries |
+## O que mudou
 
-Use a single API worker for the pilot; the semaphore does not enforce a global
-limit across multiple processes. It queues work by waiting for a slot, not by
-creating a persistent job queue. Existing storage locks and HTTP limits remain
-unchanged.
+- Prévia que cruza vários arquivos: opção `ARENA_PREVIEW_MULTIPASS=0` decodifica/recorta as partes e concatena no filtro antes de uma única codificação protegida. Não gera um MP4 Full HD intermediário. A opção antiga continua disponível. Saída fMP4 de 30 FPS, com verificação de duração. A tela 854x480 opcional mantém as dimensões consistentes; testar MSE quando trocar CPU/VAAPI e com Safari físico.
+- Exportação paga: término da codificação ao fim solicitado (`-t`), sem concatenação intermediária de um único trecho; `faststart` preservado. Marca-d'água, resolução e verificação de duração permanecem. Não usa stream copy para vendas. O caminho `ARENA_STREAM_COPY=aligned|hybrid|off` continua restrito à exportação técnica sem marca-d’água (`delivery_quality=None`) de uma hora completa; `hybrid` continua experimental. `ARENA_VIDEO_ENCODER=vaapi` tenta Intel VAAPI e refaz toda a operação em CPU se houver falha de codificação. `vaapi-strict` continua disponível. O CPU usa preset `veryfast` e dois threads quando explicitamente configurado; qualidade/tamanho precisam ser aferidos. VBR de prévias a 500 kbps é a meta, não limite exato de bytes; o encoder pode variar.
+- Pré-aquecimento opcional no próprio processo API (`ARENA_PREVIEW_WARM=1`): lê somente partes já fechadas, completas, com 30 s, alinhadas à mesma janela horária do navegador. Busca até dez minutos recentes, alterna quadras, um encode por vez, CPU nice +10, sem esperar slot de codificação indisponível. Se faltar cobertura, disco ou recurso, pula e deixa geração sob demanda. Não gera todas as combinações de corte e não reprocessa o histórico de 48 h ao iniciar. Cortes parciais ainda podem ser misses. O índice persistente liga os intervalos às fontes e ao perfil. Mudança de perfil invalida a reutilização de prévias antigas, sem apagar originais.
+- Acertos de cache podem responder independentemente de geração concorrente (`ARENA_PREVIEW_PARALLEL_HITS=1`); cache misses ainda serializados, admissão de dez solicitações preservada, espera máxima de 60 s, aquecimento cede a clientes esperando. Há dois slots de vídeo compartilhados entre as exportações e prévias. A gravação continua em processo separado e não depende de qualquer encoder; a prioridade de recursos não é garantia de ausência de interrupção sob saturação.
+- Cache local de prévias: TTL existente de 24 h a partir da geração, limpeza diária, com orçamento opcional de 18 GiB e reserva de 512 MiB para demanda. O volume pode ocupar menos, e o cap não é um mecanismo de eviction contínua. Quando atingir o cap, geração é recusada para proteger armazenamento. Não confundir com o futuro cache de R2 de 9 GB, por horário de gravação; este último não foi implementado. Aquece com base na cobertura, sem prometer 100% de cobertura quente. Monitorar disco e latência antes de ativar.
 
-## Full-hour delivery
+## Segunda fonte RTSP — somente após calibração física
 
-Only a single continuous 3600-second selection is eligible. The fast path
-requires progressive H.264 at 30 FPS, no reordered frames, independent IDR
-starts, matching source parameters and a consistent packet timeline. It
-checks frame counts before atomically replacing the destination. If checks
-fail, the existing exact export runs instead. In hybrid mode only partial
-boundary segments are encoded, and the MP4 uses `avc3` (in-band SPS/PPS);
-validation checks actual join samples and decodes small transition windows.
-This mode is **experimental** pending GPU and target Android/iOS playback
-validation. It is not the default. Cameras with B frames or changing codec
-parameters may fall back to full recoding. No pre-roll outside the selected
-frame interval is intentionally included.
+Configure MediaMTX para disponibilizar os principais `court01`–`court04` e os secundários `sub/court01`–`sub/court04`, usando as URLs RTSP efetivas da câmera e credenciais protegidas na configuração local; não exponha RTSP na internet. `ARENA_SUBSTREAM_RTSP_BASE=rtsp://127.0.0.1:8554/sub` no ambiente do recorder inicia a captura secundária independente em `storage/recordings/substreams`. A gravação principal não depende do secundário; secundário com nice +10, reserva adicional de 10 GiB e retenção de 48 h para sessões secundárias finalizadas, com limpeza diária. Sessões incompletas são preservadas para inspeção, conforme a política conservadora existente. Não configure as câmeras automaticamente; os IPs, usuário, senha e firmware precisam ser confirmados na instalação.
 
-Run `uv run python -m pytest -q` first. Then use the same saved recordings and
-compare aligned / hybrid / off modes with real output validation. For a live
-benchmark on the definitive machine, after confirming MediaMTX is available:
+`ARENA_USE_SUBSTREAM=1` no ambiente API só permite a fonte secundária em quadras explicitamente calibradas em `ARENA_PREVIEW_SUBSTREAM_OFFSETS` (JSON mapa de quadras para segundos, sinal positivo desloca o relógio do secundário para frente). Ausência de offset, cobertura incompleta, symlink ou erro de codificação usa o principal. **Offset estático não comprova sincronismo após reconexão, nem corrige deriva.** Medir o mesmo evento visual nos dois streams, ao longo de uma sessão e após reinícios/perdas de rede. Se a correspondência de tempo não for confiável, manter `ARENA_USE_SUBSTREAM=0` e produzir prévias do principal. O perfil público deste pacote vem desabilitado para secundário. Comprar vídeo sempre recorta o principal. Teste sintético usa offset zero exclusivamente para exercitar o pipeline, não para calibrar uma câmera.
+
+## Benchmark comparativo no Dell
+
+1. Instale o patch e execute toda a suíte Python e JS. Não precisa build para mudanças apenas Python; o Playwright usa o dist já homologado. Execute `.venv/bin/python infrastructure/playwright/homologar.py --optimized --encoder vaapi --report /tmp/rejogada-playwright-otimizado` para validar o novo perfil com dados isolados. A fixture histórica não aciona aquecimento e não tem substream; esses recursos são exercitados separadamente no benchmark.
+2. Sem câmeras reais gravando, execute `bash infrastructure/scripts/benchmark-optimized.sh --allow-interrupt`. Interrompe serviços locais ativos, usa caminhos RTSP únicos, quatro principais e quatro secundários sintéticos (publisher remuxa fixture codificada antes da medição), quatro clientes e uma exportação por ciclo. Restaura serviços ativos na saída, inclusive em erro; verifique seu estado. Reserva aproximada de disco inclui margem de 10 GiB para secundários. Perfil tenta VAAPI com fallback; não confundir resultado sintético com físico.
+3. Relatório `/tmp/rejogada-benchmark-otimizado.tar.gz`: `summary.json`, métricas CSV e logs, sem gravações. Campos novos: `warm_previews_generated`, `secondary_previews_encoded`, `secondary_fallbacks`, `secondary_manifest_counts_and_seconds`, `vaapi_operations_completed`, `vaapi_fallbacks`, `cache_hits`, `cache_observations`. `generated_s` inclui espera da API (ou polling do pedido); `total_s` inclui download. Não são latência WAN nem tempo exato de cada encoder. O modelo otimizado usa a janela real do navegador, enquanto o anterior alinhava ao relógio; mesma forma de carga, não benchmark controlado de uma única variável. Oito publishers versus quatro também mudam a carga sintética. Pode executar `--optimized --encoder cpu` e `--optimized --encoder vaapi` sem `--dual-stream` para isolar encoder e geração antecipada, sempre com armazenamento isolado e serviços parados.
+4. Após revisar desempenho/qualidade, ative somente o perfil principal otimizado:
 
 ```sh
-ARENA_VIDEO_ENCODER=vaapi-strict ARENA_VAAPI_DEVICE=/dev/dri/renderD128 \
-ARENA_VAAPI_QP=25 ARENA_VIDEO_CONCURRENCY=2 ARENA_STREAM_COPY=hybrid \
-uv run python -m recorder.benchmark --minutes 140 --size 1920x1080 \
-  --fps 30 --bitrate-mbps 4 --segment-seconds 60 --clip-seconds 30 \
-  --job-interval 90 --sample-seconds 5 --reserve-gib 10 --full-hour
+sudo install -m 0600 infrastructure/systemd/optimization.env.example /etc/arena-replay/optimization.env
+sudo install -d -m 0755 /etc/systemd/system/arena-api.service.d
+sudo install -m 0644 infrastructure/systemd/arena-api.service.d/40-video-optimization.conf.example /etc/systemd/system/arena-api.service.d/40-video-optimization.conf
+sudo systemctl daemon-reload
+sudo systemctl restart arena-api
+systemctl is-active arena-api arena-admin cloudflared
 ```
 
-Look for `Fast full-hour export succeeded` (INFO logging) or `Fast export
-unavailable; using full exact encode` (WARNING) in API logs. Strict VAAPI
-prevents silent CPU fallback, but does not prohibit a full VAAPI reencode
-when stream copy is unsafe. The existing benchmark has two concurrent client
-jobs, so an additional four-client API test is still required. Verify actual
-CPU/RAM/GPU usage, recording continuity, exact hour length, mobile playback,
-quality and size of sports footage, fallback, and physical storage stability.
+A instalação do patch por si só não altera `/etc/arena-replay/pilot.env`. O drop-in pode ser removido para reverter os parâmetros sem apagar dados. Não ativar o aquecimento se o benchmark mostrar saturação, erros ou degradação de gravação. Após ativar, executar Playwright e validar em Android/iPhone. O ambiente de homologação isolado deve ser executado com os mesmos parâmetros de codificação (sem credenciais, pagamento real, câmeras ou armazenamento de produção).
+
+## R2 (etapa posterior)
+
+A segmentação e o índice de reutilização são compatíveis com publicar uma única prévia por intervalo/perfil. O cache quente de 24 h (por timestamp da gravação), cache de 24–48 h sob demanda, URLs assinadas, limpeza por minuto, upload idempotente, limites de bytes/concorrência e proteção de pedidos ainda são uma etapa separada. Não enviar os originais. Ver `docs/r2-cache-plan.md`.

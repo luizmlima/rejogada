@@ -1,0 +1,186 @@
+"""Single-worker video pacing and aggregate origin telemetry."""
+import asyncio
+from contextlib import asynccontextmanager
+import json
+import logging
+import os
+from pathlib import Path
+import tempfile
+import time
+
+from starlette.responses import JSONResponse
+
+LOG = logging.getLogger(__name__)
+METRICS_FILE = '.media-delivery.json'
+CHUNK = 64 * 1024
+
+
+def positive_env(name, default):
+    value = int(os.getenv(name, str(default)))
+    if not 1 <= value <= 1000:
+        raise ValueError(f'{name} must be between 1 and 1000 Mbps')
+    return value
+
+
+class Pacer:
+    """Reserve transmission times; no accumulated credit during idle periods."""
+    def __init__(self, mbps, clock=time.monotonic):
+        self.rate = mbps * 1_000_000 / 8
+        self.clock = clock
+        self.next = 0.0
+
+    def reserve(self, size):
+        self.next = max(self.clock(), self.next) + size / self.rate
+        return self.next
+
+
+class MediaDisconnected(Exception):
+    pass
+
+
+class MediaBusy(Exception):
+    """Reject before starting a local media response."""
+
+
+async def wait_until(deadline, disconnected):
+    if disconnected.is_set():
+        raise MediaDisconnected()
+    delay = deadline - time.monotonic()
+    if delay > 0:
+        try:
+            await asyncio.wait_for(disconnected.wait(), delay)
+        except TimeoutError:
+            return
+        raise MediaDisconnected()
+
+
+class MediaDelivery:
+    def __init__(self):
+        self.rates = {'preview': positive_env('ARENA_MEDIA_PREVIEW_MBPS', 24),
+                      'download': positive_env('ARENA_MEDIA_DOWNLOAD_MBPS', 50)}
+        self.per_stream = {'preview': positive_env('ARENA_MEDIA_PREVIEW_STREAM_MBPS', 3),
+                           'download': positive_env('ARENA_MEDIA_DOWNLOAD_STREAM_MBPS', 10)}
+        self.pacers = {k: Pacer(v) for k, v in self.rates.items()}
+        self.bytes = dict.fromkeys(self.rates, 0)
+        self.active = dict.fromkeys(self.rates, 0)
+        self.completed = dict.fromkeys(self.rates, 0)
+        self.interrupted = dict.fromkeys(self.rates, 0)
+        self.started = time.time()
+
+    async def serve(self, app, scope, receive, send, kind, *, slots=None):
+        # Force ASGI body messages rather than a server-specific file-send shortcut.
+        scope = dict(scope, extensions={k:v for k,v in scope.get('extensions', {}).items()
+                                       if k != 'http.response.pathsend'})
+        stream = Pacer(self.per_stream[kind])
+        disconnected = asyncio.Event()
+        monitor = None
+        streaming = finished = admitted = False
+
+        async def watch():
+            while True:
+                if (await receive())['type'] == 'http.disconnect':
+                    disconnected.set()
+                    return
+                await asyncio.sleep(0.01)
+
+        async def paced_send(message):
+            nonlocal streaming, finished, monitor, admitted
+            if message['type'] == 'http.response.start':
+                headers = dict(message.get('headers', []))
+                streaming = (scope['method'] == 'GET' and message['status'] in (200, 206)
+                             and (headers.get(b'content-type', b'').startswith(b'video/')
+                                  or (kind == 'preview' and headers.get(b'content-type') == b'image/jpeg')))
+                if streaming:
+                    if slots is not None and not slots.acquire(blocking=False):
+                        streaming = False
+                        raise MediaBusy()
+                    admitted = slots is not None
+                    self.active[kind] += 1
+                    monitor = asyncio.create_task(watch())
+                await send(message)
+                return
+            if not streaming or message['type'] != 'http.response.body':
+                await send(message)
+                return
+            data = message.get('body', b'')
+            for offset in range(0, len(data), CHUNK):
+                part = data[offset:offset + CHUNK]
+                await wait_until(stream.reserve(len(part)), disconnected)
+                await wait_until(self.pacers[kind].reserve(len(part)), disconnected)
+                await send({'type': 'http.response.body', 'body': part, 'more_body': True})
+                self.bytes[kind] += len(part)
+            if not message.get('more_body', False):
+                if disconnected.is_set():
+                    raise MediaDisconnected()
+                await send({'type': 'http.response.body', 'body': b'', 'more_body': False})
+                finished = True
+
+        try:
+            await app(scope, receive, paced_send)
+        except MediaDisconnected:
+            return
+        except MediaBusy:
+            await JSONResponse({'detail': 'Local media busy. Please retry.'}, status_code=503,
+                               headers={'Retry-After': '5'})(scope, receive, send)
+        finally:
+            if admitted:
+                slots.release()
+            if streaming:
+                self.active[kind] -= 1
+                (self.completed if finished else self.interrupted)[kind] += 1
+            if monitor is not None:
+                monitor.cancel()
+                await asyncio.gather(monitor, return_exceptions=True)
+
+    def sample(self, previous, elapsed):
+        return {'updated_at': time.time(), 'started_at': self.started,
+                'groups': {k: {'bytes': self.bytes[k], 'active': self.active[k],
+                               'completed': self.completed[k], 'interrupted': self.interrupted[k],
+                               'limit_mbps': self.rates[k], 'stream_mbps': self.per_stream[k],
+                               'mbps': round((self.bytes[k]-previous[k])*8/max(elapsed, .001)/1e6, 3)}
+                           for k in self.rates}}
+
+    @asynccontextmanager
+    async def telemetry(self, storage):
+        async def publish():
+            previous = self.bytes.copy()
+            last = time.monotonic()
+            while True:
+                now = time.monotonic()
+                payload = self.sample(previous, now-last)
+                previous, last = self.bytes.copy(), now
+                try:
+                    await asyncio.to_thread(write_metrics, storage, payload)
+                except OSError:
+                    LOG.warning('Media telemetry unavailable')
+                await asyncio.sleep(5)
+        task = asyncio.create_task(publish())
+        try:
+            yield
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+def write_metrics(storage: Path, payload):
+    storage.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix='.media-delivery-', suffix='.tmp', dir=storage)
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            json.dump(payload, handle)
+        os.replace(name, storage / METRICS_FILE)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def read_metrics(storage: Path, now=None):
+    try:
+        path = storage / METRICS_FILE
+        if path.is_symlink():
+            return None
+        data = json.loads(path.read_text(encoding='utf-8'))
+        if not 0 <= (time.time() if now is None else now) - data['updated_at'] <= 20:
+            return None
+        return data
+    except (OSError, ValueError, TypeError, KeyError):
+        return None

@@ -4,14 +4,17 @@ import {Notice,Skeleton} from './Feedback';
 import {friendlyError} from './feedback.mjs';
 import {readSaved,saveEntry,requestOrder,checkoutConfig,startPix,simulatePayment,requestFiles,reserveEntry,STORAGE_KEY} from './checkout.mjs';
 
+import {codeFromHash,recoveryLink,recoverOrder} from './orderRecovery.mjs';
 import {historyDetails,rememberStatus} from './library.mjs';
+import {createVisiblePolling} from './visiblePolling.mjs';
 
 type Mode='replay'|'full_hour';
 type Delivery='combined'|'individual'|'both';
-type Body={mode:Mode;delivery:Delivery;ranges:{start:string;end:string}[]};
+type Quality='original'|'social';
+type Body={mode:Mode;delivery:Delivery;quality?:Quality;ranges:{start:string;end:string}[]};
 type Entry={token:string;court:string;body:Body;id:string|null;lastStatus?:string};
-type Pix={state:string;qr_code?:string|null;qr_code_base64?:string|null};
-type Order={pix?:Pix|null;id:string;court:string;mode:Mode;delivery:Delivery;price_cents:number;duration_seconds:number;status:string;download_expires_at?:string|null;payment_expires_at?:string|null};
+type Pix={state:string;expires_at?:string;qr_code?:string|null;qr_code_base64?:string|null};
+type Order={payment_source?:string;refund_state?:string;refund_at?:string|null;quality?:Quality;pix?:Pix|null;id:string;court:string;mode:Mode;delivery:Delivery;price_cents:number;duration_seconds:number;status:string;download_expires_at?:string|null;payment_expires_at?:string|null};
 type Props={court:string;mode:Mode;ranges:Body['ranges'];quote:{price_cents:number;duration_seconds:number}|null;libraryRequest:number;onMobileAction:(state:{visible:boolean;enabled:boolean;busy:boolean})=>void};
 const money=(cents:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
 const labels:Record<Delivery,string>={combined:'Vídeo compilado',individual:'Vídeos individuais',both:'Receber ambos'};
@@ -19,11 +22,16 @@ const descriptions:Record<Delivery,string>={combined:'Todas as jogadas em um ún
 const statuses:Record<string,string>={pending_payment:'Aguardando pagamento',paid:'Pagamento confirmado',processing:'Processando vídeos',ready:'Disponível para download',failed:'Falha no processamento',expired:'Pedido expirado'};
 export default function Checkout({court,mode,ranges,quote,libraryRequest,onMobileAction}:Props){
  const [entries,setEntries]=useState<Entry[]>([]),[active,setActive]=useState<Entry|null>(null),[order,setOrder]=useState<Order|null>(null),[delivery,setDelivery]=useState<Delivery>('combined'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[storageOk,setStorageOk]=useState(false),[showHistory,setShowHistory]=useState(false);
+ const [quality,setQuality]=useState<Quality>('original');
+ const [recoverCode,setRecoverCode]=useState(''),[recoveryMessage,setRecoveryMessage]=useState('');
  const [testEnabled,setTestEnabled]=useState(false),[pixEnabled,setPixEnabled]=useState(false);
+ const [pixLive,setPixLive]=useState(false),[pixAccept,setPixAccept]=useState(false),[pixMax,setPixMax]=useState(0),[email,setEmail]=useState('');
+ useEffect(()=>{setEmail('');},[active?.token]);
  const [loadingLinks,setLoadingLinks]=useState(false),[transferring,setTransferring]=useState(false);
  const downloading=loadingLinks||transferring;
  const expiryLabel=order?.download_expires_at?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Fortaleza',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(order.download_expires_at)):null;
- const paymentExpiryLabel=order?.payment_expires_at?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Fortaleza',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(order.payment_expires_at)):null;
+ const paymentExpiry=order?.pix?.expires_at??order?.payment_expires_at;
+ const paymentExpiryLabel=paymentExpiry?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Fortaleza',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(paymentExpiry)):null;
  const [files,setFiles]=useState<DownloadFile[]>([]);
  const inFlight=useRef(false),creating=useRef(false),filesInFlight=useRef(false);
  const historyRef=useRef<HTMLElement>(null);
@@ -45,19 +53,24 @@ export default function Checkout({court,mode,ranges,quote,libraryRequest,onMobil
    previousSelection.current=selectionKey;
    if(ranges.length&&active){setActive(null);setOrder(null);setFiles([]);setError('');setShowHistory(false);}
  },[selectionKey,busy,downloading,active,ranges.length]);
- useEffect(()=>{void checkoutConfig().then(c=>{setTestEnabled(c.test_payments);setPixEnabled(c.pix_sandbox);}).catch(()=>{setTestEnabled(false);setPixEnabled(false);});},[]);
+ useEffect(()=>{void checkoutConfig().then(c=>{setTestEnabled(c.test_payments);setPixEnabled(c.pix_sandbox||c.pix_production);setPixLive(c.pix_production);setPixAccept(c.pix_accept_new);setPixMax(c.pix_max_cents);}).catch(()=>{setTestEnabled(false);setPixEnabled(false);setPixLive(false);setPixAccept(false);});},[]);
  useEffect(()=>{setFiles([]);},[active?.id]);
+ useEffect(()=>{if(order&&order.status!=='ready')setFiles([]);},[order?.status]);
  useEffect(()=>{if(libraryRequest){setShowHistory(true);historyRef.current?.scrollIntoView({block:'start'});}},[libraryRequest]);
  // Keep only the last server-confirmed status. The actual order is always rechecked on open.
  useEffect(()=>{if(!active?.id||order?.id!==active.id)return;const token=active.token;const write=()=>{const saved=readSaved(localStorage);const next=rememberStatus(saved,token,order);if(next!==saved){localStorage.setItem(STORAGE_KEY,JSON.stringify(next));setEntries(next);}};void Promise.resolve().then(()=>typeof navigator.locks?.request==='function'?navigator.locks.request('arena-replay-order-reserve',write):write()).catch(()=>{});},[active?.id,active?.token,order?.id,order?.status]);
  useEffect(()=>{if(active?.id&&order?.id===active.id&&order.status==='ready')void getFiles(active);},[active?.id,order?.id,order?.status]);
  useEffect(()=>{
-   if(!active?.id||!order||!['pending_payment','paid','processing','ready'].includes(order.status)||downloading)return;
-   let stopped=false,polling=false;
-   const poll=async()=>{if(inFlight.current||polling)return;polling=true;try{const next:Order=await requestOrder(active);if(!stopped)setOrder(current=>current?.id===next.id?next:current);}catch{/* Manual refresh remains available. */}finally{polling=false;}};
-   const timer=window.setInterval(()=>void poll(),order.status==='pending_payment'&&pixEnabled?5000:['ready','pending_payment'].includes(order.status)?15000:2000);
-   return()=>{stopped=true;window.clearInterval(timer);};
- },[active?.id,order?.status,downloading,pixEnabled]);
+   if(!active?.id||!order||(!['pending_payment','paid','processing','ready'].includes(order.status)&&!(order.status==='failed'&&['queued','submitted'].includes(order.refund_state??'')))||downloading)return;
+   const polling=createVisiblePolling({
+     interval:order.status==='pending_payment'&&pixEnabled?5000:order.status==='ready'||order.status==='failed'?60000:order.status==='pending_payment'?15000:5000,
+     visible:()=>!document.hidden,
+     poll:async signal=>{if(inFlight.current)return;const next:Order=await requestOrder(active,(path,init)=>fetch(path,{...init,signal}));if(!signal.aborted)setOrder(current=>current?.id===next.id?next:current);}
+   });
+   const changed=()=>polling.visibilityChanged();
+   document.addEventListener('visibilitychange',changed);polling.start();
+   return()=>{document.removeEventListener('visibilitychange',changed);polling.stop();};
+ },[active?.id,order?.status,order?.refund_state,downloading,pixEnabled]);
  async function pay(entry:Entry){
    if(inFlight.current||!testEnabled)return;inFlight.current=true;setBusy(true);setError('');
    try{const next:Order=await simulatePayment(entry);setOrder(next);}
@@ -65,8 +78,8 @@ export default function Checkout({court,mode,ranges,quote,libraryRequest,onMobil
    finally{inFlight.current=false;setBusy(false);}
  }
  async function payPix(entry:Entry){
-   if(inFlight.current||!pixEnabled)return;inFlight.current=true;setBusy(true);setError('');
-   try{const next:Order=await startPix(entry);setOrder(next);}
+   if(inFlight.current||!pixEnabled||(pixLive&&(!pixAccept||!email.trim()||!order||order.price_cents>pixMax)))return;inFlight.current=true;setBusy(true);setError('');
+   try{const next:Order=await startPix(entry,fetch,pixLive?email.trim():null);setOrder(next);setEmail('');}
    catch{try{setOrder(await requestOrder(entry));}catch{}setError('Não foi possível confirmar a criação do Pix. Consulte o mesmo pedido; não crie outra cobrança.');}
    finally{inFlight.current=false;setBusy(false);}
  }
@@ -85,36 +98,56 @@ export default function Checkout({court,mode,ranges,quote,libraryRequest,onMobil
    finally{inFlight.current=false;setBusy(false);}
  }
  useEffect(()=>{try{const saved:Entry[]=readSaved(localStorage);setEntries(saved);setStorageOk(true);}catch{setError('Não foi possível acessar os pedidos locais. Permita o armazenamento do navegador para comprar.');}},[]);
+ async function recover(value:string){
+   if(inFlight.current||creating.current||filesInFlight.current||downloading)return;
+   inFlight.current=true;setBusy(true);setError('');setRecoveryMessage('');
+   try{const {order:found,entry}=await recoverOrder(value);setActive(entry);setOrder(found);setFiles([]);setShowHistory(false);setRecoverCode('');
+     if(codeFromHash(window.location.hash))window.history.replaceState(null,'',window.location.pathname+window.location.search+'#meus-videos');
+     try{await persist(entry);}catch{setRecoveryMessage('Pedido recuperado. Guarde o link ou código: o navegador não conseguiu salvar o histórico.');}
+     historyRef.current?.scrollIntoView({block:'start'});
+   }catch(e){setError(e instanceof Error?e.message:'Não foi possível recuperar o pedido.');setShowHistory(true);}
+   finally{inFlight.current=false;setBusy(false);}
+ }
+ useEffect(()=>{const handle=()=>{const code=codeFromHash(window.location.hash);if(!code)return;setRecoverCode(code);setShowHistory(true);historyRef.current?.scrollIntoView({block:'start'});};handle();window.addEventListener('hashchange',handle);return()=>window.removeEventListener('hashchange',handle);},[]);
+ async function copyRecovery(value:string){try{await navigator.clipboard.writeText(value);setRecoveryMessage('Copiado. Guarde em um local privado.');}catch{setRecoveryMessage('Selecione o texto para copiar.');}}
+ async function renewFile(file:DownloadFile,signal:AbortSignal){
+   if(!active?.id)throw new Error('Pedido indisponível.');
+   const updated:DownloadFile[]=await requestFiles(active,(path,init)=>fetch(path,{...init,signal}));
+   const match=updated.find(f=>f.name===file.name&&f.size_bytes===file.size_bytes);
+   if(!match)throw new Error('O arquivo mudou ou está indisponível.');
+   if(!signal.aborted)setFiles(updated);return match.url;
+ }
  async function create(replaceToken:string|null=null){
    if(!quote||!ranges.length||!court||inFlight.current||creating.current||!storageOk||(active&&!replaceToken))return;
    creating.current=true;setBusy(true);setError('');
    try {
-     const body:Body={mode,delivery:mode==='full_hour'?'combined':delivery,ranges};
+     const body:Body={mode,delivery:mode==='full_hour'?'combined':delivery,ranges,quality};
      const reserve=()=>reserveEntry(localStorage,court,body,undefined,replaceToken);
      const result=typeof navigator.locks?.request==='function'?await navigator.locks.request('arena-replay-order-reserve',reserve):reserve();
      setEntries(result.entries);await load(result.entry);
    }catch(e){setError(friendlyError(e,'storage'));}
    finally{creating.current=false;setBusy(false);}
  }
- function newPurchase(){if(inFlight.current||downloading)return;setActive(null);setFiles([]);setOrder(null);setError('');setShowHistory(false);}
+ function newPurchase(){if(inFlight.current||creating.current||downloading)return;setActive(null);setFiles([]);setOrder(null);setError('');setShowHistory(false);}
  return <div id="checkout" className="checkout" aria-busy={busy}>
    <section id="meus-videos" ref={historyRef} className="videoLibrary" aria-label="Meus vídeos">
      <button type="button" className="libraryToggle" aria-expanded={showHistory} aria-controls="saved-videos" onClick={()=>setShowHistory(v=>!v)}><span>Meus vídeos <small>({entries.length})</small></span><span aria-hidden="true">{showHistory?'−':'+'}</span></button>
-     {showHistory&&<div id="saved-videos" className="orderHistory"><small>Compras e pedidos deste navegador. Abra um pedido para consultar sua disponibilidade atual.</small>{entries.length===0?<Notice>Nenhum pedido salvo neste aparelho. Suas compras aparecerão aqui.</Notice>:entries.map(e=>{const info=historyDetails(e);return <button type="button" key={e.token} disabled={busy||downloading} onClick={()=>{setShowHistory(false);historyRef.current?.scrollIntoView({block:'start'});if(e.id)void load(e);else{setActive(e);setOrder(null);setFiles([]);setError('');}}}><span className="libraryItemTitle"><strong>{e.court.replace('court','Quadra ')} · {e.body.mode==='full_hour'?'Hora completa':'Replay'}</strong><span aria-hidden="true">›</span></span><small>{info.date} · {info.duration}</small><small>{e.id?'Último status: ':''}{info.status}</small></button>;})}</div>}
+     {showHistory&&<div id="saved-videos" className="orderHistory"><small>Compras e pedidos deste navegador. Abra um pedido ou use um código de recuperação.</small><label>Recuperar compra em outro aparelho<input type="text" value={recoverCode} onChange={e=>setRecoverCode(e.target.value)} placeholder="Código de recuperação" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={36}/></label><button type="button" className="secondary" disabled={busy||downloading||!recoverCode.trim()} onClick={()=>void recover(recoverCode)}>Recuperar pedido</button>{entries.length===0?<Notice>Nenhum pedido salvo neste aparelho. Suas compras aparecerão aqui.</Notice>:entries.map(e=>{const info=historyDetails(e);return <button type="button" key={e.token} disabled={busy||downloading} onClick={()=>{setShowHistory(false);historyRef.current?.scrollIntoView({block:'start'});if(e.id)void load(e);else{setActive(e);setOrder(null);setFiles([]);setError('');}}}><span className="libraryItemTitle"><strong>{e.court.replace('court','Quadra ')} · {e.body.mode==='full_hour'?'Hora completa':'Replay'}</strong><span aria-hidden="true">›</span></span><small>{info.date} · {info.duration}</small><small>{e.id?'Último status: ':''}{info.status}</small></button>;})}</div>}
    </section>
    {active?<section className="orderSummary" aria-label="Pedido">
      <p className="eyebrow">SEU PEDIDO</p><h3>{order?statuses[order.status]??order.status:busy?'Consultando pedido…':active.id?'Pedido salvo · consulta indisponível':'Pedido pendente de envio'}</h3>
-     {order?<><p className="orderNumber">Pedido {order.id.slice(0,8)}</p><dl><dt>Quadra</dt><dd>{order.court.replace('court','')}</dd><dt>Entrega</dt><dd>{labels[order.delivery]}</dd><dt>Total confirmado</dt><dd>{money(order.price_cents)}</dd></dl>{order.status==='pending_payment'&&<>{pixEnabled?<><Notice kind="info">Homologação Mercado Pago. Não pague o QR Code. A aprovação de teste é automática. Apenas pedidos de R$ 50,00 são aceitos nesta etapa.</Notice>{!order.pix?<button className="primary" disabled={busy||order.price_cents!==5000} onClick={()=>void payPix(active)}>{busy?'Consultando Pix…':'Gerar Pix de teste'}</button>:order.pix.state==='pending'?<><p role="status">Aguardando confirmação do Mercado Pago…</p>{order.pix.qr_code_base64&&<img alt="QR Code de teste, não pagar" src={'data:image/png;base64,'+order.pix.qr_code_base64} style={{width:180,maxWidth:'100%',height:'auto'}}/>}{order.pix.qr_code&&<><textarea aria-label="Pix Copia e Cola de teste" readOnly value={order.pix.qr_code} rows={3}/><button className="secondary" onClick={()=>void copyPix(order.pix!.qr_code!)}>Copiar código de teste</button></>}</>:<Notice kind="info">{order.pix.state==='review'?'Cobrança em revisão. Não crie outra cobrança.':'Consultando pagamento…'}</Notice>}</>:<><button className="primary" disabled={busy||!testEnabled} onClick={()=>void pay(active)}>{busy?'Confirmando…':testEnabled?'Simular pagamento':'Pagamento em breve'}</button><small>Ambiente de teste. Nenhuma cobrança real.</small>{paymentExpiryLabel&&<small>Prazo para pagamento: {paymentExpiryLabel} (horário da arena).</small>}</>}</>}
+     {order?<><p className="orderNumber">Pedido {order.id.slice(0,8)}</p><details className="recoveryDetails"><summary>Guardar link ou código de recuperação</summary><small>Quem tiver o link ou código poderá abrir o pedido. Guarde em particular. Não é necessário criar conta.</small><label>Link privado<input readOnly value={recoveryLink(window.location.origin,active.token)} onFocus={e=>e.target.select()}/></label><button type="button" className="secondary" onClick={()=>void copyRecovery(recoveryLink(window.location.origin,active.token))}>Copiar link privado</button><label>Código<input readOnly value={active.token} onFocus={e=>e.target.select()}/></label><button type="button" className="secondary" onClick={()=>void copyRecovery(active.token)}>Copiar código</button>{recoveryMessage&&<small role="status">{recoveryMessage}</small>}</details><dl><dt>Quadra</dt><dd>{order.court.replace('court','')}</dd><dt>Entrega</dt><dd>{labels[order.delivery]}</dd><dt>Qualidade</dt><dd>{order.quality==='social'?'Otimizada para redes sociais':'Alta qualidade'}</dd><dt>Total confirmado</dt><dd>{money(order.price_cents)}</dd></dl>{order.status==='pending_payment'&&<>{pixEnabled?<>{pixLive?<Notice kind="info">Pagamento real por Pix via Mercado Pago. Confira o valor antes de pagar. Não é necessário criar conta.</Notice>:<Notice kind="info">Homologação Mercado Pago. Não pague o QR Code. A aprovação de teste é automática. Apenas pedidos de R$ 50,00 são aceitos nesta etapa.</Notice>}{!order.pix?<>{pixLive&&<><label>E-mail para o pagamento<input type="email" autoComplete="email" maxLength={254} value={email} onChange={e=>setEmail(e.target.value)} placeholder="seu@email.com" /></label><small>Utilizado pelo Mercado Pago para gerar a cobrança, sem cadastro na Rejogada.</small>{!pixAccept?<small>Novas cobranças temporariamente desativadas.</small>:order.price_cents>pixMax?<small>Limite de homologação: {money(pixMax)} por pedido.</small>:null}</>}<button className="primary" disabled={busy||(pixLive?(!pixAccept||order.price_cents>pixMax||!email.includes('@')):order.price_cents!==5000)} onClick={()=>void payPix(active)}>{busy?'Consultando Pix…':pixLive?'Gerar Pix':'Gerar Pix de teste'}</button></>:order.pix.state==='pending'?<><p role="status">Aguardando confirmação do Mercado Pago…</p>{pixLive&&paymentExpiryLabel&&<small>Prazo para pagar: {paymentExpiryLabel} (horário da arena).</small>}{order.pix.qr_code_base64&&<img alt={pixLive?"QR Code Pix":"QR Code de teste, não pagar"} src={'data:image/png;base64,'+order.pix.qr_code_base64} style={{width:180,maxWidth:'100%',height:'auto'}}/>}{order.pix.qr_code&&<><textarea aria-label={pixLive?"Pix Copia e Cola":"Pix Copia e Cola de teste"} readOnly value={order.pix.qr_code} rows={3}/><button className="secondary" onClick={()=>void copyPix(order.pix!.qr_code!)}>{pixLive?'Copiar código Pix':'Copiar código de teste'}</button></>}</>:<Notice kind="info">{order.pix.state==='review'?'Cobrança em revisão. Não crie outra cobrança.':'Consultando pagamento…'}</Notice>}</>:<><button className="primary" disabled={busy||!testEnabled} onClick={()=>void pay(active)}>{busy?'Confirmando…':testEnabled?'Simular pagamento':'Pagamento em breve'}</button><small>Ambiente de teste. Nenhuma cobrança real.</small>{paymentExpiryLabel&&<small>Prazo para pagamento: {paymentExpiryLabel} (horário da arena).</small>}</>}</>}
      {['paid','processing','ready'].includes(order.status)&&<ol className="orderSteps" aria-label="Etapas do pedido"><li className="done">Pagamento confirmado</li><li className={order.status==='ready'?'done':order.status==='processing'?'working':'waiting'}>{order.status==='paid'?'Aguardando processamento':order.status==='ready'?'Vídeos preparados':'Preparando seus vídeos…'}</li><li className={order.status==='ready'?'done':'waiting'}>Disponível para download</li></ol>}{['paid','processing'].includes(order.status)&&<small role="status">Você pode sair e voltar pelo menu Meus vídeos.</small>}
-     {order.status==='ready'&&<><p className="selectionHint" role="status">{expiryLabel?`Baixe até ${expiryLabel} (horário da arena).`:'Disponível por 2 horas após a preparação.'} Salve o vídeo no seu aparelho.</p><button className="primary" disabled={downloading||busy} onClick={()=>void getFiles(active)}>{loadingLinks?'Consultando arquivos…':files.length?'Renovar links de download':'Consultar arquivos'}</button>{loadingLinks&&files.length===0&&<Skeleton kind="files" label="Consultando arquivos…"/>}{!loadingLinks&&files.length===0&&!error&&<small>Consulte os arquivos para baixar seus vídeos.</small>}{files.length>0&&<DownloadFiles key={order.id} files={files} onBusy={setTransferring}/>}</>}
-     {order.status==='expired'&&<Notice kind="info">{order.download_expires_at?'O prazo de 2 horas para baixar este vídeo terminou. Arquivos já salvos no aparelho não são afetados.':'O prazo para pagamento terminou. Nenhum vídeo foi liberado. Você pode criar um novo pedido.'}</Notice>}{order.status==='expired'&&quote&&active.court===court&&JSON.stringify(active.body.ranges)===JSON.stringify(ranges)&&active.body.mode===mode&&active.body.delivery===(mode==='full_hour'?'combined':delivery)&&<button type="button" className="primary" disabled={busy||downloading} onClick={()=>{if(window.confirm('Criar um novo pedido para esta seleção expirada?'))void create(active.token);}}>Criar novo pedido</button>}{order.status==='failed'&&<Notice kind="error">Não foi possível preparar os vídeos. Atualize o status ou procure a administração da arena.</Notice>}</>:busy?<Skeleton kind="order" label="Consultando pedido…"/>:<><small>A seleção original foi guardada neste aparelho. Você pode tentar novamente sem duplicar o pedido.</small><button className="primary" disabled={busy} onClick={()=>void load(active)}>{busy?'Consultando…':active.id?'Consultar novamente':'Tentar envio'}</button></>}
+     {order.status==='ready'&&<><p className="selectionHint" role="status">{expiryLabel?`Baixe até ${expiryLabel} (horário da arena).`:'Disponível por 2 horas após a preparação.'} Salve o vídeo no seu aparelho.</p><button className="primary" disabled={downloading||busy} onClick={()=>void getFiles(active)}>{loadingLinks?'Consultando arquivos…':files.length?'Renovar links de download':'Consultar arquivos'}</button>{loadingLinks&&files.length===0&&<Skeleton kind="files" label="Consultando arquivos…"/>}{!loadingLinks&&files.length===0&&!error&&<small>Consulte os arquivos para baixar seus vídeos.</small>}{files.length>0&&<DownloadFiles key={order.id} files={files} onBusy={setTransferring} renewFile={renewFile}/>}</>}
+     {order.status==='expired'&&<Notice kind="info">{order.download_expires_at?'O prazo de 2 horas para baixar este vídeo terminou. Arquivos já salvos no aparelho não são afetados.':'O prazo para pagamento terminou. Nenhum vídeo foi liberado. Você pode criar um novo pedido.'}</Notice>}{order.status==='expired'&&quote&&active.court===court&&JSON.stringify(active.body.ranges)===JSON.stringify(ranges)&&active.body.mode===mode&&active.body.delivery===(mode==='full_hour'?'combined':delivery)&&(active.body.quality??'original')===quality&&<button type="button" className="primary" disabled={busy||downloading} onClick={()=>{if(window.confirm('Criar um novo pedido para esta seleção expirada?'))void create(active.token);}}>Criar novo pedido</button>}{order.status==='failed'&&<Notice kind="error">{order.refund_state==='simulated'?'Não foi possível preparar os vídeos. Reembolso simulado registrado; nenhuma cobrança real foi realizada.':order.refund_state==='confirmed'?(order.payment_source==='pix_live'?'Reembolso confirmado pelo Mercado Pago.':'Reembolso confirmado no ambiente de teste. Nenhum dinheiro real foi movimentado.'):['queued','submitted'].includes(order.refund_state??'')?(order.payment_source==='pix_live'?'Não foi possível preparar os vídeos. O reembolso está em verificação. Guarde seu código de recuperação.':'Não foi possível preparar os vídeos. O reembolso de teste está em verificação. Guarde seu código de recuperação.'):'Não foi possível preparar os vídeos após novas tentativas. Guarde o código do pedido e procure a administração da arena para resolver a entrega ou o reembolso.'}</Notice>}</>:busy?<Skeleton kind="order" label="Consultando pedido…"/>:<><small>A seleção original foi guardada neste aparelho. Você pode tentar novamente sem duplicar o pedido.</small><button className="primary" disabled={busy} onClick={()=>void load(active)}>{busy?'Consultando…':active.id?'Consultar novamente':'Tentar envio'}</button></>}
      {order&&<button className="secondary" disabled={busy||downloading} onClick={()=>void load(active)}>Atualizar status</button>}
      <button className="quiet" disabled={busy||downloading} onClick={newPurchase}>Voltar à seleção / nova compra</button>
    </section>:<form id="arena-checkout-form" ref={formRef} className={formVisible?'checkoutForm mobileActionVisible':'checkoutForm'} onSubmit={e=>{e.preventDefault();void create();}}>
      {ranges.length>0&&<fieldset className="deliveryOptions"><legend>Como deseja receber?</legend>{(mode==='full_hour'?(['combined'] as Delivery[]):(['combined','individual','both'] as Delivery[])).map(option=><label key={option} className="deliveryOption"><input type="radio" name="delivery" value={option} checked={(mode==='full_hour'?'combined':delivery)===option} onChange={()=>setDelivery(option)}/><span><strong>{labels[option]}</strong><small>{descriptions[option]}</small></span></label>)}</fieldset>}
-     <button type="submit" className="primary checkoutSubmit" disabled={!canSubmit}>{busy?'Criando pedido…':'Continuar para pagamento'}</button><small>Os vídeos ficam disponíveis para download por 2 horas após ficarem prontos. O valor é confirmado pelo servidor. Pedidos idênticos salvos neste aparelho são recuperados automaticamente. Pagamento real ainda não disponível.</small>
+     {ranges.length>0&&<fieldset className="deliveryOptions"><legend>Qualidade do vídeo (mesmo preço)</legend><label className="deliveryOption"><input type="radio" name="quality" checked={quality==='original'} onChange={()=>setQuality('original')}/><span><strong>Alta qualidade</strong><small>Resolução da gravação original. Arquivo maior.</small></span></label><label className="deliveryOption"><input type="radio" name="quality" checked={quality==='social'} onChange={()=>setQuality('social')}/><span><strong>Otimizada para redes sociais</strong><small>Até 720p, MP4 mais leve para compartilhar.</small></span></label></fieldset>}
+     <button type="submit" className="primary checkoutSubmit" disabled={!canSubmit}>{busy?'Criando pedido…':'Continuar para pagamento'}</button><small>Os vídeos ficam disponíveis para download por 2 horas após ficarem prontos. O valor é confirmado pelo servidor. Pedidos idênticos salvos neste aparelho são recuperados automaticamente. {pixLive?'Pagamento por Pix.':'Pagamento real ainda não disponível.'}</small>
    </form>}
    {error&&<Notice kind="error">{error}</Notice>}
-   <small className="orderPrivacy">Acesso ao pedido salvo neste navegador. Não limpe os dados do site se quiser recuperá-lo.</small>
+   <small className="orderPrivacy">Nenhuma conta necessária. Guarde o link privado ou o código para recuperar a compra em outro aparelho.</small>
  </div>;
 }

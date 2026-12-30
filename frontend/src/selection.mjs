@@ -16,10 +16,17 @@ export function quickRange(start,seconds,duration){
   const from=clamp(start,0,limit-1);
   return {start:from,end:Math.min(limit,from+Math.max(1,Math.round(seconds)))};
 }
+export const DEFAULT_CLIP_SECONDS=30;
+// Normal browsing requests 30 seconds; the API still accepts up to 60.
+export const BROWSE_PREVIEW_SECONDS=30;
 export function previewRange(cursor,duration){
+  return quickRange(cursor,BROWSE_PREVIEW_SECONDS,duration);
+}
+// An explicit play-selection request downloads only the chosen interval.
+export function selectionPreviewRange(range,duration){
   const limit=Math.max(1,Math.floor(duration));
-  const start=clamp(cursor,0,limit-1);
-  return {start,end:Math.min(start+60,limit)};
+  const start=clamp(range.start,0,limit-1);
+  return {start,end:clamp(range.end,start+1,Math.min(limit,start+60))};
 }
 export function playbackOffset(preview,currentTime){
   return clamp(preview.start+Math.max(0,Number.isFinite(currentTime)?currentTime:0),preview.start,preview.end);
@@ -42,4 +49,21 @@ export function trimMarker(range,which,value,window){
 }
 export function trimOffset(fraction,window){
   return clamp(window.start+Math.max(0,Math.min(1,fraction))*(window.end-window.start),Math.ceil(window.start),Math.floor(window.end));
+}
+
+// Select the last completed seconds of playback without requesting any media.
+export function recentPlayedRange(preview,currentTime,duration,seconds=DEFAULT_CLIP_SECONDS){
+  if(!preview||!Number.isFinite(currentTime)||!Number.isFinite(duration)||!Number.isFinite(seconds)||seconds<1)return null;
+  const end=Math.floor(Math.min(duration,preview.end,preview.start+Math.max(0,currentTime)));
+  if(end<=0)return null;
+  return {start:Math.max(0,end-Math.floor(seconds)),end};
+}
+
+// Resolve the first render of a recording without waiting for a reset effect.
+export function recordingSelection(selection,key,duration){
+  const limit=Math.max(0,Math.floor(duration));
+  if(!key||!limit)return {start:0,end:0};
+  if(selection?.key!==key||!selection.range)return quickRange(0,DEFAULT_CLIP_SECONDS,limit);
+  const start=clamp(selection.range.start,0,limit-1);
+  return {start,end:clamp(selection.range.end,start+1,limit)};
 }

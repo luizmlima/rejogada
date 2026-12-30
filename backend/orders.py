@@ -19,6 +19,7 @@ PAYMENT_CUTOFF = time(4)
 # Pilot admission limits, not provider-side payment limits.
 MAX_PENDING_ORDERS = 300
 MAX_TEST_PAID_QUEUE = 32
+EXPORT_RETRY_DELAYS = (1, 2)
 
 
 def payment_deadline(created_at: str) -> datetime:
@@ -113,6 +114,28 @@ class OrderStore:
             if 'payment_hold' not in {row['name'] for row in db.execute('PRAGMA table_info(orders)')}:
                 db.execute('ALTER TABLE orders ADD COLUMN payment_hold INTEGER NOT NULL DEFAULT 0 CHECK(payment_hold IN (0,1))')
 
+            columns = {row['name'] for row in db.execute('PRAGMA table_info(orders)')}
+            if 'export_failures' not in columns:
+                db.execute('ALTER TABLE orders ADD COLUMN export_failures INTEGER NOT NULL DEFAULT 0')
+            if 'export_retry_at' not in columns:
+                db.execute('ALTER TABLE orders ADD COLUMN export_retry_at TEXT')
+            for name, definition in (
+                ('payment_source', "TEXT NOT NULL DEFAULT 'unknown'"),
+                ('refund_state', "TEXT NOT NULL DEFAULT 'none'"),
+                ('refund_checked_at', 'TEXT'),
+                ('refund_at', 'TEXT'),
+                ('admin_retries', 'INTEGER NOT NULL DEFAULT 0'),
+            ):
+                if name not in columns:
+                    db.execute(f'ALTER TABLE orders ADD COLUMN {name} {definition}')
+            db.execute('''CREATE TABLE IF NOT EXISTS order_events (
+                id INTEGER PRIMARY KEY, order_id TEXT NOT NULL, event TEXT NOT NULL,
+                created_at TEXT NOT NULL)''')
+            db.execute('CREATE INDEX IF NOT EXISTS order_events_order_idx ON order_events(order_id,id)')
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pix_sandbox'").fetchone():
+                db.execute("UPDATE orders SET payment_source='pix_sandbox' WHERE payment_source='unknown' AND id IN (SELECT order_id FROM pix_sandbox WHERE state='approved')")
+
+
     @contextmanager
     def connection(self, *, create=False):
         # Only the explicit initialization path may create a database. Runtime
@@ -151,6 +174,9 @@ class OrderStore:
             'created_at': row['created_at'],
             'payment_expires_at': payment_deadline(row['created_at']).isoformat(),
             'download_expires_at': deadline.isoformat() if deadline else None,
+            'payment_source': row['payment_source'],
+            'refund_state': row['refund_state'],
+            'refund_at': row['refund_at'],
         }
 
     def existing(self, token: UUID, selection: dict) -> dict | None:
@@ -195,6 +221,12 @@ class OrderStore:
             return None
         return self.public(row)
 
+    def recover(self, token: UUID) -> dict | None:
+        """Recover by the existing high-entropy checkout secret, never by public ID."""
+        with self.connection() as db:
+            row = db.execute('SELECT * FROM orders WHERE token_hash = ?', (self.digest(token),)).fetchone()
+        return self.public(row) if row is not None else None
+
     def mark_test_paid(self, identifier: UUID, token: UUID) -> dict | None:
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -207,26 +239,79 @@ class OrderStore:
                     queued = db.execute("SELECT COUNT(*) FROM orders WHERE status IN ('paid','processing')").fetchone()[0]
                     if queued >= MAX_TEST_PAID_QUEUE:
                         raise OrderCapacity('Test fulfillment queue full. Please retry later.')
-                db.execute('UPDATE orders SET status=? WHERE id=?', ('paid' if status == 'pending_payment' else 'expired', str(identifier)))
+                db.execute('UPDATE orders SET status=?, payment_source=? WHERE id=?', ('paid' if status == 'pending_payment' else 'expired', 'simulated' if status == 'pending_payment' else 'unknown', str(identifier)))
             return self.public(db.execute('SELECT * FROM orders WHERE id=?', (str(identifier),)).fetchone())
 
     def recover_interrupted(self):
         with self.connection() as db:
             db.execute("UPDATE orders SET status='paid' WHERE status='processing'")
 
-    def claim(self) -> dict | None:
+    def claim(self, *, exclude=()) -> dict | None:
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
-            row = db.execute("SELECT * FROM orders WHERE status='paid' ORDER BY created_at, id LIMIT 1").fetchone()
+            excluded = tuple(exclude)
+            clause = ' AND id NOT IN (' + ','.join('?' for _ in excluded) + ')' if excluded else ''
+            row = db.execute("SELECT * FROM orders WHERE status='paid' AND (export_retry_at IS NULL OR export_retry_at<=?)" + clause + " ORDER BY created_at, id LIMIT 1", (datetime.now(UTC).isoformat(), *excluded)).fetchone()
             if row is None:
                 return None
             db.execute("UPDATE orders SET status='processing' WHERE id=?", (row['id'],))
             return self.public(row) | {'status': 'processing'}
 
+    def retry_export(self, identifier: str):
+        """Persist failed attempts; release the worker and storage lock between retries."""
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute("SELECT export_failures FROM orders WHERE id=? AND status='processing'", (identifier,)).fetchone()
+            if row is None:
+                return
+            failures = row['export_failures'] + 1
+            retry = failures <= len(EXPORT_RETRY_DELAYS)
+            deadline = (datetime.now(UTC) + timedelta(seconds=EXPORT_RETRY_DELAYS[failures-1])).isoformat() if retry else None
+            db.execute("UPDATE orders SET status=?, export_failures=?, export_retry_at=?, ready_at=NULL WHERE id=? AND status='processing'",
+                       ('paid' if retry else 'failed', failures, deadline, identifier))
+            if not retry:
+                self._terminal_failure(db, identifier)
+
     def finish(self, identifier: str, success: bool):
         with self.connection() as db:
-            db.execute("UPDATE orders SET status=?, ready_at=? WHERE id=? AND status='processing'",
-                       ('ready' if success else 'failed', datetime.now(UTC).isoformat() if success else None, identifier))
+            changed = db.execute("UPDATE orders SET status=?, ready_at=?, export_retry_at=NULL WHERE id=? AND status='processing'",
+                       ('ready' if success else 'failed', datetime.now(UTC).isoformat() if success else None, identifier)).rowcount
+            if changed and not success:
+                self._terminal_failure(db, identifier)
+
+    @staticmethod
+    def event(db, identifier: str, event: str):
+        db.execute('INSERT INTO order_events(order_id,event,created_at) VALUES (?,?,?)',
+                   (identifier, event, datetime.now(UTC).isoformat()))
+
+    def _terminal_failure(self, db, identifier: str):
+        row = db.execute('SELECT payment_source,refund_state FROM orders WHERE id=?', (identifier,)).fetchone()
+        if row['refund_state'] != 'none':
+            return
+        state = {'simulated':'simulated', 'pix_sandbox':'queued', 'pix_live':'queued'}.get(row['payment_source'], 'review')
+        db.execute('UPDATE orders SET refund_state=?,refund_at=? WHERE id=?',
+                   (state, datetime.now(UTC).isoformat() if state == 'simulated' else None, identifier))
+        self.event(db, identifier, 'refund_' + state)
+
+    def admin_requeue(self, identifier: UUID) -> dict | None:
+        """One extra recovery for legacy failed orders; never race a refund."""
+        with self.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = db.execute('SELECT * FROM orders WHERE id=?', (str(identifier),)).fetchone()
+            if row is None:
+                return None
+            if not self.can_admin_requeue(row):
+                raise OrderConflict('Pedido não pode ser reprocessado neste estado.')
+            if db.execute("SELECT COUNT(*) FROM orders WHERE status IN ('paid','processing')").fetchone()[0] >= MAX_TEST_PAID_QUEUE:
+                raise OrderCapacity('Fila de exportação cheia. Tente novamente.')
+            db.execute("UPDATE orders SET status='paid', export_failures=0, export_retry_at=NULL, refund_state='none', admin_retries=admin_retries+1 WHERE id=?", (str(identifier),))
+            self.event(db, str(identifier), 'admin_requeue')
+            return self.public(db.execute('SELECT * FROM orders WHERE id=?', (str(identifier),)).fetchone())
+
+    @staticmethod
+    def can_admin_requeue(row):
+        return (row['status'] == 'failed' and not row['payment_hold'] and row['payment_source'] == 'unknown'
+                and row['refund_state'] in ('none', 'review') and row['admin_retries'] == 0)
 
     def ready(self, identifier: UUID) -> dict | None:
         with self.connection() as db:

@@ -1,6 +1,6 @@
 # Coordinated daily storage maintenance
 
-The retention policy is unchanged: seven days for complete recording sessions, 24 hours for API previews; unresolved orders pin source sessions and purchased exports are not removed. The scheduler runs at 04:00 America/Fortaleza (retry window until 17:45, polling every 30 seconds). It persists the last successful local date in `storage/.maintenance-last-success`. An absent database or malformed index fails safely. Only run on local Linux storage and upgrade **all** cooperating processes together.
+The retention policy is unchanged: seven days for complete recording sessions, 24 hours for API previews; unresolved orders pin source sessions and purchased exports are not removed. The scheduler runs at 04:00 America/Fortaleza (retry window until 16:45 on weekdays and 14:45 on weekends with the new default schedule, polling every 30 seconds). It persists the last successful local date in `storage/.maintenance-last-success`. An absent database or malformed index fails safely. Only run on local Linux storage and upgrade **all** cooperating processes together.
 
 From the repository root, restart the backend and recorder using the new code. Check the current storage without deleting anything:
 

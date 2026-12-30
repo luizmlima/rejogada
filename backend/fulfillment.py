@@ -4,18 +4,21 @@ import fcntl
 from contextlib import contextmanager
 import hmac
 import logging
+import json
+import os
 import secrets
 import shutil
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event
+from threading import Event, Lock, Thread
 from uuid import UUID
 
 from backend.orders import OrderStore
 from recorder.catalog import export_ranges, load_catalog
 from recorder.storage_lock import StorageBusy, storage_lock
+from video_worker.encoding import VideoBusy, background_video
 
 log = logging.getLogger(__name__)
 
@@ -55,33 +58,96 @@ def fulfill(storage: Path, order: dict):
         work.mkdir()
         for name in filenames(order):
             selected = [ranges[int(name[7:-4]) - 1]] if name.startswith('jogada-') else ranges
-            export_ranges(segments, selected, work / name)
+            export_ranges(segments, selected, work / name, delivery_quality=order.get('quality', 'original'))
         # Only publish a complete set. A restarted processing job replaces its own output.
         if target.exists():
             shutil.rmtree(target)
         work.rename(target)
 
 
-def worker(storage: Path, store: OrderStore, stop: Event):
-    while not stop.is_set():
-        try:
-            with storage_lock(storage):
-                order = store.claim()
-                if order is not None:
-                    try:
-                        fulfill(storage, order)
-                    except Exception:
-                        log.exception('Fulfillment failed for %s', order['id'])
-                        store.finish(order['id'], False)
-                    else:
-                        store.finish(order['id'], True)
-            if order is None:
-                stop.wait(0.3)
-        except StorageBusy:
-            stop.wait(1)
-        except Exception:
-            log.exception('Worker database failure')
-            stop.wait(2)
+def worker(storage: Path, store: OrderStore, stop: Event, speculative=None, cloud=None):
+    """One owner, bounded render lanes. Uploading never occupies a render lane."""
+    lanes = int(os.getenv('ARENA_EXPORT_WORKERS', '1'))
+    if not 1 <= lanes <= 2:
+        raise ValueError('ARENA_EXPORT_WORKERS must be between 1 and 2')
+    dispatch = Lock()
+    active = set()
+
+    def lane():
+        while not stop.is_set():
+            order = None
+            try:
+                with storage_lock(storage):
+                    with dispatch:
+                        if stop.is_set():
+                            return
+                        if speculative is not None:
+                            speculative.cleanup(storage, exclude=active)
+                        # A payment can arrive while a speculative encode is running.
+                        # Never claim that same order in a second lane.
+                        order = store.claim(exclude=active) if active else store.claim()
+                        if order is None and speculative is not None:
+                            order = speculative.claim(exclude=active)
+                        if order is not None:
+                            active.add(order['id'])
+                    if order is not None:
+                        identifier = order['id']
+                        paid = order['status'] == 'processing' if speculative is not None else True
+                        start = time.monotonic()
+                        created = order.get('created_at')
+                        queue_age = max(0, (datetime.now(UTC)-datetime.fromisoformat(created)).total_seconds()) if created else None
+                        reused = False
+                        outcome = 'failed'
+                        try:
+                            if paid:
+                                reused = speculative is not None and speculative.reusable(storage, order, filenames(order))
+                                if not reused:
+                                    fulfill(storage, order)
+                                store.finish(identifier, True)
+                                if speculative is not None:
+                                    speculative.forget(identifier)
+                            else:
+                                with background_video():
+                                    fulfill(storage, order)
+                                speculative.done(identifier)
+                            outcome = 'ready'
+                        except VideoBusy:
+                            if paid:
+                                store.retry_export(identifier)
+                            else:
+                                speculative.defer_busy(identifier)
+                                outcome = 'busy'
+                                stop.wait(.3)
+                        except Exception:
+                            if paid:
+                                log.exception('Fulfillment failed for %s', identifier)
+                                store.retry_export(identifier)
+                            else:
+                                log.warning('Optional pre-export unavailable for %s', identifier)
+                        finally:
+                            with dispatch:
+                                active.discard(identifier)
+                            log.info('Render metric: %s', json.dumps({'order':identifier,'paid':paid,'reused':reused,'outcome':outcome,
+                                'checkout_to_claim_s':round(queue_age,3) if queue_age is not None else None,
+                                'render_and_finalize_s':round(time.monotonic()-start,3)}))
+                if order is None:
+                    stop.wait(0.3)
+            except StorageBusy:
+                stop.wait(1)
+            except Exception:
+                log.exception('Worker database failure')
+                stop.wait(2)
+
+    # Preserve single-lane behavior by default; shared ownership is held by lifespan.
+    threads = [Thread(target=lane, name=f'render-{i}', daemon=True) for i in range(lanes-1)]
+    for thread in threads:
+        thread.start()
+    try:
+        lane()
+    finally:
+        stop.set()
+        for thread in threads:
+            thread.join()
 
 
 class Tickets:

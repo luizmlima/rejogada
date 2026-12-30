@@ -53,7 +53,7 @@ export async function requestFiles(entry, fetcher = fetch) {
 // Match the original selection exactly, ignoring only ordering and ISO spelling.
 // An ambiguous network failure must never silently mint a second token.
 function selectionSignature(court,body){
- return JSON.stringify([court,body.mode,body.delivery,body.ranges.map(r=>[Date.parse(r.start),Date.parse(r.end)]).sort((a,b)=>a[0]-b[0]||a[1]-b[1])]);
+ return JSON.stringify([court,body.mode,body.delivery,body.quality??'original',body.ranges.map(r=>[Date.parse(r.start),Date.parse(r.end)]).sort((a,b)=>a[0]-b[0]||a[1]-b[1])]);
 }
 export function matchingEntry(entries,court,body){
  const signature=selectionSignature(court,body);
@@ -75,17 +75,20 @@ export function reserveEntry(storage,court,body,makeToken=newOrderToken,replaceT
  return {entry,entries:saveEntry(storage,entries,entry)};
 }
 
-// Only the explicit sandbox configuration can expose Pix in this pilot.
+// Production and sandbox are mutually exclusive; server controls creation.
 export async function checkoutConfig(fetcher = fetch) {
   const response = await fetcher('/api/checkout/config', {cache:'no-store'});
-  if (!response.ok) return {test_payments:false,pix_sandbox:false};
+  if (!response.ok) return {test_payments:false,pix_sandbox:false,pix_production:false,pix_accept_new:false,pix_max_cents:0};
   const config = await response.json();
-  return {test_payments:config.test_payments===true,pix_sandbox:config.pix_sandbox===true && config.pix_fixture_cents===5000};
+  const live=config.pix_production===true && config.test_payments===false && config.pix_sandbox!==true;
+  return {test_payments:config.test_payments===true,pix_sandbox:!live && config.pix_sandbox===true && config.pix_fixture_cents===5000,
+    pix_production:live,pix_accept_new:live && config.pix_accept_new===true,
+    pix_max_cents:live && Number.isSafeInteger(config.pix_max_cents) && config.pix_max_cents>0?config.pix_max_cents:0};
 }
-/** @param {any} entry @param {typeof fetch} fetcher */
-export async function startPix(entry, fetcher = fetch) {
+/** @param {any} entry @param {typeof fetch} fetcher @param {string|null} email */
+export async function startPix(entry, fetcher = fetch, email = null) {
   if (!entry.id) throw new Error('Pedido ainda não foi criado.');
-  const response = await fetcher(`/api/orders/${encodeURIComponent(entry.id)}/pix`, {method:'POST',headers:{'X-Order-Token':entry.token},cache:'no-store'});
+  const response = await fetcher(`/api/orders/${encodeURIComponent(entry.id)}/pix`, {method:'POST',headers:{'X-Order-Token':entry.token,...(email===null?{}:{'Content-Type':'application/json'})},cache:'no-store',...(email===null?{}:{body:JSON.stringify({email})})});
   if (!response.ok) throw new Error('Não foi possível confirmar a criação do Pix. Consulte o mesmo pedido antes de tentar novamente.');
   return response.json();
 }

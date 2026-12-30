@@ -7,11 +7,34 @@ from collections.abc import Callable, Sequence
 from typing import TypeVar
 from threading import BoundedSemaphore, Lock
 from contextlib import contextmanager
+from contextvars import ContextVar
 
 T = TypeVar('T')
 logger = logging.getLogger(__name__)
 _slots_lock = Lock()
 _slots = None
+_background = ContextVar('background_video', default=False)
+
+
+class VideoBusy(RuntimeError):
+    pass
+
+
+@contextmanager
+def background_video():
+    token = _background.set(True)
+    try:
+        yield
+    finally:
+        _background.reset(token)
+
+
+def subprocess_command(args):
+    # Only the optional warming job is niced; never change recorder priority.
+    if _background.get() and args[0] == 'ffmpeg':
+        return ('nice', '-n', '10', *args)
+    return args
+
 
 
 @contextmanager
@@ -25,8 +48,12 @@ def video_slot():
                 raise ValueError('ARENA_VIDEO_CONCURRENCY must be between 1 and 8')
             _slots = BoundedSemaphore(limit)
         slot = _slots
-    with slot:
+    if not slot.acquire(blocking=not _background.get()):
+        raise VideoBusy('Video processing busy')
+    try:
         yield
+    finally:
+        slot.release()
 
 
 def _qp(name: str, default: int) -> str:
@@ -36,23 +63,57 @@ def _qp(name: str, default: int) -> str:
     return str(value)
 
 
-def h264_command(args: Sequence[str], encoder: str, *, preview: bool = False) -> tuple[str, ...]:
+def h264_command(args: Sequence[str], encoder: str, *, preview: bool = False, social: bool = False) -> tuple[str, ...]:
     """Keep the established CPU command unchanged; translate only encode options."""
     if encoder == 'cpu':
-        return tuple(args)
+        cmd = list(args)
+        threads = os.environ.get('ARENA_CPU_VIDEO_THREADS')
+        if threads is not None and '-threads' not in cmd:
+            if not threads.isdigit() or not 1 <= int(threads) <= 8:
+                raise ValueError('ARENA_CPU_VIDEO_THREADS must be between 1 and 8')
+            cmd[-1:-1] = ['-threads', threads]
+        preset = os.environ.get('ARENA_CPU_VIDEO_PRESET')
+        if preset is not None and '-preset' in cmd:
+            if preset not in ('fast', 'veryfast', 'faster'):
+                raise ValueError('Invalid CPU video preset')
+            cmd[cmd.index('-preset')+1] = preset
+        if social and '-b:v' in cmd:
+            index = cmd.index('-b:v')
+            del cmd[index:index + 2]
+        return tuple(cmd)
     if encoder != 'vaapi' or args[0] != 'ffmpeg' or 'libx264' not in args:
         raise ValueError('Expected a libx264 FFmpeg command and a supported encoder')
     cmd = list(args)
-    filter_index = cmd.index('-vf') + 1
-    cmd[filter_index] += ',format=nv12,hwupload'
+    if '-vf' in cmd:
+        filter_index = cmd.index('-vf') + 1
+        cmd[filter_index] += ',format=nv12,hwupload'
+    else:
+        filter_index = cmd.index('-filter_complex') + 1
+        if not cmd[filter_index].endswith('[out]'):
+            raise ValueError('Expected a final [out] video filter')
+        cmd[filter_index] = cmd[filter_index][:-5] + ',format=nv12,hwupload[out]'
     cmd[cmd.index('libx264')] = 'h264_vaapi'
-    for flag in ('-preset', '-crf', '-pix_fmt', '-b:v', '-maxrate', '-bufsize'):
+    # VBR is opt-in until the physical VAAPI driver has been validated.
+    rate_control = os.environ.get('ARENA_VAAPI_PREVIEW_RATE_CONTROL', 'cqp').lower() if preview else 'cqp'
+    if social:
+        rate_control = 'vbr'
+    if rate_control not in ('cqp', 'vbr'):
+        raise ValueError('ARENA_VAAPI_PREVIEW_RATE_CONTROL must be cqp or vbr')
+    remove = ('-preset', '-crf', '-pix_fmt')
+    if rate_control == 'cqp':
+        remove += ('-b:v', '-maxrate', '-bufsize')
+    elif not all(flag in cmd for flag in ('-b:v', '-maxrate', '-bufsize')):
+        raise ValueError('VBR preview requires explicit bitrate, maximum rate and buffer size')
+    for flag in remove:
         if flag in cmd:
             index = cmd.index(flag)
             del cmd[index:index + 2]
     index = cmd.index('h264_vaapi') + 1
-    qp = _qp('ARENA_VAAPI_PREVIEW_QP', 26) if preview else _qp('ARENA_VAAPI_QP', 24)
-    cmd[index:index] = ['-rc_mode', 'CQP', '-qp', qp]
+    if rate_control == 'vbr':
+        cmd[index:index] = ['-rc_mode', 'VBR']
+    else:
+        qp = _qp('ARENA_VAAPI_PREVIEW_QP', 26) if preview else _qp('ARENA_VAAPI_QP', 24)
+        cmd[index:index] = ['-rc_mode', 'CQP', '-qp', qp]
     cmd[1:1] = ['-vaapi_device', os.environ.get('ARENA_VAAPI_DEVICE', '/dev/dri/renderD128')]
     return tuple(cmd)
 
@@ -70,7 +131,10 @@ def _with_encoder(operation: Callable[[str], T], errors: tuple[type[Exception], 
     if mode not in ('vaapi', 'vaapi-strict'):
         raise ValueError('ARENA_VIDEO_ENCODER must be cpu, vaapi or vaapi-strict')
     try:
-        return operation('vaapi')
+        result = operation('vaapi')
+        if os.environ.get('ARENA_PREVIEW_DIAGNOSTICS') == '1':
+            logger.info('VAAPI operation completed')
+        return result
     except errors as exc:
         if mode == 'vaapi-strict':
             raise

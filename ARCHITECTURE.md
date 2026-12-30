@@ -1,0 +1,41 @@
+# Arquitetura — Rejogada
+
+## Topologia
+
+Uma arena, quatro câmeras IP Intelbras VIPC 1230 B G2 (a confirmar fisicamente). Main stream RTSP H.264 Full HD, 30 fps, referência 4 Mbps. Substream de resolução reduzida opcional, somente após calibração temporal. MediaMTX recebe fluxos de teste; FFmpeg grava e exporta. Dell Latitude 5420 com Ubuntu, armazenamento local/HD externo planejado. O recorder é independente do serviço web.
+
+```text
+Câmeras -> recorder -> originais locais (7 dias)
+                            |
+                 catálogo / preparação FFmpeg (VAAPI ou CPU)
+                            |
+             FastAPI + SQLite + React (loopback :8000)
+                      |              |
+           Cloudflare Tunnel        R2 privado
+         HTML/API/Pix webhook       prévias/exports (GET assinado)
+                      |              |
+                     navegador mobile
+Admin privado (:8001) -> mesmo armazenamento, sem publicação via túnel
+```
+
+`backend/pilot_server.py` compõe a aplicação; `backend/main.py` oferece catálogo, checkout, downloads e prévias; `backend/orders.py` guarda estados SQLite; `backend/fulfillment.py` controla exportações; `backend/speculative.py`, `backend/order_upload.py`, `backend/preview_upload.py`, `backend/r2_cache.py` gerenciam processamento antecipado e distribuição. `recorder/` contém captura, agenda, catálogo, manutenção e benchmark. `video_worker/` contém a codificação. Frontend em `frontend/src/`; admin em `backend/admin_ui/`.
+
+## Editor e mídia
+
+- Editor mobile-first, hora virtual, 30 s iniciais; nunca baixar a gravação inteira para editar. A faixa de corte de duas alças é independente da barra de progresso/buffer. Reproduzir somente o intervalo selecionado, atualizar preço conforme segundos, saltar diretamente para outro segmento. MP4 fragmentado com MSE, fallback de compatibilidade; Safari físico ainda não homologado.
+- Blocos reutilizáveis de até 30 s, buffer de 60–90 s à frente conforme necessidade, limitado ao recorte (arredondamento de segmentos pode trazer alguns segundos adjacentes); manter bloco anterior, descarte progressivo, pausa sem novas buscas contínuas. Evitar nova codificação por mudança de alças.
+- Cache R2 por idade da gravação: até 24h quente, 24–48h sob demanda por 15 min. Geração antecipada prepara blocos recentes, não backfill integral após interrupção. Cotas nominais 9 GB para prévias e 1 GB para pedidos; conta/buckets compartilham franquia, sem garantia de custo zero.
+- Duas vias de upload de payload, 3/5 Mbps (8 Mbps total configurado). Fallback local limitado por banda/admissão; não atrasar entrega só para aumentar métricas R2. A divisão fixa não empresta capacidade ociosa. No teste de 16 clientes, a distribuição local foi necessária. Ajuste de banda só após medir WAN real.
+- Perfil de teste com duas exportações em paralelo, VAAPI e fallback CPU, fila de upload independente. Serviço principal deve verificar as variáveis reais; duas lanes não são presumidas ativas. Um processo API por raiz de armazenamento. Nunca relaxar proteção de gravação, limites ou locks para acelerar benchmarks.
+
+## Pagamentos
+
+Checkout Transparente Orders, Pix exclusivamente. Preço calculado no backend; e-mail de pagador enviado por HTTPS, sem cadastro. Intenção persistida antes do POST, referência/idempotência estável. Resposta incerta entra em revisão, sem recriação cega. Webhook autenticado HMAC, decisão financeira sempre por consulta autenticada ao provedor, incluindo identidade, valor e status. Nunca expor QR ou link privado nos logs. Pagamentos simulados/sandbox segregados. Expiração de cobrança 30 min, preparação antecipada 15 min, limites antiabuso; hora completa aguarda aprovação. Download disponível por 2h após finalização do pedido pago. Estorno total confirmado revoga novas autorizações; URL assinada já emitida pode continuar válida até expirar, arquivo previamente baixado não pode ser recolhido. Estornos fora da janela ativa exigem conciliação administrativa (ver docs/pix-producao.md).
+
+## Operação e fronteiras de confiança
+
+`arena-api`, `arena-admin`, `arena-recorder`, `arena-maintenance`, `cloudflared`. API/admin loopback; origem confia em cabeçalhos Cloudflare somente quando configuração e origem dedicada permitem. Cloudflare Access no site durante piloto, exceção exata `/api/pix/webhook`; nunca tornar toda a API pública para receber webhooks. Bucket `rejogada-media` privado; `rejogada-homologacao` separado e vazio antes dos testes, tokens distintos. Credenciais root-only em `/etc/arena-replay`. Não versionar arquivos reais, senhas, banco, gravações, relatórios com segredos ou URLs assinadas. Limpeza R2 depende da API e da rede; lifecycle de segurança não é expiração exata.
+
+## Validação e evolução
+
+Testes Python/JS, Playwright em ambiente isolado, benchmark sintético e teste real de Pix são evidências diferentes. Quatro câmeras físicas, WAN, HD, Android/iPhone reais e estabilidade 72h ainda precisam de homologação. Não extrapolar simulações para SLA comercial. Três HTTP 503 no benchmark equilibrado ainda requerem diagnóstico; não retirar limites para esconder erros. Consulte docs/homologacao-2026-12-29.md e docs/site-release.md.

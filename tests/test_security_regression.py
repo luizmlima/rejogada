@@ -25,6 +25,7 @@ def selection(seconds=30):
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    (tmp_path/'a.ts').write_bytes(b'mocked-recording')
     monkeypatch.setattr('backend.main.load_catalog', lambda *_: [
         Segment(tmp_path/'a.ts', BASE, BASE+timedelta(hours=2))])
     return TestClient(create_app(tmp_path, test_payments=False, public_mode=False),
@@ -146,4 +147,4 @@ def test_cross_order_and_simulated_payment_disabled(tmp_path, client):
     assert client.post(url+'/simulate-payment', headers={'X-Order-Token':token}).status_code == 404
     store = OrderStore(tmp_path/'database'/'orders.sqlite3')
     with store.connection() as db:
-        assert db.execute('SELECT status, price_cents FROM orders').fetchone()[:] == ('pending_payment',500)
+        assert db.execute('SELECT status, price_cents FROM orders').fetchone()[:] == ('pending_payment',250)

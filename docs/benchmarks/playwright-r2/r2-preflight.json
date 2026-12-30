@@ -1,0 +1,12 @@
+[
+  {
+    "method": "GET",
+    "status": 200,
+    "cors_origin_ok": true
+  },
+  {
+    "method": "Range GET",
+    "status": 206,
+    "cors_origin_ok": true
+  }
+]

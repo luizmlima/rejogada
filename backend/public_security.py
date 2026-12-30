@@ -1,5 +1,7 @@
 """Bounded API guard for a single Uvicorn process; not a replacement for a firewall."""
 import asyncio
+import os
+from ipaddress import ip_address
 import re
 import shutil
 import time
@@ -24,11 +26,19 @@ async def safe_validation_error(request: Request, exc: RequestValidationError):
     return JSONResponse({'detail': 'Invalid request data'}, status_code=422)
 
 
-def preview_capacity(root: Path) -> bool:
+def preview_capacity(root: Path, *, reserve_bytes=0) -> bool:
     """Bound retained preview bytes; this is admission control, not a disk quota."""
     if root.is_symlink() or root.parent.is_symlink():
         return False
     if shutil.disk_usage(root).free < PREVIEW_FREE_RESERVE_BYTES:
+        return False
+    limit = PREVIEW_CACHE_MAX_BYTES
+    if "ARENA_PREVIEW_CACHE_MAX_MIB" in os.environ:
+        limit = int(os.environ["ARENA_PREVIEW_CACHE_MAX_MIB"]) * 1024**2
+        if not 1 <= limit <= 24 * 1024**3:
+            raise ValueError("Invalid preview cache budget")
+    limit -= reserve_bytes
+    if limit <= 0:
         return False
     total = 0
     for path in root.iterdir():
@@ -36,13 +46,33 @@ def preview_capacity(root: Path) -> bool:
             return False
         if path.is_file():
             total += path.stat().st_size
-            if total >= PREVIEW_CACHE_MAX_BYTES:
+            if total >= limit:
                 return False
     return True
 
 
 # (per-client, across all clients), per fixed 60-second window.
 LIMITS = {'all': (240, 1200), 'preview': (24, 48), 'catalog': (60, 240), 'order': (30, 120)}
+# Protected tunnel pilot: accommodate several players behind the same Wi-Fi/NAT.
+# This is request admission, not an increase in simultaneous encoding/transfers.
+TUNNEL_LIMITS = LIMITS | {'preview': (90, 180)}
+HASHED_ASSET = re.compile(r'/assets/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2|png|webp|svg)')
+
+
+def client_identity(scope, trust_cloudflare=False):
+    peer = (scope.get('client') or ('unknown', 0))[0]
+    if not trust_cloudflare or peer not in ('127.0.0.1', '::1'):
+        return peer
+    values = [v for k, v in scope.get('headers', ()) if k.lower() == b'cf-connecting-ip']
+    if len(values) != 1 or len(values[0]) > 45 or b'%' in values[0]:
+        return peer
+    try:
+        address = ip_address(values[0].decode('ascii'))
+        # Canonicalize mapped IPv4 and IPv6 to avoid equivalent buckets.
+        return str(getattr(address, 'ipv4_mapped', None) or address)
+    except (ValueError, UnicodeError):
+        return peer
+
 # One active encoder and up to nine admitted preview requests waiting/reading.
 # Separate from catalog and checkout slots; all requests still share the global cap.
 CATALOG_ADMISSION_SLOTS = 12
@@ -53,8 +83,9 @@ PUBLIC_POST = re.compile(r'/api/courts/court0[1-4]/(?:preview|quote)')
 
 
 class RequestLimits:
-    def __init__(self, clock=time.monotonic):
+    def __init__(self, clock=time.monotonic, limits=None):
         self.clock = clock
+        self.limits = LIMITS if limits is None else limits
         self.lock = Lock()
         self.window = -1
         self.total = {}
@@ -69,7 +100,7 @@ class RequestLimits:
                 self.clients.clear()
             groups = ('all',) if group == 'all' else ('all', group)
             for g in groups:
-                per_ip, global_limit = LIMITS[g]
+                per_ip, global_limit = self.limits[g]
                 if self.total.get(g, 0) >= global_limit or self.clients.get((ip, g), 0) >= per_ip:
                     return False
             for g in groups:
@@ -83,7 +114,7 @@ def group_for(path, method):
         return 'preview'
     if path.endswith(('/recordings', '/quote')):
         return 'catalog'
-    if method == 'POST' and path.endswith(('/orders', '/simulate-payment', '/pix')):
+    if method == 'POST' and path.endswith(('/orders', '/simulate-payment', '/pix', '/orders/recover')):
         return 'order'
     return 'all'
 
@@ -105,15 +136,19 @@ def private_file(root: Path, path: Path) -> bool:
 
 
 class PublicGuard:
-    def __init__(self, app, *, public_mode=False):
+    def __init__(self, app, *, public_mode=False, media=None, trust_cloudflare=False):
         self.app = app
         self.public_mode = public_mode
-        self.limits = RequestLimits()
+        self.media = media
+        self.trust_cloudflare = trust_cloudflare
+        self.limits = RequestLimits(limits=TUNNEL_LIMITS if trust_cloudflare else LIMITS)
         self.slots = BoundedSemaphore(32)
         self.catalog_slots = BoundedSemaphore(CATALOG_ADMISSION_SLOTS)
         self.preview_slots = BoundedSemaphore(PREVIEW_ADMISSION_SLOTS)
         self.preview_turn = asyncio.Lock()
-        self.media_slots = BoundedSemaphore(8)
+        self.parallel_hits = os.environ.get('ARENA_PREVIEW_PARALLEL_HITS') == '1'
+        self.media_slots = BoundedSemaphore(8)  # preview transfers
+        self.download_slots = BoundedSemaphore(5)
         # Slow uploads and checkout writes must not exhaust all API slots.
         self.write_slots = BoundedSemaphore(12)
         self.order_slots = BoundedSemaphore(8)
@@ -137,8 +172,13 @@ class PublicGuard:
             needed.append(self.order_read_slots)
         if group == 'catalog':
             needed.append(self.catalog_slots)
-        if path.startswith(('/api/previews/', '/api/downloads/')):
-            needed.append(self.media_slots)
+        # Only actual origin bodies consume media slots; a signed R2 redirect
+        # uses the global API limit but must not wait for local downloads.
+        if self.media is None or method != 'GET':
+            if path.startswith('/api/previews/'):
+                needed.append(self.media_slots)
+            elif path.startswith('/api/downloads/'):
+                needed.append(self.download_slots)
         try:
             for semaphore in needed:
                 if not semaphore.acquire(blocking=False):
@@ -160,7 +200,10 @@ class PublicGuard:
         async def secured_send(message):
             if message['type'] == 'http.response.start':
                 headers = list(message.get('headers', []))
-                security = [(b'cache-control', b'no-store'), (b'x-content-type-options', b'nosniff'),
+                cache = (b'private, max-age=31536000, immutable'
+                         if method in ('GET', 'HEAD') and message['status'] in (200, 304)
+                         and HASHED_ASSET.fullmatch(path) else b'no-store')
+                security = [(b'cache-control', cache), (b'x-content-type-options', b'nosniff'),
                             (b'referrer-policy', b'no-referrer'), (b'x-frame-options', b'DENY')]
                 names = {k for k, _ in security}
                 message = dict(message, headers=[(k, v) for k, v in headers if k.lower() not in names] + security)
@@ -175,8 +218,9 @@ class PublicGuard:
             return await reject(404, 'Not found')
         if not path.startswith('/api/'):
             return await self.app(scope, receive, secured_send)
-        # Use the peer supplied by the ASGI server, never arbitrary forwarding headers.
-        ip = (scope.get('client') or ('unknown', 0))[0]
+        # Opt-in only for a dedicated, loopback-only Cloudflare Tunnel origin.
+        # Never trust X-Forwarded-For or headers from a non-loopback peer.
+        ip = client_identity(scope, self.trust_cloudflare)
         if not self.limits.allow(ip, group_for(path, method)):
             return await reject(429, 'Too many requests. Try again shortly.', {'Retry-After': '60'})
         if path.startswith(('/api/previews/', '/api/downloads/')):
@@ -224,6 +268,15 @@ class PublicGuard:
                 return await original_receive()
             receive = replay_receive
         if group_for(path, method) != 'preview':
+            if self.media is not None and method == 'GET' and path.startswith(('/api/previews/', '/api/downloads/')):
+                kind = 'preview' if path.startswith('/api/previews/') else 'download'
+                slots = self.media_slots if kind == 'preview' else self.download_slots
+                return await self.media.serve(self.app, scope, receive, secured_send, kind, slots=slots)
+            return await self.app(scope, receive, secured_send)
+
+        if self.parallel_hits:
+            # Endpoint serializes actual cache misses. The outer preview slot
+            # limit still bounds both hits and waiters.
             return await self.app(scope, receive, secured_send)
 
         # Queue only after body validation and peer/global rate admission. Waiting

@@ -35,6 +35,19 @@ class EncodingTests(unittest.TestCase):
         for flag in ('-b:v', '-maxrate', '-bufsize'):
             self.assertNotIn(flag, result)
 
+    def test_preview_vbr_retains_bitrate_and_export_stays_cqp(self):
+        args = ('ffmpeg', '-vf', 'scale=-2:480', '-c:v', 'libx264', '-b:v', '500k',
+                '-maxrate', '500k', '-bufsize', '1000k', 'out.mp4')
+        with patch.dict(os.environ, {'ARENA_VAAPI_PREVIEW_RATE_CONTROL': 'vbr'}):
+            result = h264_command(args, 'vaapi', preview=True)
+            self.assertEqual(result[result.index('-rc_mode')+1], 'VBR')
+            self.assertEqual(result[result.index('-b:v')+1], '500k')
+            self.assertEqual(result[result.index('-maxrate')+1], '500k')
+            self.assertEqual(result[result.index('-bufsize')+1], '1000k')
+            self.assertNotIn('-qp', result)
+            export = h264_command(self.command, 'vaapi')
+            self.assertEqual(export[export.index('-rc_mode')+1], 'CQP')
+
     def test_fallback_retries_entire_operation(self):
         calls = []
         def operation(mode):

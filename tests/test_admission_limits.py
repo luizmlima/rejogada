@@ -152,14 +152,16 @@ def test_eight_previews_same_ip_are_queued(tmp_path, monkeypatch):
     import httpx
     from threading import Lock
     start = datetime.now(UTC)-timedelta(minutes=2)
+    (tmp_path/'a.ts').write_bytes(b'closed-source')
     monkeypatch.setattr('backend.main.load_catalog', lambda *_: [Segment(tmp_path/'a.ts', start, start+timedelta(seconds=60))])
-    active = peak = 0
+    active = peak = calls = 0
     mutex = Lock()
     def generate(source, dest, **kwargs):
         import time
-        nonlocal active, peak
+        nonlocal active, peak, calls
         with mutex:
             active += 1
+            calls += 1
             peak = max(peak, active)
         try:
             time.sleep(0.035)
@@ -173,10 +175,10 @@ def test_eight_previews_same_ip_are_queued(tmp_path, monkeypatch):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://test') as client:
             responses = await asyncio.gather(*(client.post('/api/courts/court01/preview',json=data) for _ in range(8)))
             assert [r.status_code for r in responses] == [200]*8
-            assert len({r.json()['id'] for r in responses}) == 8
+            assert len({r.json()['id'] for r in responses}) == 1
             assert all(r.json()['watermarked'] for r in responses)
     asyncio.run(run())
-    assert peak == 1
+    assert peak == calls == 1
 
 
 def test_preview_queue_bounded_and_separate_from_catalog():

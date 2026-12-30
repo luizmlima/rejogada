@@ -38,6 +38,8 @@ const downloadMessages = new Set([
   'Este navegador não oferece transferência incremental. Use o download do navegador.',
   'Arquivo maior que o informado pelo servidor.',
   'Transferência incompleta. Tente novamente.',
+  'Servidor ocupado. Tente baixar novamente em instantes.',
+  'Não foi possível retomar com segurança. Tente novamente.',
   'Use o download do navegador.',
 ]);
 /** @param {unknown} error */

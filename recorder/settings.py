@@ -1,6 +1,7 @@
 """Shared, atomic operational configuration (local wall-clock times)."""
 from dataclasses import dataclass, asdict
-from datetime import datetime, time
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 import json
 import os
@@ -17,18 +18,34 @@ def minutes(value: str) -> int:
 
 @dataclass(frozen=True)
 class Settings:
-    start: str = '18:00'
+    start: str = '17:00'
     end: str = '00:00'
     maintenance: str = '04:00'
+    weekend_start: str | None = None
 
     def __post_init__(self):
-        start, end, maintenance = map(minutes, (self.start, self.end, self.maintenance))
-        if start == end:
-            raise ValueError('Início e fim da gravação devem ser diferentes.')
-        closed = (start-end)%1440
-        offset = (maintenance-end)%1440
-        if not 0 <= offset < closed-15:
-            raise ValueError('A manutenção deve ocorrer fora da gravação e pelo menos 16 minutos antes da próxima abertura.')
+        end, maintenance = map(minutes, (self.end, self.maintenance))
+        for value in (self.start, self.start if self.weekend_start is None else self.weekend_start):
+            start = minutes(value)
+            if start == end:
+                raise ValueError('Início e fim da gravação devem ser diferentes.')
+            closed = (start-end)%1440
+            offset = (maintenance-end)%1440
+            if not 0 <= offset < closed-15:
+                raise ValueError('A manutenção deve ocorrer fora da gravação e pelo menos 16 minutos antes da próxima abertura.')
+
+    def start_for(self, day):
+        return self.weekend_start if day.weekday() >= 5 and self.weekend_start is not None else self.start
+
+    def includes(self, now: datetime) -> bool:
+        if now.utcoffset() is None:
+            raise ValueError('Aware datetime required')
+        local = now.astimezone(ZoneInfo('America/Fortaleza'))
+        current = local.hour*60 + local.minute
+        start = minutes(self.start_for(local.date()))
+        previous = minutes(self.start_for(local.date()-timedelta(days=1)))
+        end = minutes(self.end)
+        return (current >= start and (start > end or current < end)) or (previous > end and current < end)
 
     @property
     def retention_days(self):
@@ -49,8 +66,8 @@ def load_settings(storage: Path) -> Settings:
     try:
         data = json.loads(path.read_text(encoding='utf-8'))
     except FileNotFoundError:
-        return Settings()
-    if not isinstance(data, dict) or set(data) != {'start','end','maintenance'}:
+        return Settings(weekend_start='15:00')
+    if not isinstance(data, dict) or set(data) not in ({'start','end','maintenance'}, {'start','end','maintenance','weekend_start'}):
         raise ValueError('Invalid settings file')
     return Settings(**data)
 

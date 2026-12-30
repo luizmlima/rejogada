@@ -68,7 +68,7 @@ from threading import Event
 import backend.fulfillment as f
 from backend.orders import OrderStore
 root, marker = map(Path, sys.argv[1:])
-def interrupted(segments, ranges, output):
+def interrupted(segments, ranges, output, **kwargs):
     output.write_bytes(b'partial')
     marker.write_text('ready')
     time.sleep(120)
@@ -128,7 +128,7 @@ def test_enospc_during_export_never_releases_partial_video(tmp_path, monkeypatch
     root = tmp_path/'storage'
     store, token, order = make_paid(root)
     monkeypatch.setattr('backend.fulfillment.load_catalog', lambda *a: [])
-    def no_space(segments, ranges, output):
+    def no_space(segments, ranges, output, **kwargs):
         output.write_bytes(b'incomplete')
         raise OSError(errno.ENOSPC, 'simulated disk full')
     monkeypatch.setattr('backend.fulfillment.export_ranges', no_space)

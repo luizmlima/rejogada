@@ -1,7 +1,7 @@
 # Operação automática — piloto local Ubuntu 24.04
 
 ## Escopo
-Dell, usuário `arena`, checkout `/home/arena/Documents/arena-replay`.
+Exemplo de instalação: notebook Ubuntu, usuário de serviço `arena`, checkout `/home/arena/Documents/arena-replay` (convenção dos scripts e units incluídos). Configurações efetivas e credenciais não fazem parte do Git.
 Não instalar durante benchmark. Não iniciar duas instâncias sobre o mesmo storage.
 Antes: testes aprovados, `uv sync --locked`, `cd frontend && npm ci && npm run build`.
 A API piloto serve o build React em `/` (QR futuro: `/?court=court01`) e API

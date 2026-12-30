@@ -37,8 +37,8 @@ Public API (local simulation only):
     ARENA_TEST_PAYMENTS=1 uv run python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 
 ## Operation
-The three editable times are saved atomically in `storage/config/operations.json`.
-Default 18:00–00:00, maintenance 04:00, seven-day retention. Maintenance must be
+The four editable times are saved atomically in `storage/config/operations.json`.
+New installations default to 17:00–00:00 Monday–Friday and 15:00–00:00 Saturday–Sunday, maintenance 04:00, seven-day retention. Existing daily settings are preserved until explicitly saved in the admin panel. Maintenance must be
 outside recording and more than 15 minutes before recording starts. Settings are
 read every two seconds by scheduled recorder and every 30 seconds by maintenance.
 Explicit CLI `--start`/`--end` override respective configured settings; do not use

@@ -1,0 +1,88 @@
+# Homologação de navegador — Rejogada
+
+A suíte usa Playwright Python com Chromium, executa o frontend compilado e uma
+instância real da API, gravador sintético (FFmpeg), catálogo e SQLite temporário.
+Não inicia o gravador das quadras, não usa a porta 8000, não abre o túnel, não
+usa credenciais do Mercado Pago e não modifica o banco ou as gravações do Dell.
+O processo remove configurações de produção herdadas e força pagamento simulado
+explicitamente e encoder por CPU. Execute com a conta normal, sem sudo.
+
+```bash
+cd ~/Documents/arena-replay
+uv pip install --python .venv/bin/python playwright==1.57.0
+.venv/bin/python -m playwright install chromium
+# Use um build atualizado do código (se ainda não existir, execute o build):
+(cd frontend && npm ci && npm run build)
+.venv/bin/python infrastructure/playwright/homologar.py \
+  --report "/tmp/rejogada-playwright-$(date +%Y%m%d-%H%M%S)"
+```
+
+Se Chromium informar dependências de sistema faltantes, instale-as com
+`.venv/bin/python -m playwright install-deps chromium` e repita o teste.
+Também é possível utilizar um Chromium previamente instalado com `--chromium`.
+O script gera um ZIP do relatório (JSON com status/erros e capturas de tela) no
+caminho exibido no final. Compartilhe apenas esse ZIP: não contém a base real nem
+credenciais reais. Os tokens das capturas pertencem ao banco temporário descartado.
+
+Casos:
+- Mobile (emulação Pixel 7): uma hora virtual com somente os primeiros 30 s
+  carregados, preço e alças de corte, reprodução contínua no mesmo elemento e
+  URL de mídia entre blocos, pausa sem novas solicitações, parada no fim do
+  recorte, salto direto ao último trecho sem carregar o intervalo omitido e
+  retorno ao começo sem conservar o buffer distante, limite de 90 s à frente,
+  descarte de blocos antigos preservando o bloco anterior e liberação de mídia
+  ao trocar de quadra.
+- Desktop: seleção de 30 segundos, prevenção de sobreposição, R$ 2,50, compra
+  simulada em alta qualidade, recuperação por código e link em contextos novos,
+  rejeição de código inexistente e download real com duração conferida por FFprobe.
+- Mobile: mesmo fluxo de compra, com qualidade social.
+- Administração desktop: senha fictícia, login incorreto e correto, proteção
+  de endpoints, indicadores, filtro e detalhes dos pedidos fictícios, alteração
+  persistente de horários e logout. Usa outro banco temporário e porta local
+  efêmera; não altera os horários, a senha ou o serviço do Dell.
+
+A execução retorna código 1 em caso de falha e continua os casos independentes,
+sempre que o ambiente inicia. O diretório temporário da API é removido ao final.
+A navegação restringe requisições à origem local; isso desabilita cache HTTP do
+Chromium, portanto esta suíte não mede economia de cache nem tráfego de produção.
+
+Limites: não testa Safari/iOS físico, compartilhamento nativo do sistema, reembolso real, Cloudflare externo, GPU Intel, câmeras, carga real ou
+pagamentos/reembolsos reais. A emulação mobile não equivale a um aparelho físico.
+
+### R2 real (opcional, somente bucket de teste)
+
+Use um bucket Standard privado exclusivo e vazio, `rejogada-homologacao`, sem
+URL pública/domínio público e com um token Object Read & Write restrito a ele.
+Não use as credenciais ou o bucket ativo. CORS permite GET e HEAD a partir de
+`http://127.0.0.1:8765`, com Range/If-Range e os mesmos cabeçalhos expostos do
+bucket principal. Regra lifecycle de segurança: `rejogada-v1/`, 1 dia.
+O runner usa essa porta local fixa e recusa bucket não vazio; não execute em
+paralelo nem use esse bucket com outros serviços. O lock local evita duas
+execuções no mesmo usuário/host. A limpeza tenta excluir somente o prefixo de
+teste após encerrar o servidor. Se a rede cair ou o processo for morto, verifique
+o bucket e a regra de expiração antes de tentar novamente.
+
+Carregue somente credenciais do bucket de teste em variáveis de ambiente
+`ARENA_R2_ACCOUNT`, `ARENA_R2_BUCKET`, `ARENA_R2_ACCESS_KEY`, `ARENA_R2_SECRET_KEY`,
+e execute:
+
+```
+.venv/bin/python infrastructure/playwright/homologar.py --r2-test --optimized --encoder vaapi --speculative --report /tmp/rejogada-playwright-r2
+```
+
+Não use um arquivo de configuração de produção. O modo padrão continua isolado
+sem nuvem. O modo R2 usa pagamentos fictícios, armazenamento local temporário,
+100 MB de limite para prévias e 100 MB para pedidos e upload de 8 Mbps. Exige
+transferência real do primeiro segmento pelo navegador, presença do arquivo no
+R2 antes do pagamento, rejeição de GET anônimo e download autenticado via
+navegador após a confirmação. Mede a transferência, sem registrar URLs assinadas
+nos JSONs de métricas; redige queries nas mensagens de erro. Não mede acesso pelo
+túnel público, concorrência, cache frio de 24–48h ou Safari físico. Confirme a
+limpeza do bucket após o teste, inclusive se o processo falhar.
+
+Antes dos cenários, o runner verifica um objeto sintético com GET completo e
+Range GET assinados usando a origem exata `http://127.0.0.1:8765`. Se o CORS não
+permitir essa origem ou o R2 rejeitar a assinatura, interrompe a execução com
+uma mensagem específica. O relatório de rede `r2-network.jsonl` distingue
+redirecionamento, fallback local, resposta R2 e erro de CORS/CSP sem salvar URLs
+ou assinaturas. O bucket de produção e suas configurações não são alterados.

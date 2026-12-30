@@ -24,8 +24,8 @@ class FastExportError(RuntimeError):
 
 def _exec(*args):
     try:
-        return subprocess.run(args, check=True, capture_output=True, text=True).stdout
-    except (OSError, subprocess.CalledProcessError) as exc:
+        return subprocess.run(args, check=True, capture_output=True, text=True, timeout=30 if args[0] == "ffprobe" else 600).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
         raise FastExportError(getattr(exc, 'stderr', None) or str(exc)) from exc
 
 
@@ -84,8 +84,8 @@ def _annexb_units(path, *, start=None):
     cmd += ['-i', str(path), '-map', '0:v:0', '-c:v', 'copy', '-frames:v', '1',
             '-bsf:v', 'h264_mp4toannexb', '-f', 'h264', 'pipe:1']
     try:
-        data = subprocess.run(cmd, check=True, capture_output=True).stdout
-    except (OSError, subprocess.CalledProcessError) as exc:
+        data = subprocess.run(cmd, check=True, capture_output=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError) as exc:
         raise FastExportError('Cannot inspect H.264 access unit') from exc
     units = [n.rstrip(b'\x00') for n in re.split(rb'\x00\x00(?:\x00)?\x01', data) if n]
     return units
