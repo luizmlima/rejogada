@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {nextEditorBlock,selectedPosition,editorPriceCents,avcCodec,seekSelection,startCut,nextWatch,seekBlock,editorBufferTarget,editorEvictBefore} from './editorBuffer.mjs';
+import {nextEditorBlock,selectedPosition,editorPriceCents,avcCodec,seekSelection,startCut,playbackBounds,seekBlock,editorBufferTarget,editorEvictBefore} from './editorBuffer.mjs';
 test('initial editor fetch is exactly 30 seconds, including when paused',()=>{
  assert.deepEqual(nextEditorBlock({start:0,end:30},0,[],false,true),{start:0,end:30});
  assert.equal(nextEditorBlock({start:0,end:30},0,[[0,30]],true),null);
@@ -99,16 +99,22 @@ test('buffering, pause or a missing block is never mistaken for the end',()=>{
 });
 
 test('a cut starts with 30 seconds from the current moment, only inside the recording',()=>{
-  assert.deepEqual(startCut({start:0,end:30},12,3600),{start:12,end:42});
-  assert.deepEqual(startCut({start:0,end:30},0,3600),{start:0,end:30});
-  assert.deepEqual(startCut({start:3570,end:3600},3590,3600),{start:3570,end:3600});
-  assert.deepEqual(startCut({start:0,end:20},5,20),{start:0,end:20});
-  // Watched to the end: the cut is what was just watched.
-  assert.deepEqual(startCut({start:30,end:60},60,3600),{start:30,end:60});
+  assert.deepEqual(startCut(12,3600),{start:12,end:42});
+  assert.deepEqual(startCut(0,3600),{start:0,end:30});
+  assert.deepEqual(startCut(3590,3600),{start:3570,end:3600});
+  assert.deepEqual(startCut(5,20),{start:0,end:20});
 });
-test('browsing continues by one 30-second stretch, never past the recording',()=>{
-  assert.equal(nextWatch({start:0,end:30},29,3600),null);
-  assert.deepEqual(nextWatch({start:0,end:30},30,3600),{start:30,end:60});
-  assert.deepEqual(nextWatch({start:0,end:30},30,45),{start:30,end:45});
-  assert.equal(nextWatch({start:3570,end:3600},3600,3600),null);
+test('watching without a cut runs through the whole recording in 30-second blocks',()=>{
+  const cut={start:10,end:40};
+  assert.deepEqual(playbackBounds(cut,true,3600),cut);
+  const all=playbackBounds(cut,false,3600);
+  assert.deepEqual(all,{start:0,end:3600});
+  // Opening the recording still loads one block, and pausing loads nothing.
+  assert.deepEqual(nextEditorBlock(all,0,[],false,true),{start:0,end:30});
+  assert.equal(nextEditorBlock(all,0,[[0,30]],false),null);
+  // Playing asks for the next block by itself, up to the same limit as a cut.
+  assert.deepEqual(nextEditorBlock(all,1,[[0,30]],true),{start:30,end:60});
+  assert.deepEqual(nextEditorBlock(all,1,[[0,60]],true),{start:60,end:90});
+  assert.equal(nextEditorBlock(all,1,[[0,90]],true),null);
+  assert.equal(nextEditorBlock(all,3599,[[3570,3600]],true),null);
 });

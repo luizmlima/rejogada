@@ -19,7 +19,13 @@ export default function EditorTimeline({duration,range,saved,position,buffered,o
  function finish(e:PointerEvent<HTMLButtonElement>){if(drag.current?.id!==e.pointerId)return;cancelAnimationFrame(drag.current.frame);drag.current=null;onDragging(null);if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);}
  function keyboard(e:KeyboardEvent<HTMLButtonElement>,which:'start'|'end'){const delta=e.key==='ArrowLeft'||e.key==='ArrowDown'?-1:e.key==='ArrowRight'||e.key==='ArrowUp'?1:0;if(!delta)return;e.preventDefault();onDragStart();onRange(trimMarker(range,which,range[which]+delta*(e.shiftKey?5:1),{start:0,end:duration}));}
  useEffect(()=>{const el=scroller.current, track=rail.current;if(!el||!track||drag.current)return;// Hidden steps lose their scroll offset, so this also runs when shown again.
-  const x=track.offsetLeft+track.clientWidth*range.start/duration;if(x<el.scrollLeft+20||x>el.scrollLeft+el.clientWidth-60)el.scrollLeft=Math.max(0,x-60);},[range.start,duration,visible]);
+  const x=track.offsetLeft+track.clientWidth*range.start/duration;if(x<el.scrollLeft+20||x>el.scrollLeft+el.clientWidth-60)el.scrollLeft=Math.max(0,x-60);},[range.start,duration,visible,cutting]);
+ // Continuous playback and jumps keep the playhead in view, but never pull the
+ // strip back while the visitor is looking at another part of it.
+ const lastPosition=useRef(position);
+ useEffect(()=>{const el=scroller.current,track=rail.current,before=lastPosition.current;lastPosition.current=position;if(!el||!track||drag.current)return;
+  const x=(n:number)=>track.offsetLeft+track.clientWidth*n/duration,shown=(n:number)=>x(n)>=el.scrollLeft+4&&x(n)<=el.scrollLeft+el.clientWidth-20;
+  if(!shown(position)&&(shown(before)||Math.abs(position-before)>1))el.scrollLeft=Math.max(0,x(position)-60);},[position,duration]);
  const ticks=Array.from({length:Math.floor(duration/30)+1},(_,i)=>i*30);
  const minutes=(n:number)=>time(n).slice(0,5);
  return <div className={cutting?"editorTimeline cutting":"editorTimeline"} aria-label="Linha do tempo do vídeo">

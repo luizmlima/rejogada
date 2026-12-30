@@ -1,6 +1,7 @@
 """Daily storage maintenance; dry-run unless explicitly enabled."""
 from __future__ import annotations
 import argparse
+import json
 import logging
 import os
 import signal
@@ -17,6 +18,31 @@ from recorder.backup import snapshot_locked
 
 LOG = logging.getLogger(__name__)
 MARKER = '.maintenance-last-success'
+HEARTBEAT = '.maintenance-health.json'
+
+
+def publish_health(storage: Path, status: str, now: datetime) -> None:
+    """Operational state for the panel. Failing to write it never stops maintenance."""
+    try:
+        with NamedTemporaryFile(mode='w', dir=storage, prefix='.maintenance-', delete=False) as f:
+            json.dump({'updated_at': now.astimezone(UTC).isoformat(), 'status': status}, f)
+        try:
+            Path(f.name).replace(storage / HEARTBEAT)
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+    except OSError:
+        LOG.warning('Maintenance state unavailable')
+
+
+def read_health(storage: Path) -> dict | None:
+    try:
+        path = storage / HEARTBEAT
+        if path.is_symlink():
+            return None
+        data = json.loads(path.read_text(encoding='utf-8'))
+        return {'updated_at': datetime.fromisoformat(data['updated_at']).isoformat(), 'status': str(data['status'])}
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
 
 
 def maintenance_day(now: datetime, settings: Settings) -> date | None:
@@ -103,8 +129,10 @@ def main() -> int:
             if status != last_status:
                 LOG.info('Maintenance status: %s', status)
             last_status = status
+            publish_health(args.storage, status, now)
         except Exception:
             LOG.exception('Maintenance failed; will retry')
+            publish_health(args.storage, 'failed', datetime.now(UTC))
         stop.wait(30)
     return 0
 

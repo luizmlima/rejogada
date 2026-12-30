@@ -55,7 +55,8 @@ async def wait_until(deadline, disconnected):
 
 
 class MediaDelivery:
-    def __init__(self):
+    def __init__(self, usage=None):
+        self.usage = usage
         self.rates = {'preview': positive_env('ARENA_MEDIA_PREVIEW_MBPS', 24),
                       'download': positive_env('ARENA_MEDIA_DOWNLOAD_MBPS', 50)}
         self.per_stream = {'preview': positive_env('ARENA_MEDIA_PREVIEW_STREAM_MBPS', 3),
@@ -109,6 +110,8 @@ class MediaDelivery:
                 await wait_until(self.pacers[kind].reserve(len(part)), disconnected)
                 await send({'type': 'http.response.body', 'body': part, 'more_body': True})
                 self.bytes[kind] += len(part)
+                if self.usage is not None:
+                    self.usage.add(f'local_{kind}_bytes', len(part))
             if not message.get('more_body', False):
                 if disconnected.is_set():
                     raise MediaDisconnected()
@@ -141,7 +144,15 @@ class MediaDelivery:
                            for k in self.rates}}
 
     @asynccontextmanager
-    async def telemetry(self, storage):
+    async def telemetry(self, storage, extra=None):
+        """`extra` adds in-memory service state to the same periodic write."""
+        def save(payload):
+            if extra is not None:
+                payload = payload | extra()
+            write_metrics(storage, payload)
+            if self.usage is not None:
+                self.usage.flush()
+
         async def publish():
             previous = self.bytes.copy()
             last = time.monotonic()
@@ -150,8 +161,8 @@ class MediaDelivery:
                 payload = self.sample(previous, now-last)
                 previous, last = self.bytes.copy(), now
                 try:
-                    await asyncio.to_thread(write_metrics, storage, payload)
-                except OSError:
+                    await asyncio.to_thread(save, payload)
+                except Exception:  # monitoring never stops the media service
                     LOG.warning('Media telemetry unavailable')
                 await asyncio.sleep(5)
         task = asyncio.create_task(publish())
@@ -160,6 +171,11 @@ class MediaDelivery:
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+            if self.usage is not None:
+                try:
+                    await asyncio.to_thread(self.usage.flush, force=True)
+                except OSError:
+                    LOG.warning('Usage counters unavailable')
 
 
 def write_metrics(storage: Path, payload):
@@ -171,6 +187,15 @@ def write_metrics(storage: Path, payload):
         os.replace(name, storage / METRICS_FILE)
     finally:
         Path(name).unlink(missing_ok=True)
+
+
+def last_contact(storage: Path) -> float | None:
+    """When the API last reported, however long ago."""
+    try:
+        path = storage / METRICS_FILE
+        return None if path.is_symlink() else float(json.loads(path.read_text(encoding='utf-8'))['updated_at'])
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
 
 
 def read_metrics(storage: Path, now=None):

@@ -51,16 +51,60 @@ saving settings does not launch stopped processes.
 
 Keep maintenance and recording on the same storage root as the APIs. Changing the
 maintenance hour does not force a second execution on an already completed date.
-The dashboard shows filtered simulated sales by order creation date, not bank
-settlement date; it never exposes buyer tokens. Details show selection ranges,
+Sales use the order creation date, not the bank settlement date; the panel never
+exposes buyer tokens. Details show selection ranges,
 order status, duration, delivery format and price. No manual payment approval,
 cancellation, deletion, reprocessing, real payment or price editing is added.
 Disk numbers use decimal GB from the API's byte fields. Last segment is not live
 camera connectivity. The existing SQLite orders and media are not replaced.
 
+## Sections and where each number comes from
+
+| Section | Data | Source |
+| --- | --- | --- |
+| Visão geral | Alerts, unsettled payments, gross sales for today/week/month, 30-day chart, arena status | `overview`, `sales` |
+| Vendas | Gross sales by day (30), week (12) or month (12), average ticket, court, payment states, refunds | `sales` (SQLite, read-only) |
+| Pedidos | History, date presets, court, status, payment and refund filters | `orders` |
+| Operação | Cameras, recorded share of the scheduled window, damaged sessions, queue, services, CPU, RAM, temperature, disk, hardware encoding, maintenance, backups | `overview`, `monitoring` |
+| Nuvem R2 | Occupancy and limits, local versus R2 answers, preview reuse, transfers, free tier estimate | `overview`, `monitoring` |
+
+`overview` keeps its 15-second refresh while the page is visible. `sales` and
+`monitoring` run only while a section that uses them is open, at most once a
+minute, or when Atualizar is pressed. All of them require the admin session.
+
+Real Pix and test/legacy sales are never added together. Weeks start on Monday;
+days follow America/Fortaleza. An unpaid order without a Pix charge has no known
+environment and is reported as "sem Pix gerado".
+
+**Not recorded, therefore not shown as numbers:** Mercado Pago fees and net
+revenue, and provider refusals as a separate state. A charge closed without
+payment counts as expired; an unexpected result stays under review.
+
+**New local files, with no customer data:**
+- `storage/.usage.json`: daily counters written by the API at most once a minute,
+  kept for 62 days. They start at zero when this version is installed.
+- `storage/.maintenance-health.json`: last sign of life of the maintenance service.
+- `.media-delivery.json` also carries the encoder state and the R2 inventory the
+  API already keeps in memory. The panel makes no request to R2.
+
+Services show "Sem registro" until each one has been restarted with this version.
+CPU use is the average between two panel refreshes. Temperature needs an Intel
+`coretemp` sensor. The recorded share compares manifests with the schedule now in
+force, so it is inaccurate on the day the schedule is changed.
+
+The free tier estimate follows the [Cloudflare R2 pricing rules](https://developers.cloudflare.com/r2/pricing/):
+average of each day's peak over 30 days, 10 GB-month, 1 million class A and 10
+million class B operations. Days without measurements are stated, not filled in.
+Reads are a minimum: one per authorized link. Other buckets are not included.
+
+Alerts: camera without recent recording inside the schedule, silent site or
+maintenance, failed maintenance, last backup older than 48 hours, disk from 80%,
+memory from 90%, processor from 85 °C, hardware encoding unavailable or failing,
+R2 without inventory after an error, and R2 occupancy from 90% of its limit.
+
 ## Pending refunds and uncertain charges
 
-The Operations view lists unsettled money, oldest first, with source (simulated,
+The overview lists unsettled money, oldest first, with source (simulated,
 sandbox Pix, real Pix) and the recommended action. `Reembolso na fila` and
 `Reembolso solicitado` are automatic. A refund becomes `review` when the provider
 no longer reports a refundable payment, or 30 minutes after submission without

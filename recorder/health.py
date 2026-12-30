@@ -25,6 +25,17 @@ def publish(storage: Path, states: dict[str, str], now: datetime, *, running: bo
         Path(name).unlink(missing_ok=True)
 
 
+def last_contact(storage: Path) -> str | None:
+    """When the recorder last reported, however long ago."""
+    try:
+        path = storage / HEARTBEAT
+        if path.is_symlink():
+            return None
+        return datetime.fromisoformat(json.loads(path.read_text(encoding='utf-8'))['updated_at']).isoformat()
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
 def read_health(storage: Path, now: datetime) -> dict[str, str]:
     offline = dict.fromkeys(COURTS, 'offline')
     try:

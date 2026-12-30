@@ -2,6 +2,7 @@
 from datetime import date, datetime, timedelta, UTC
 from pathlib import Path
 from threading import Lock
+from typing import Literal
 from uuid import UUID
 import logging
 import secrets
@@ -13,11 +14,12 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from backend.admin import ASSETS, SECURITY, STATUSES, snapshot, register_order_status, PAID_CENTS_SQL
+from backend import reports
 from backend.admin_auth import load_credentials, verify
 from backend.orders import OrderStore, OrderConflict, OrderCapacity
 from backend.public_security import PublicGuard, safe_validation_error
 from recorder.continuous import ARENA_ZONE
-from recorder.settings import Settings, save_settings
+from recorder.settings import Settings, load_settings, save_settings
 from recorder.storage_lock import storage_lock, StorageBusy
 
 LOG=logging.getLogger(__name__)
@@ -44,7 +46,7 @@ def create_admin_app(storage=Path('storage'), *, testing=False, local_port=8001)
     app.add_exception_handler(RequestValidationError, safe_validation_error)
     app.add_middleware(TrustedHostMiddleware,allowed_hosts=['127.0.0.1','localhost']+(['testserver'] if testing else []))
     origins={f'http://127.0.0.1:{local_port}',f'http://localhost:{local_port}'} | ({'http://testserver'} if testing else set())
-    state_lock=Lock(); store_lock=Lock(); sessions={}; failures=[]; store=None
+    state_lock=Lock(); store_lock=Lock(); sessions={}; failures=[]; store=None; host=reports.Host()
     def get_store():
         nonlocal store
         with store_lock:
@@ -116,7 +118,22 @@ def create_admin_app(storage=Path('storage'), *, testing=False, local_port=8001)
         result=response({'authenticated':False}); result.delete_cookie(COOKIE,path='/api/admin',httponly=True,samesite='strict'); return result
     @app.get('/api/admin/overview')
     def overview(request: Request):
-        auth(request); return response(snapshot(storage,get_store(),30))
+        auth(request)
+        now=datetime.now(UTC)
+        return response(snapshot(storage,get_store(),30,now) | {'host':host.read(),'services':reports.services(storage,now)})
+    @app.get('/api/admin/sales')
+    def sales(request: Request, group: Literal['day','week','month']='day'):
+        auth(request)
+        now=datetime.now(UTC)
+        with get_store().connection() as db:
+            db.execute('BEGIN')
+            register_order_status(db, now)
+            return response(reports.sales(db, now, group, PAID_CENTS_SQL))
+    @app.get('/api/admin/monitoring')
+    def monitoring(request: Request):
+        auth(request)
+        now=datetime.now(UTC)
+        return response({'availability':reports.availability(storage,load_settings(storage),now),'usage':reports.usage(storage,now)})
     @app.put('/api/admin/settings')
     def update(request: Request, body: OperationalSettings):
         auth(request)
@@ -128,7 +145,7 @@ def create_admin_app(storage=Path('storage'), *, testing=False, local_port=8001)
         return response(settings.payload())
     @app.get('/api/admin/orders')
     def orders(request: Request, start: date|None=None, end: date|None=None, status: str|None=None,
-               court: str|None=None, page: int=Query(1,ge=1,le=100000)):
+               court: str|None=None, payment: Literal['live','test']|None=None, refund: Literal['pending','done']|None=None, page: int=Query(1,ge=1,le=100000)):
         auth(request)
         if (status and status not in STATUSES) or (court and court not in ('court01','court02','court03','court04')) or (start and end and start>end):
             raise HTTPException(422,'Filtros inválidos.')
@@ -141,6 +158,8 @@ def create_admin_app(storage=Path('storage'), *, testing=False, local_port=8001)
             filters.append('created_at < ?');args.append(datetime.combine(end+timedelta(days=1),datetime.min.time(),ARENA_ZONE).astimezone(UTC).isoformat())
         if status: filters.append('(CASE WHEN payment_hold=1 THEN status ELSE effective_status(status, ready_at, created_at) END) = ?');args.append(status)
         if court: filters.append("json_extract(selection, '$.court') = ?");args.append(court)
+        if payment: filters.append("payment_source "+("=" if payment=='live' else "!=")+" 'pix_live' AND "+PAID_CENTS_SQL+">0")
+        if refund: filters.append("refund_state IN ('confirmed','simulated')" if refund=='done' else "status='failed' AND refund_state NOT IN ('confirmed','simulated')")
         where=' WHERE '+' AND '.join(filters) if filters else ''
         now = datetime.now(UTC)
         with get_store().connection() as db:

@@ -16,6 +16,26 @@ _slots = None
 _background = ContextVar('background_video', default=False)
 
 
+# Completed operations since this process started, for the private panel only.
+_results = {'hardware': 0, 'software': 0, 'fallback': 0, 'failed': 0}
+_last_result = None
+
+
+def _record(result):
+    global _last_result
+    with _slots_lock:
+        _results[result] += 1
+        _last_result = result
+
+
+def encoder_status() -> dict:
+    mode = os.environ.get('ARENA_VIDEO_ENCODER', 'cpu').lower()
+    device = os.environ.get('ARENA_VAAPI_DEVICE', '/dev/dri/renderD128')
+    with _slots_lock:
+        return dict(_results) | {'mode': mode, 'last_result': _last_result,
+                                 'device_present': os.path.exists(device) if mode != 'cpu' else None}
+
+
 class VideoBusy(RuntimeError):
     pass
 
@@ -127,16 +147,22 @@ def with_encoder(operation: Callable[[str], T], errors: tuple[type[Exception], .
 def _with_encoder(operation: Callable[[str], T], errors: tuple[type[Exception], ...]) -> T:
     mode = os.environ.get('ARENA_VIDEO_ENCODER', 'cpu').lower()
     if mode == 'cpu':
-        return operation('cpu')
+        result = operation('cpu')
+        _record('software')
+        return result
     if mode not in ('vaapi', 'vaapi-strict'):
         raise ValueError('ARENA_VIDEO_ENCODER must be cpu, vaapi or vaapi-strict')
     try:
         result = operation('vaapi')
         if os.environ.get('ARENA_PREVIEW_DIAGNOSTICS') == '1':
             logger.info('VAAPI operation completed')
+        _record('hardware')
         return result
     except errors as exc:
         if mode == 'vaapi-strict':
+            _record('failed')
             raise
         logger.warning('VAAPI export failed; retrying entire export on CPU: %s', exc)
-        return operation('cpu')
+        result = operation('cpu')
+        _record('fallback')
+        return result

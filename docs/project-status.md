@@ -29,10 +29,19 @@ Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmen
 ## Refinamento visual final (30/12/2026)
 
 - Abertura sem nada selecionado: o editor abria com um recorte de 30 s (R$ 2,50) já marcado e o carrinho ficava salvo no aparelho entre visitas. Agora o recorte de 30 s começa em "Começar recorte" e só entra na compra em "Adicionar jogada". O carrinho vale para a sessão da aba e resiste a recarregar; seleções antigas salvas são descartadas. Pedidos, links e códigos de recuperação continuam no aparelho.
-- Sem recorte ativo, cada toque em reproduzir avança no máximo 30 s, com um bloco por toque.
+- Sem recorte ativo, cada toque em reproduzir avançava no máximo 30 s. Comportamento corrigido na etapa seguinte.
 - Marca, tipografia de títulos (recorte da Archivo, licença SIL OFL, 7,8 KB servidos pelo próprio site), cards das quadras, régua e alças do editor, compra, download, estados vazios e de carregamento e painel. No desktop a partir de 1280 px, quadras e horários ocupam uma coluna própria.
 - Backend Python, API, preços, Pix e CSP não foram alterados. No painel, somente HTML da marca e CSS.
 - Resultados em ambiente isolado: 525 testes Python, 125 testes JavaScript, build, Playwright 4/4, `checkout_pix.py`, `interface.py` (inclui sessão nova) e `multiplas.py` em celular e desktop. Mesmas 5 prévias de antes para as mesmas ações de carrinho. Aparelhos físicos e VAAPI não foram testados.
+
+## Painel administrativo e reprodução contínua (30/12/2026)
+
+- **Correção:** o refinamento anterior parava o vídeo a cada 30 s quando não havia recorte ativo. Agora um único toque reproduz a gravação, e os próximos blocos carregam sozinhos. Continuam valendo os 30 s iniciais, o buffer de 60 a 90 s à frente, a pausa sem novas buscas e a reprodução restrita ao recorte quando ele existe. Quem deixar o vídeo tocando consome banda enquanto assiste, como antes daquele refinamento.
+- Painel em seis seções: Visão geral, Vendas, Pedidos, Operação, Nuvem R2 e Configurações. Dados, origem e limites de cada indicador em admin-dashboard.md.
+- Dois endpoints novos, protegidos pela mesma sessão: `sales` e `monitoring`, consultados no máximo uma vez por minuto na atualização automática e só com a seção aberta. Nenhuma consulta nova ao R2 ou ao Mercado Pago.
+- A API passou a gravar contadores diários agregados (`storage/.usage.json`) e o serviço de manutenção, um sinal de vida (`storage/.maintenance-health.json`). Codificação, filas, limites, R2, Pix, preços, CSP e autenticação não mudaram de comportamento.
+- Não disponíveis, e assim indicados no painel: tarifas e receita líquida, recusas como estado próprio, volume baixado diretamente do R2.
+- Resultados em ambiente isolado, com dados sintéticos e codificação por CPU: 541 testes Python, 125 testes JavaScript, build, Playwright 4/4, `checkout_pix.py`, `interface.py` (um toque cruza quatro limites de 30 s), `painel.py` e `multiplas.py` em celular e desktop. Temperatura, VAAPI, câmeras e R2 reais precisam ser conferidos no servidor da arena.
 
 ## Pendências
 

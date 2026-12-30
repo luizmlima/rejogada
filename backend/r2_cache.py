@@ -87,6 +87,26 @@ class R2Cache:
         self.next_sync = 0
         self.next_retry = 0
         self.uploads = self.deletes = self.errors = 0
+        self.synced_at = None
+        self.usage = None  # optional daily counters; never adds a request
+
+    def _count(self, name, amount=1):
+        if self.usage is not None:
+            self.usage.add(name, amount)
+
+    def status(self):
+        """Occupancy from the inventory already in memory. No request to R2."""
+        objects = self.objects.copy()
+        previews = [k for k in objects if k.startswith(PREFIX+'previews/')]
+        deadlines = [int(m[1]) for k in previews if (m := PREVIEW.fullmatch(k))]
+        return {'synced': self.synced, 'synced_at': self.synced_at,
+                'preview_bytes': sum(objects[k] for k in previews), 'preview_objects': len(previews),
+                'preview_limit_bytes': self.config.preview_limit,
+                'next_expiry': min(deadlines, default=None),
+                'order_bytes': sum(n for k, n in objects.items() if k.startswith(PREFIX+'orders/')),
+                'order_objects': sum(k.startswith(PREFIX+'orders/') for k in objects),
+                'order_limit_bytes': self.config.order_limit, 'upload_mbps': self.config.upload_mbps,
+                'uploads': self.uploads, 'deletes': self.deletes, 'errors': self.errors}
 
     def _used(self, group):
         # A remote listing may already contain a just-completed in-flight PUT.
@@ -100,6 +120,7 @@ class R2Cache:
 
     def _failure(self):
         self.errors += 1
+        self._count('r2_errors')
         self.next_retry = self.clock()+15
         # Ambiguous upload/delete: re-list before admitting more bytes.
         self.synced = False
@@ -109,11 +130,13 @@ class R2Cache:
         objects = {}
         pages = self.client.get_paginator('list_objects_v2').paginate(Bucket=self.config.bucket, Prefix=PREFIX)
         for page in pages:
+            self._count('r2_class_a')
             for obj in page.get('Contents', []):
                 if obj['Key'].startswith(PREFIX):
                     objects[obj['Key']] = int(obj['Size'])
         self.objects = objects
         self.synced = True
+        self.synced_at = self.clock()
         self.next_sync = self.clock()+300
 
     def _ensure(self):
@@ -147,12 +170,15 @@ class R2Cache:
         args = {'ContentType':'video/mp4', 'CacheControl':'private, no-store'}
         if filename:
             args['ContentDisposition'] = f'attachment; filename="{filename}"'
+        # One PUT, or a multipart upload: create, 8 MiB parts and complete.
+        self._count('r2_class_a', 1 if size < 16*1024**2 else 2 + -(-size // (8*1024**2)))
         try:
             self.client.upload_file(str(path), self.config.bucket, key, ExtraArgs=args,
                                     Config=self.transfers[group])
             with self.inventory:
                 self.objects[key] = size
                 self.uploads += 1
+            self._count('r2_upload_bytes', size)
             return True
         except Exception:
             with self.inventory:

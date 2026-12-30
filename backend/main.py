@@ -25,7 +25,8 @@ from backend.public_security import (PublicGuard, private_file, safe_validation_
 from backend.preview_cache import PreviewCache
 from backend.preview_warm import warm_ranges
 from backend.preview_upload import PreviewUploads
-from backend.r2_cache import make_cache
+from backend.r2_cache import R2Cache, make_cache
+from backend.usage import Usage
 from backend.speculative import Speculative
 from backend.catalog_cache import CatalogCache
 from recorder.deployment import StorageUnavailable, require_recording_capacity
@@ -36,7 +37,7 @@ from recorder.catalog import CatalogError, export_ranges, load_catalog, select_r
 from recorder.continuous import ARENA_ZONE, COURTS
 from video_worker import ClipRange, generate_preview
 from video_worker.processor import generate_preview_pieces
-from video_worker.encoding import background_video, VideoBusy
+from video_worker.encoding import background_video, encoder_status, VideoBusy
 from recorder.substreams import alternate_pieces
 from video_worker.thumbnail import generate_thumbnail
 from recorder.storage_lock import StorageBusy, storage_lock
@@ -122,7 +123,23 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         if cloud is not None:
             result["local_url"] = url + ("&" if "?" in url else "?") + "local=1"
         return result
-    media = MediaDelivery()
+    usage = Usage(storage)
+    if isinstance(cloud, R2Cache):
+        cloud.usage = usage
+    media = MediaDelivery(usage)
+
+    def service_state():
+        # Read by the private panel from the local metrics file, never published.
+        r2 = cloud.status() if isinstance(cloud, R2Cache) else None
+        if r2 is not None and r2['synced']:
+            usage.peak('r2_peak_bytes', r2['preview_bytes'] + r2['order_bytes'])
+        return {'encoder': encoder_status(), 'r2': r2}
+
+    def served(group, remote, local):
+        # Local answers include those the browser asked for after R2 failed.
+        usage.add(f"{'r2' if remote else 'local'}_{group}_responses")
+        if cloud is not None and local:
+            usage.add(f'r2_{group}_fallbacks')
 
     @asynccontextmanager
     async def operation_lifespan(app):
@@ -166,7 +183,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
 
     @asynccontextmanager
     async def lifespan(app):
-        async with media.telemetry(storage), operation_lifespan(app):
+        async with media.telemetry(storage, service_state), operation_lifespan(app):
             yield
 
     show_docs = expose_docs and not public_mode
@@ -461,7 +478,9 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         if cloud is not None and not local:
             url = cloud.order_url(identifier, path, min(expires, datetime.fromisoformat(order['download_expires_at']).timestamp()))
             if url:
+                served('download', True, local)
                 return RedirectResponse(url, status_code=307, headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+        served('download', False, local)
         return FileResponse(path, media_type='video/mp4', filename=filename,
                             headers={'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'})
 
@@ -614,6 +633,8 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             raise HTTPException(422, 'Preview is limited to 60 seconds in this prototype.')
         try:
             identifier, generated = prepare_preview(court, segments, ranges, still=still)
+            if not still:
+                usage.add('preview_misses' if generated else 'preview_hits')
             if cloud is not None and not still:
                 path = previews/f"{identifier}.mp4"
                 if not cloud.publish_preview(identifier, path, ranges[0][0], demand=True):
@@ -639,7 +660,10 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         if cloud is not None and not local and path.suffix == '.mp4' and expires is not None:
             url = cloud.preview_url(identifier, expires)
             if url:
+                served('preview', True, local)
                 return RedirectResponse(url, status_code=307, headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
+        if path.suffix == '.mp4':
+            served('preview', False, local)
         return FileResponse(path, media_type='image/jpeg' if path.suffix == '.jpg' else 'video/mp4',
                             headers={'Cache-Control': 'no-store'})
 

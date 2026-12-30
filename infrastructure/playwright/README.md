@@ -46,7 +46,11 @@ Cenários adicionais, com o mesmo isolamento e build prévio:
   cópia do código, cobrança única e resultado incerto.
 - `interface.py --report <novo>`: alvos de toque, etapas e voltar do sistema,
   arraste sem prévia extra, atalhos do desktop, renovação automática de links e
-  alertas do painel (estado das câmeras simulado na resposta).
+  alertas do painel (estado das câmeras simulado na resposta). Também confere
+  que um toque reproduz vários blocos de 30 s seguidos, sem novo toque.
+- `painel.py --report <novo>`: painel com vendas, câmeras, serviços e R2
+  sintéticos; confere valores, separação entre Pix real e testes, filtros,
+  alertas, número de consultas, celular e saída sem dados na página.
 - `multiplas.py --device mobile|desktop --report <novo>`: três recortes em um
   pedido (conferir, editar, cancelar, remover e repor), preço total, entrega
   compilada, individual e ambas, duas qualidades, duração por FFprobe,

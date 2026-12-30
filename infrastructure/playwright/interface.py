@@ -13,6 +13,7 @@ import time
 from uuid import uuid4
 
 import homologar as suite  # clears inherited production configuration first
+from backend.usage import read_usage
 from playwright.sync_api import expect, sync_playwright
 
 
@@ -85,6 +86,46 @@ def mobile(page, base, report):
     assert not errors, errors
 
 
+def watching(page, calls):
+    """One press of play crosses several 30-second blocks, loaded by themselves."""
+    video, count = page.locator('.replayPlayer video'), len(calls)
+    page.evaluate("""() => {
+      const v = document.querySelector('.replayPlayer video');
+      window.watched = {source: v.currentSrc, pauses: 0, ahead: 0};
+      v.addEventListener('pause', () => window.watched.pauses++);
+      const sample = () => {
+        for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + .1 && v.buffered.end(i) > v.currentTime)
+          window.watched.ahead = Math.max(window.watched.ahead, v.buffered.end(i) - v.currentTime);
+        requestAnimationFrame(sample);
+      };
+      sample();
+    }""")
+    page.wait_for_timeout(1500)
+    assert len(calls) == count, 'Pausado, o editor pediu vídeo sem necessidade.'
+    page.get_by_role('button', name='Reproduzir', exact=True).click()
+    # Only the wait is shortened: each boundary is crossed by normal playback.
+    for boundary in (30, 60, 90, 120):
+        suite.wait_media_property(page, video, f'(v) => !v.paused && v.buffered.length && v.buffered.end(v.buffered.length - 1) > {boundary} + 1', timeout=40000)
+        video.evaluate(f'(v) => {{v.currentTime = {boundary} - .8;}}')
+        suite.wait_media_property(page, video, f'(v) => !v.paused && v.currentTime > {boundary} + .5', timeout=30000)
+    state = page.evaluate("({...window.watched, same: window.watched.source === document.querySelector('.replayPlayer video').currentSrc})")
+    page.get_by_role('button', name='Pausar', exact=True).click()
+    assert state['same'] and not state['pauses'], state
+    assert state['ahead'] <= 90.5, state
+    page.wait_for_timeout(1000)
+    paused, asked = len(calls), len(calls) - count
+    # 120.5 s watched plus at most 90 s ahead: up to seven blocks, each one once.
+    assert 4 <= asked <= 7, asked
+    page.wait_for_timeout(1500)
+    assert len(calls) == paused, 'A pausa não interrompeu as buscas.'
+    expect(page.locator('.editorHandle')).to_have_count(0)
+    page.locator('.editorPlayhead').wait_for()
+    assert page.evaluate("""() => {
+      const a = document.querySelector('.editorPlayhead').getBoundingClientRect(), b = document.querySelector('.editorScroll').getBoundingClientRect();
+      return a.left >= b.left && a.left <= b.right;
+    }"""), 'A posição saiu da faixa visível.'
+
+
 def session(page, base, report):
     """A visit starts empty; the purchase survives a reload, not a new session."""
     calls, errors = ready(page, base)
@@ -98,19 +139,7 @@ def session(page, base, report):
     suite.wait_media_property(page, page.locator('.replayPlayer video'), '(v) => v.readyState >= 2')
     assert page.evaluate('Object.keys(localStorage)') == ['unrelated'], old
     page.screenshot(path=report / 'sessao-nova.png')
-    # Browsing: playback stops after the loaded 30 seconds; another tap plays
-    # the next ones with a single request, and still nothing is selected.
-    video, count = page.locator('.replayPlayer video'), len(calls)
-    page.get_by_role('button', name='Reproduzir', exact=True).click()
-    suite.wait_media_property(page, video, '(v) => !v.paused && v.currentTime > .1')
-    video.evaluate('(v) => {v.currentTime = 29.2;}')
-    suite.wait_media_property(page, video, '(v) => v.paused && v.currentTime >= 29.8', timeout=10000)
-    page.wait_for_timeout(500)
-    assert len(calls) == count, 'Assistir sem recorte pediu vídeo além dos 30 s.'
-    page.get_by_role('button', name='Reproduzir', exact=True).click()
-    suite.wait_media_property(page, video, '(v) => !v.paused && v.currentTime > 30.3', timeout=30000)
-    page.get_by_role('button', name='Pausar', exact=True).click()
-    assert len(calls) == count + 1, calls
+    watching(page, calls)
     suite.start_cut(page)
     page.get_by_role('button', name='Descartar recorte').click()
     suite.start_cut(page)
@@ -183,6 +212,8 @@ def admin(page, base, password, report):
     state['inside'] = False
     page.get_by_role('button', name='Atualizar').click()
     expect(page.locator('#attentionCount')).to_have_text('Tudo certo')
+    page.get_by_role('button', name='Operação', exact=True).click()
+    expect(page.locator('#courts .court')).to_have_count(4)
     expect(page.locator('#courts .danger')).to_have_count(0)
     page.set_viewport_size({'width': 390, 'height': 844})
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
@@ -212,6 +243,10 @@ def main():
             print('OK interface-desktop', flush=True)
             session(page(base, viewport={'width': 1280, 'height': 800}), base, args.report)
             print('OK interface-sessao', flush=True)
+        # The panel's counters come from this real traffic, written on shutdown.
+        (counted,) = read_usage(storage).values()
+        assert counted['preview_misses'] >= 3 and counted['preview_hits'] >= 1 and counted['local_download_responses'] >= 1, counted
+        assert counted['local_preview_responses'] >= 3 and counted['local_download_bytes'] > 0, counted
         storage, password = Path(tmp) / 'admin', uuid4().hex
         suite.provision(storage, password)
         with suite.server(storage, dist, admin=True) as base:
