@@ -16,6 +16,16 @@ Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmen
 - Validado apenas com testes automatizados, provedor simulado, mídia sintética e codificação por CPU. Não substitui a homologação física nem um novo teste com Pix real.
 - **Bloqueio comercial:** a compra da hora completa (R$ 50) permanece disponível no código, mas exige homologação antes do lançamento: gravação real de uma hora, exportação nas duas qualidades via VAAPI, tempo de preparo, tamanho do arquivo diante da cota de pedidos no R2, download em celular pela rede da arena dentro das duas horas e reembolso em caso de falha.
 
+## Interface (fases 3, 4 e 5, 30/12/2026)
+
+- Celular em três etapas (Encontrar, Cortar, Pagar), com o gesto de voltar do sistema; tela escura para vídeo e corte, clara para compra. Alças com área de toque de 44 px, horário ampliado durante o arraste e barra fina para percorrer a hora. No celular, nenhum vídeo é pedido antes da escolha do horário; trocar de etapa não baixa nada de novo.
+- Compra com opções de entrega recolhidas (padrões inalterados), "Copiar código Pix" como ação principal, QR Code aberto no desktop e recolhido no celular. Download com um botão "Salvar vídeo"; alternativas em "Problemas para baixar?"; links temporários renovados automaticamente com a página visível. "Meus vídeos" tem tela própria.
+- Sugestão da hora completa quando os cortes ultrapassam R$ 50 e cabem na mesma hora gravada; nunca aplicada sem toque do cliente. Preços inalterados.
+- Desktop com editor amplo, compra fixa à direita e atalhos: espaço (reproduzir), setas (navegar), I e O (início e fim).
+- Painel: "Precisa de atenção" primeiro, quadras, vendas de hoje (consulta existente, no máximo uma por minuto na atualização automática), métricas técnicas recolhidas. Gravador desligado fora do horário não aparece como falha.
+- Backend, contrato da API e CSP não foram alterados. Pausar logo após reproduzir deixou de exibir um erro falso de prévia.
+- Resultados em ambiente isolado: 525 testes Python, 122 testes JavaScript, build, Playwright 4/4, `checkout_pix.py` e `interface.py` aprovados. Safari/iPhone, Android, compartilhamento nativo e vibração físicos não foram testados.
+
 ## Pendências
 
 - Confirmar bloqueio HTTP de novos downloads do pedido estornado, e configuração efetiva de duas lanes. Gate de novas cobranças e conciliação local confirmados. Intenções de Pix falhas/ambíguas em revisão não devem ser apagadas nem liberadas sem confirmação do provedor.

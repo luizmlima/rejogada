@@ -36,3 +36,8 @@ export function editCart(ranges,index,next,recording){
 export function previewClip(range,at=range.start){
  return reusablePreviewPage(range,at,30000,1000);
 }
+/** The whole hour is cheaper than these cuts: offer it, never apply it alone. */
+export function fullHourOffer(ranges,recordings,cents){
+ if(!ranges.length||cartMode(ranges)==='full_hour'||!(cents>5000))return null;
+ return recordings.find(w=>isFullHour(w)&&ranges.every(r=>r.start>=w.start&&r.end<=w.end))??null;
+}

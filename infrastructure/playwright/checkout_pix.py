@@ -54,6 +54,7 @@ def choose(page, base, posts):
     expect(page.locator('footer')).to_contain_text('Pagamento por Pix.')
     expect(page.locator('body')).not_to_contain_text('Ambiente de teste')
     page.get_by_role('button', name=re.compile('Adicionar jogada')).click()
+    page.locator('.mobileCartBar').get_by_role('button', name='Continuar').click()
     submit = page.locator('#arena-checkout-form button[type=submit]')
     expect(submit).to_have_text('Pagar com Pix')
     expect(submit).to_be_disabled()  # needs the e-mail required by the provider
@@ -95,6 +96,11 @@ def main():
             identifier = rows('SELECT id FROM orders')[0][0]
             assert posts == ['/api/courts/court01/orders', f'/api/orders/{identifier}/pix'] and provider.creates == 1, posts
             page.screenshot(path=args.report / 'pix-gerado.png', full_page=True)
+            context.grant_permissions(['clipboard-read', 'clipboard-write'])
+            page.get_by_role('button', name='Copiar código Pix').click()
+            expect(page.get_by_role('button', name='Código copiado')).to_be_visible()
+            assert page.evaluate('navigator.clipboard.readText()') == '000201synthetic'
+            expect(page.get_by_text('Pague até', exact=False)).to_be_visible()
             assert EMAIL not in page.evaluate('JSON.stringify({...localStorage,...sessionStorage})')
             deadline = time.monotonic() + 60
             while rows('SELECT state FROM speculative') != [('done',)]:

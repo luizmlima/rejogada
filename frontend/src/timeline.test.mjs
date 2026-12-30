@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {windows,clock,overlaps,lengthSeconds,requestRanges} from './timeline.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {windows,clock,overlaps,lengthSeconds,requestRanges,dayLabel,hourLabel} from './timeline.mjs';
 test('midnight split and fractional boundaries',()=>{const w=windows([{start:'2026-11-25T23:59:47.359900-03:00',end:'2026-11-26T00:00:07.359900-03:00'}]);assert.deepEqual(w.map(x=>[x.day,clock(x.start),clock(x.end)]),[['2026-11-25','23:59:48','00:00:00'],['2026-11-26','00:00:00','00:00:07']]);});
 test('merge adjacent intervals, preserve real gaps',()=>{let w=windows([{start:'2026-11-26T00:00:00-03:00',end:'2026-11-26T00:00:10-03:00'},{start:'2026-11-26T00:00:10-03:00',end:'2026-11-26T00:00:20-03:00'},{start:'2026-11-26T00:00:25-03:00',end:'2026-11-26T00:00:30-03:00'}]);assert.equal(w.length,2);assert.equal(lengthSeconds(w),25);});
 test('adjacent selections do not overlap',()=>{assert.equal(overlaps({start:0,end:1000},{start:1000,end:2000}),false);assert.equal(overlaps({start:0,end:1000},{start:999,end:2000}),true);});
@@ -11,3 +11,12 @@ test('full hour must be a single aligned block, not just 60 minutes',()=>{const 
 test('overlap finds the conflicting clip and permits touching boundaries',()=>{const clip={start:10000,end:20000};assert.equal(conflictingRange([clip],{start:0,end:10000}),undefined);assert.equal(conflictingRange([clip],{start:15000,end:30000}),clip);assert.equal(conflictingRange([clip],clip),clip);});
 
 test('add button follows the overlap predicate and adjacent clips remain available',()=>{const cart=[{start:1000,end:3000}];for(const r of [{start:1000,end:3000},{start:0,end:2000},{start:2000,end:4000},{start:1500,end:2500}])assert.ok(conflictingRange(cart,r));assert.equal(conflictingRange(cart,{start:3000,end:4000}),undefined);assert.equal(conflictingRange([],{start:1000,end:3000}),undefined);});
+
+test('day and hour labels follow the arena calendar, not the device one',()=>{
+ const now=Date.parse('2026-12-30T01:00:00Z'); // still Dec 29 in the arena
+ assert.equal(dayLabel('2026-12-29',now),'Hoje');assert.equal(dayLabel('2026-12-28',now),'Ontem');
+ assert.match(dayLabel('2026-12-27',now),/27\/12$/);
+ const start=Date.parse('2026-12-29T22:00:00Z');
+ assert.deepEqual(hourLabel({start,end:start+3600000,hour:'19:00'}),{title:'19h',detail:''});
+ assert.deepEqual(hourLabel({start,end:start+600000,hour:'19:00'}),{title:'19h',detail:'19:00–19:10'});
+});

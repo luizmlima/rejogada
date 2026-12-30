@@ -1,12 +1,14 @@
 import {useEffect,useRef,useState} from 'react';
 import {clock} from './timeline.mjs';
 import EditorTimeline from './EditorTimeline';
+import {Icon} from './icons';
+import {trimMarker} from './selection.mjs';
 import {friendlyError} from './feedback.mjs';
 import {fetchPreviewWithRetry} from './previewRetry.mjs';
 import {previewSession,releaseVideo} from './previewSession.mjs';
 import {nextEditorBlock,selectedPosition,editorPriceCents,bufferedIntervals,avcCodec,seekSelection,editorBufferTarget,editorEvictBefore,finishedCut} from './editorBuffer.mjs';
 type Range={start:number;end:number};
-type Props={court:string;window:Range;range:Range;cart:Range[];onRange:(range:Range)=>void;requestPreview:(court:string,start:number,end:number,signal:AbortSignal,kind?:'still')=>Promise<{url:string;local_url?:string}>};
+type Props={court:string;window:Range;range:Range;cart:Range[];place:string;visible:boolean;onPlace:()=>void;onRange:(range:Range)=>void;requestPreview:(court:string,start:number,end:number,signal:AbortSignal,kind?:'still')=>Promise<{url:string;local_url?:string}>};
 const elapsed=(s:number)=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 const money=(cents:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
 function eventDone(target:EventTarget,success:string,failure:string,signal:AbortSignal){return new Promise<void>((resolve,reject)=>{
@@ -15,11 +17,12 @@ function eventDone(target:EventTarget,success:string,failure:string,signal:Abort
  const ok=()=>{clean();resolve();},bad=()=>{clean();reject(new Error('Não foi possível preparar o vídeo.'));},abort=()=>{clean();reject(new DOMException('Aborted','AbortError'));};
  target.addEventListener(success,ok,{once:true});target.addEventListener(failure,bad,{once:true});signal.addEventListener('abort',abort,{once:true});
 });}
-export default function ReplaySelection({court,window:recording,range,cart,onRange,requestPreview}:Props){
+export default function ReplaySelection({court,window:recording,range,cart,place,visible,onPlace,onRange,requestPreview}:Props){
  const duration=Math.floor((recording.end-recording.start)/1000);
  const video=useRef<HTMLVideoElement>(null),owner=useRef(Symbol('editor'));
  const rangeRef=useRef(range),requestRef=useRef(requestPreview);rangeRef.current=range;requestRef.current=requestPreview;
  const [position,setPosition]=useState(0),[playing,setPlaying]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[loadedRanges,setLoadedRanges]=useState<number[][]>([]);
+ const [dragging,setDragging]=useState<'start'|'end'|null>(null),[touched,setTouched]=useState(false);
  const controls=useRef<{toggle:()=>void;pause:()=>void;edit:(r:Range)=>void;seek:(r:Range,n:number)=>void}>({toggle:()=>{},pause:()=>{},edit:()=>{},seek:()=>{}});
  useEffect(()=>{
   const v=video.current!;
@@ -104,7 +107,9 @@ export default function ReplaySelection({court,window:recording,range,cart,onRan
     const bounds=rangeRef.current;position=selectedPosition(bounds,position,restart);setPosition(position);
     active=true;initial=false;setPlaying(true);
     const ready=native?nativePage&&position>=nativePage.start&&position<nativePage.end-.04:buffer&&bufferedIntervals(buffer.buffered).some(([a,b])=>a<=position+.1&&b>position+.04);
-    if(ready){v.currentTime=native&&nativePage?position-nativePage.start:position;restart=false;void v.play().catch(fail);}
+    if(ready){v.currentTime=native&&nativePage?position-nativePage.start:position;restart=false;
+     // Pausing before playback starts rejects play(): that is not a failure.
+     void v.play().catch(e=>{if(active&&(e as Error)?.name!=='AbortError')fail(e);});}
     schedule();
   }
   function edit(next:Range){
@@ -130,15 +135,33 @@ export default function ReplaySelection({court,window:recording,range,cart,onRan
   frame=requestAnimationFrame(loop);previewSession.claim(owner.current,close);schedule();
   return()=>{disposed=true;cancelAnimationFrame(frame);v.removeEventListener('ended',ended);v.removeEventListener('error',mediaError);document.removeEventListener('visibilitychange',hidden);window.removeEventListener('pagehide',pagehide);pending?.abort();releaseVideo(v);if(url)URL.revokeObjectURL(url);previewSession.release(owner.current);};
  },[court,recording.start,recording.end,duration]);
+ // Leaving the cutting step pauses playback but keeps the loaded blocks.
+ useEffect(()=>{if(!visible)controls.current.pause();},[visible]);
+ // Desktop shortcuts. Form fields, buttons and sliders keep their own keys.
+ const keys=useRef<(e:KeyboardEvent)=>void>(()=>{});
+ keys.current=e=>{
+  if(!visible||e.ctrlKey||e.metaKey||e.altKey||(e.target instanceof Element&&e.target.closest('input,textarea,select,button,a,summary,dialog,video')))return;
+  const key=e.key.toLowerCase();
+  if(key===' '){e.preventDefault();controls.current.toggle();return;}
+  if(key==='i'||key==='o'){const next=trimMarker(range,key==='i'?'start':'end',position,{start:0,end:duration});if(next.start!==range.start||next.end!==range.end)change(next);return;}
+  if(key==='arrowleft'||key==='arrowright'){e.preventDefault();controls.current.seek(range,Math.max(range.start,Math.min(range.end-1,position+(key==='arrowleft'?-1:1)*(e.shiftKey?5:1))));}
+ };
+ useEffect(()=>{const handle=(e:KeyboardEvent)=>keys.current(e);window.addEventListener('keydown',handle);return()=>window.removeEventListener('keydown',handle);},[]);
+ function change(next:Range){controls.current.edit(next);setTouched(true);onRange(next);}
  const time=(n:number)=>clock(recording.start+Math.round(n)*1000);
  const saved=cart.map(r=>({start:(r.start-recording.start)/1000,end:(r.end-recording.start)/1000}));
- return <div className="replaySelection videoEditor">
-   <div className="player replayPlayer editorPlayer"><video ref={video} playsInline muted preload="none" disableRemotePlayback aria-label="Vídeo da jogada"/>
-   {busy&&<div className="playerOverlay" role="status"><span className="replaySpinner" aria-hidden="true"/>Carregando vídeo…</div>}</div>
-   <div className="editorTransport"><button type="button" className="editorPlay" aria-label={playing?'Pausar':'Reproduzir'} onClick={()=>controls.current.toggle()}>{playing?'❚❚':'▶'}</button><strong>{time(position)}</strong><small>{elapsed(position)} / {elapsed(duration)}</small></div>
-   {error&&<p className="error" role="alert">{error} Toque em reproduzir para tentar novamente.</p>}
-   <EditorTimeline duration={duration} range={range} saved={saved} position={position} buffered={loadedRanges} time={time} onSeek={n=>{const target=seekSelection(range,n,duration);controls.current.seek(target.range,target.position);onRange(target.range);}} onDragStart={()=>controls.current.pause()} onRange={r=>{controls.current.edit(r);onRange(r);}}/>
-   <small className="trimHint">Toque na barra para buscar um horário. Arraste as pontas para cortar.</small>
-   <div className="selectionSummary" aria-live="polite"><div><small>{time(range.start)} – {time(range.end)}</small><strong>{elapsed(range.end-range.start)}</strong></div><b>{money(editorPriceCents(range,range.end-range.start===3600))}</b></div>
+ return <div className="replaySelection">
+  <button type="button" className="place" onClick={onPlace}><span>{place}</span><b>Trocar</b></button>
+  <div className="player replayPlayer" onClick={()=>controls.current.toggle()}>
+   <video ref={video} playsInline muted preload="none" disableRemotePlayback aria-label="Vídeo da jogada"/>
+   {!playing&&!busy&&!dragging&&!error&&<span className="playGlyph" aria-hidden="true"><Icon name="play"/></span>}
+   {dragging&&<span className="dragTime" aria-hidden="true"><small>{dragging==='start'?'Início':'Fim'}</small>{time(range[dragging])}</span>}
+   {busy&&<div className="playerOverlay" role="status"><span className="replaySpinner" aria-hidden="true"/><span className="srOnly">Carregando vídeo…</span></div>}
+  </div>
+  {error&&<p className="error" role="alert">{error} Toque em reproduzir para tentar novamente.</p>}
+  <div className="editorTransport"><button type="button" className="editorPlay" aria-label={playing?'Pausar':'Reproduzir'} onClick={()=>controls.current.toggle()}><Icon name={playing?'pause':'play'}/></button><strong>{time(position)}</strong>
+   <div className="selectionSummary" aria-live="polite"><span><strong>{elapsed(range.end-range.start)}</strong><small>{time(range.start)} – {time(range.end)}</small></span><b>{money(editorPriceCents(range,range.end-range.start===3600))}</b></div></div>
+  <EditorTimeline duration={duration} range={range} saved={saved} position={position} buffered={loadedRanges} visible={visible} time={time} onDragging={setDragging} onSeek={n=>{const target=seekSelection(range,n,duration);controls.current.seek(target.range,target.position);onRange(target.range);}} onDragStart={()=>controls.current.pause()} onRange={change}/>
+  <p className="hint trimHint">{touched?<span className="keyHint">Espaço reproduz · I marca o início · O marca o fim</span>:'Arraste as pontas para cortar a jogada.'}</p>
  </div>;
 }

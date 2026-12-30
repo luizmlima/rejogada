@@ -1,35 +1,73 @@
-import React, {useEffect,useMemo,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {windows,clock,conflictingRange,isFullHour,lengthSeconds,requestRanges} from './timeline.mjs';
+import {windows,clock,conflictingRange,isFullHour,lengthSeconds,requestRanges,dayLabel,hourLabel} from './timeline.mjs';
 import './style.css';
 import Checkout from './Checkout';
 import ReplaySelection from './ReplaySelection';
 import Cart from './Cart';
+import Finder,{type Court,type Window} from './Finder';
+import {Icon,Mark} from './icons';
 import {Notice,Skeleton} from './Feedback';
 import {contentState,friendlyError} from './feedback.mjs';
-import {cartMode,readCart,saveCart} from './cart.mjs';
+import {cartMode,fullHourOffer,readCart,saveCart} from './cart.mjs';
 import {fetchPreviewWithRetry} from './previewRetry.mjs';
 import {checkoutConfig,paymentNotice,type PaymentConfig} from './checkout.mjs';
 import {recordingSelection} from './selection.mjs';
-type Court={id:string;name:string};type Segment={start:string;end:string};type Range={start:number;end:number};type Window=Range&{day:string;hour:string};type Quote={price_cents:number;duration_seconds:number};type Mode='replay'|'full_hour';
+import {tick,useStep,useWide,type Step} from './steps';
+
+type Segment={start:string;end:string};
+type Range={start:number;end:number};
+type Quote={price_cents:number;duration_seconds:number};
+type Mode='replay'|'full_hour';
 const money=(cents:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
 const elapsed=(s:number)=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
-const dateLabel=(d:string)=>d.split('-').reverse().join('/');
-async function api<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{const fetcher=body!==undefined&&/^\/api\/courts\/court0[1-4]\/preview$/.test(path)?fetchPreviewWithRetry:fetch;const r=await fetcher(path,{signal,...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});if(!r.ok){let detail='Falha na comunicação com o servidor.';try{const e=await r.json();if(typeof e.detail==='string')detail=e.detail;}catch{}throw new Error(`${r.status}: ${detail}`);}return r.json() as Promise<T>;}
+const stepNames:Record<Step,string>={find:'Encontrar',cut:'Cortar',pay:'Pagar'};
+
+async function api<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
+ const fetcher=body!==undefined&&/^\/api\/courts\/court0[1-4]\/preview$/.test(path)?fetchPreviewWithRetry:fetch;
+ const r=await fetcher(path,{signal,...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
+ if(!r.ok){let detail='Falha na comunicação com o servidor.';try{const e=await r.json();if(typeof e.detail==='string')detail=e.detail;}catch{}throw new Error(`${r.status}: ${detail}`);}
+ return r.json() as Promise<T>;
+}
+const requestPreview=(id:string,start:number,end:number,signal:AbortSignal,kind?:'still')=>api<{url:string;local_url?:string}>(`/api/courts/${id}/preview`,{start:new Date(start).toISOString(),end:new Date(end).toISOString(),...(kind?{kind}:{})},signal);
+
 function App(){
- const [courts,setCourts]=useState<Court[]>([]),[court,setCourt]=useState(''),[segments,setSegments]=useState<Segment[]>([]),[day,setDay]=useState(''),[active,setActive]=useState<number|null>(null),[selection,setSelection]=useState<{key:string;range:Range|null}>({key:'',range:null}),[cart,setCart]=useState<Range[]>([]),[quoted,setQuoted]=useState<{key:string;value:Quote}|null>(null),[error,setError]=useState(''),[quoteError,setQuoteError]=useState(''),[selectionNotice,setSelectionNotice]=useState(''),[lastAdded,setLastAdded]=useState(''),[loading,setLoading]=useState(true),[refresh,setRefresh]=useState(0);
- const [libraryRequest,setLibraryRequest]=useState(0);
+ const wide=useWide();
+ const [step,go]=useStep(wide);
+ const [courts,setCourts]=useState<Court[]>([]),[court,setCourt]=useState('');
  const [courtsLoading,setCourtsLoading]=useState(true),[courtsError,setCourtsError]=useState(''),[courtsRetry,setCourtsRetry]=useState(0);
- const [checkoutVisible,setCheckoutVisible]=useState(false);
+ const [segments,setSegments]=useState<Segment[]>([]),[day,setDay]=useState(''),[active,setActive]=useState<number|null>(null);
+ const [loading,setLoading]=useState(true),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
+ const [selection,setSelection]=useState<{key:string;range:Range|null}>({key:'',range:null});
+ const [cart,setCart]=useState<Range[]>([]),[cartNotice,setCartNotice]=useState(''),[cartRevision,setCartRevision]=useState(0);
+ const [quoted,setQuoted]=useState<{key:string;value:Quote}|null>(null),[quoteError,setQuoteError]=useState(''),[quoteRetry,setQuoteRetry]=useState(0);
+ const [selectionNotice,setSelectionNotice]=useState(''),[lastAdded,setLastAdded]=useState('');
+ const [libraryRequest,setLibraryRequest]=useState(0),[orderOpen,setOrderOpen]=useState(false),[libraryOpen,setLibraryOpen]=useState(false),[closeRequest,setCloseRequest]=useState(0);
  const [payment,setPayment]=useState<PaymentConfig|null>(null);
+ // A single available recording leaves nothing to choose after a court QR code.
+ const [directLink,setDirectLink]=useState(false);
+ const [openedKey,setOpenedKey]=useState('');
+
  // One source for every payment message; retry while the server is unreachable.
- useEffect(()=>{let stopped=false,timer=0;const load=()=>{checkoutConfig().then(c=>{if(!stopped)setPayment(c);}).catch(()=>{if(!stopped)timer=window.setTimeout(load,10000);});};load();return()=>{stopped=true;clearTimeout(timer);};},[]);
+ useEffect(()=>{
+  let stopped=false,timer=0;
+  const load=()=>{checkoutConfig().then(c=>{if(!stopped)setPayment(c);}).catch(()=>{if(!stopped)timer=window.setTimeout(load,10000);});};
+  load();return()=>{stopped=true;clearTimeout(timer);};
+ },[]);
+
  const mode:Mode=cartMode(cart) as Mode;
- const [cartNotice,setCartNotice]=useState(''),[quoteRetry,setQuoteRetry]=useState(0);
  function restoreCart(id:string){try{setCart(readCart(localStorage,id));setCartNotice('');}catch{setCart([]);setCartNotice('Não foi possível recuperar a seleção neste aparelho.');}}
- function changeCart(next:Range[]){setCart(next);setSelectionNotice('');setLastAdded('');try{saveCart(localStorage,court,next);setCartNotice('');}catch{setCartNotice('Não foi possível salvar a seleção neste aparelho. Evite fechar a página.');}}
- const quoteKey=JSON.stringify([court,mode,cart]);const quote=quoted?.key===quoteKey?quoted.value:null;
- const all=useMemo<Window[]>(()=>windows(segments),[segments]);const days=useMemo(()=>[...new Set(all.map(w=>w.day))].reverse(),[all]);const shown=all.filter(w=>w.day===day);const selected=shown.find(w=>w.start===active);const duration=selected?(selected.end-selected.start)/1000:0;
+ function changeCart(next:Range[]){
+  setCart(next);setCartRevision(n=>n+1);setSelectionNotice('');setLastAdded('');
+  try{saveCart(localStorage,court,next);setCartNotice('');}catch{setCartNotice('Não foi possível salvar a seleção neste aparelho. Evite fechar a página.');}
+ }
+ const quoteKey=JSON.stringify([court,mode,cart]);
+ const quote=quoted?.key===quoteKey?quoted.value:null;
+ const all=useMemo<Window[]>(()=>windows(segments),[segments]);
+ const days=useMemo(()=>[...new Set(all.map(w=>w.day))].reverse(),[all]);
+ const shown=all.filter(w=>w.day===day);
+ const selected=shown.find(w=>w.start===active);
+ const duration=selected?(selected.end-selected.start)/1000:0;
  const selectionKey=selected?JSON.stringify([court,selected.start,selected.end,refresh]):'';
  // Reset synchronously before mounting a new player: an effect would expose
  // the previous recording's range (or the empty state) to its first request.
@@ -39,18 +77,116 @@ function App(){
  const conflict=candidate?conflictingRange(cart,candidate):undefined;
  const hourCandidate=!!candidate&&isFullHour(candidate);
  const candidateKey=candidate?`${candidate.start}:${candidate.end}`:'';
+ const editing=wide||step==='cut';
+ // On small screens no video is requested before an hour is chosen. Once open,
+ // the player stays mounted: going to the payment and back downloads nothing.
+ if(editing&&selectionKey&&openedKey!==selectionKey)setOpenedKey(selectionKey);
+
  useEffect(()=>{setSelectionNotice('');setLastAdded('');},[selectionStart,selectionEnd,active,court]);
- useEffect(()=>{const c=new AbortController();setCourtsLoading(true);setCourtsError('');api<Court[]>('/api/courts',undefined,c.signal).then(items=>{if(c.signal.aborted)return;setCourts(items);const requested=new URLSearchParams(location.search).get('court');const id=items.find(x=>x.id===requested)?.id??items[0]?.id??'';if(id){restoreCart(id);setLoading(true);}else setLoading(false);setCourt(id);}).catch(e=>{if(!c.signal.aborted){setCourtsError(friendlyError(e,'courts'));setLoading(false);}}).finally(()=>{if(!c.signal.aborted)setCourtsLoading(false);});return()=>c.abort();},[courtsRetry]);
- useEffect(()=>{if(!court)return;const c=new AbortController();setLoading(true);setError('');setSegments([]);setDay('');setActive(null);api<{segments:Segment[]}>(`/api/courts/${court}/recordings?compact=true`,undefined,c.signal).then(r=>{if(!c.signal.aborted)setSegments(r.segments);}).catch(e=>{if(!c.signal.aborted)setError(friendlyError(e,'recordings'));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});return()=>c.abort();},[court,refresh]);
+ useEffect(()=>{
+  const c=new AbortController();setCourtsLoading(true);setCourtsError('');
+  api<Court[]>('/api/courts',undefined,c.signal).then(items=>{
+   if(c.signal.aborted)return;setCourts(items);
+   const linked=items.find(x=>x.id===new URLSearchParams(location.search).get('court'))?.id;
+   const id=linked??items[0]?.id??'';
+   if(id){restoreCart(id);setLoading(true);}else setLoading(false);
+   setDirectLink(!!linked);setCourt(id);
+  }).catch(e=>{if(!c.signal.aborted){setCourtsError(friendlyError(e,'courts'));setLoading(false);}}).finally(()=>{if(!c.signal.aborted)setCourtsLoading(false);});
+  return()=>c.abort();
+ },[courtsRetry]);
+ useEffect(()=>{
+  if(!court)return;
+  const c=new AbortController();setLoading(true);setError('');setSegments([]);setDay('');setActive(null);
+  api<{segments:Segment[]}>(`/api/courts/${court}/recordings?compact=true`,undefined,c.signal).then(r=>{if(!c.signal.aborted)setSegments(r.segments);}).catch(e=>{if(!c.signal.aborted)setError(friendlyError(e,'recordings'));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});
+  return()=>c.abort();
+ },[court,refresh]);
  useEffect(()=>{if(days.length&&!days.includes(day))setDay(days[0]);},[days,day]);
  useEffect(()=>{if(!shown.some(w=>w.start===active))setActive(shown[0]?.start??null);},[day,all,active]);
- useEffect(()=>{setQuoted(null);setQuoteError('');if(!cart.length||!court)return;const c=new AbortController();api<Quote>(`/api/courts/${court}/quote`,{mode,ranges:requestRanges(cart)},c.signal).then(value=>{if(!c.signal.aborted)setQuoted({key:quoteKey,value});}).catch(e=>{if(!c.signal.aborted)setQuoteError(friendlyError(e,'quote'));});return()=>c.abort();},[cart,court,mode,quoteRetry]);
- function chooseCourt(id:string){if(id===court)return;setLoading(true);setError('');setSegments([]);setDay('');setActive(null);restoreCart(id);setQuoted(null);setCourt(id);}
+ useEffect(()=>{if(!directLink||loading||!all.length)return;setDirectLink(false);if(all.length===1&&step==='find'&&!orderOpen)go('cut');},[directLink,loading,all,step,orderOpen,go]);
+ useEffect(()=>{
+  setQuoted(null);setQuoteError('');if(!cart.length||!court)return;
+  const c=new AbortController();
+  api<Quote>(`/api/courts/${court}/quote`,{mode,ranges:requestRanges(cart)},c.signal).then(value=>{if(!c.signal.aborted)setQuoted({key:quoteKey,value});}).catch(e=>{if(!c.signal.aborted)setQuoteError(friendlyError(e,'quote'));});
+  return()=>c.abort();
+ },[cart,court,mode,quoteRetry]);
+
+ function chooseCourt(id:string){if(id===court)return;setDirectLink(false);setLoading(true);setError('');setSegments([]);setDay('');setActive(null);restoreCart(id);setCartRevision(n=>n+1);setQuoted(null);setCourt(id);}
  function refreshRecordings(){setLoading(true);setError('');setSegments([]);setDay('');setActive(null);setRefresh(v=>v+1);}
+ function add(){
+  if(!candidate||selectionEnd-selectionStart<1)return;
+  if(conflict){setLastAdded('');setSelectionNotice('');return;}
+  if(hourCandidate){
+   if(cart.length){setSelectionNotice('Para comprar esta hora completa, remova as outras jogadas ou use o botão Hora completa para substituir a seleção.');return;}
+   changeCart([candidate]);setLastAdded(candidateKey);tick();return;
+  }
+  if(cart.length&&mode==='full_hour'){setSelectionNotice('Remova a hora completa antes de adicionar outras jogadas.');return;}
+  if(cart.length>=30){setSelectionNotice('Limite de 30 trechos.');return;}
+  if(lengthSeconds([...cart,candidate])>3600){setSelectionNotice('Limite total de 60 minutos.');return;}
+  changeCart([...cart,candidate].sort((a,b)=>a.start-b.start));setLastAdded(candidateKey);tick();
+ }
+ function takeHour(hour:Range){
+  if(!isFullHour(hour))return;
+  if(cart.length&&!window.confirm('Substituir a seleção atual por esta hora completa?'))return;
+  changeCart([{start:hour.start,end:hour.end}]);setLastAdded(`${hour.start}:${hour.end}`);tick();
+ }
+ const openOrder=useCallback((open:boolean,library:boolean)=>{setOrderOpen(open);setLibraryOpen(library);},[]);
+ const showPayment=useCallback((replace?:boolean)=>go('pay',replace),[go]);
+ // A step replaces the whole small screen: move keyboard and reader focus along.
+ const shownStep=useRef(step);
+ useEffect(()=>{if(shownStep.current===step)return;shownStep.current=step;if(!wide)document.getElementById(`step-${step}`)?.focus({preventScroll:true});},[step,wide]);
+
  const courtState=contentState(courtsLoading,courtsError,courts.length);
  const recordingState=contentState(loading,error,days.length);
- function add(){if(!candidate||selectionEnd-selectionStart<1)return;if(conflict){setLastAdded('');setSelectionNotice('');return;}if(hourCandidate){if(cart.length){setSelectionNotice('Para comprar esta hora completa, remova as outras jogadas ou use o botão Hora completa para substituir a seleção.');return;}changeCart([candidate]);setLastAdded(candidateKey);setSelectionNotice('Hora completa identificada automaticamente. Preço: R$ 50,00.');return;}if(cart.length&&mode==='full_hour'){setSelectionNotice('Remova a hora completa antes de adicionar outras jogadas.');return;}if(cart.length>=30){setSelectionNotice('Limite de 30 trechos.');return;}if(lengthSeconds([...cart,candidate])>3600){setSelectionNotice('Limite total de 60 minutos.');return;}changeCart([...cart,candidate].sort((a,b)=>a.start-b.start));setSelectionNotice('Jogada adicionada.');setLastAdded(candidateKey);}
- function fullHour(){if(!selected||duration!==3600||!isFullHour(selected))return;if(cart.length&&!window.confirm('Substituir a seleção atual por esta hora completa?'))return;changeCart([{start:selected.start,end:selected.end}]);setLastAdded(candidateKey);setSelectionNotice('Hora completa selecionada. Preço: R$ 50,00.');setError('');}
- return <><header><div className="brand"><span className="brandIcon">▶</span><span>RE<span className="accent">JOGADA</span></span></div><a className="headerOrders" href="#meus-videos" onClick={()=>setLibraryRequest(n=>n+1)}>Meus vídeos</a></header><main className={cart.length ? "hasCart" : undefined}><section className="hero"><p className="eyebrow">BEACH TENNIS / REPLAY</p><h1>O jogo acaba.<br/><em>O momento fica.</em></h1><p>Encontre sua partida, escolha suas melhores jogadas e monte seu próprio replay.</p></section><section className="courtSection"><div className="sectionTitle"><h2>01. Escolha a quadra</h2><button className="quiet" disabled={courtState!=='ready'||loading} onClick={refreshRecordings}>Atualizar gravações</button></div>{courtState==='loading'?<Skeleton kind="courts" label="Carregando quadras…"/>:courtState==='error'?<Notice kind="error" onRetry={()=>setCourtsRetry(v=>v+1)}>{courtsError}</Notice>:courtState==='empty'?<Notice onRetry={()=>setCourtsRetry(v=>v+1)} retryLabel="Atualizar quadras">Nenhuma quadra disponível no momento.</Notice>:<div className="courts">{courts.map((c,i)=><button key={c.id} className={'court '+(court===c.id?'chosen':'')} aria-pressed={court===c.id} onClick={()=>chooseCourt(c.id)}><svg viewBox="0 0 100 50" aria-hidden="true"><rect x="5" y="5" width="90" height="40" rx="2" fill="none" stroke="currentColor"/><path d="M50 5v40M5 25h90" stroke="currentColor" strokeDasharray="3 3"/><circle cx="28" cy="16" r="2" fill="currentColor"/><circle cx="70" cy="34" r="2" fill="currentColor"/></svg><span>{c.name}</span><small>0{i+1} / REPLAY</small></button>)}</div>}</section><section className="workspace"><div className="panel"><h2>02. Encontre sua partida</h2>{courtState==='loading'?<Skeleton kind="recordings" label="Aguardando quadras…"/>:courtState!=='ready'?<Notice>Selecione uma quadra disponível para encontrar sua partida.</Notice>:recordingState==='loading'?<Skeleton kind="recordings" label="Consultando gravações…"/>:recordingState==='error'?<Notice kind="error" onRetry={refreshRecordings}>{error}</Notice>:recordingState==='empty'?<Notice onRetry={refreshRecordings} retryLabel="Atualizar gravações">Ainda não há gravações nesta quadra. Volte mais tarde ou escolha outra quadra.</Notice>:<><label>Data<select value={day} onChange={e=>setDay(e.target.value)}>{days.map(d=><option key={d} value={d}>{dateLabel(d)}</option>)}</select></label><label>Horário disponível</label><div className="slots">{shown.map(w=><button key={w.start} className={active===w.start?'selected':''} onClick={()=>setActive(w.start)} aria-pressed={active===w.start}>{clock(w.start)} – {clock(w.end)}</button>)}</div><small>Últimas 48 horas • horários estimados da arena (UTC−03)</small></>}{recordingState==='ready'&&selected&&<><ReplaySelection key={`${court}:${selected.start}:${selected.end}:${refresh}`} court={court} window={selected} range={{start:selectionStart,end:selectionEnd}} cart={cart} onRange={r=>setSelection({key:selectionKey,range:r})} requestPreview={(id,start,end,signal,kind)=>api<{url:string;local_url?:string}>(`/api/courts/${id}/preview`,{start:new Date(start).toISOString(),end:new Date(end).toISOString(),...(kind?{kind}:{})},signal)}/>{conflict&&candidateKey!==lastAdded&&<p id="overlap-warning" className="error" role="alert">Este trecho se sobrepõe à seleção de {clock(conflict.start)} a {clock(conflict.end)}. Ajuste os marcadores para não repetir a jogada.</p>}{!conflict&&hourCandidate&&<p className="selectionHint" role="status">Este corte corresponde a uma hora completa e será cobrado como hora inteira (R$ 50,00).</p>}{selectionNotice&&<Notice kind={lastAdded?'success':'info'}>{selectionNotice}</Notice>}<div className="actions"><button className="primary" onClick={add} disabled={!candidate||selectionEnd-selectionStart<1||!!conflict} aria-describedby={conflict&&candidateKey!==lastAdded?"overlap-warning":undefined}>{conflict&&candidateKey===lastAdded?(mode==='full_hour'?'✓ Hora completa adicionada':'✓ Jogada adicionada'):hourCandidate?'Adicionar hora completa · R$ 50':`Adicionar jogada`}</button><button className="secondary" onClick={fullHour} disabled={!selected||!isFullHour(selected)}>Hora completa · R$ 50</button></div>{duration!==3600&&<small>Compra da hora inteira disponível apenas para blocos completos.</small>}</>}</div><aside id="replay-cart" className="panel cart"><p className="eyebrow">SEU REPLAY</p><h2>03. Melhores momentos</h2><p className="muted">R$ 5/minuto · preço proporcional</p>{cartNotice&&<Notice kind="info">{cartNotice}</Notice>}<Cart court={court} cart={cart} mode={mode} recordings={all} onChange={changeCart} requestPreview={(id,start,end,signal)=>api<{url:string;local_url?:string}>(`/api/courts/${id}/preview`,{start:new Date(start).toISOString(),end:new Date(end).toISOString()},signal)}/>{cart.length>0&&mode==='replay'&&<small>O preço considera a duração total. Uma jogada de 30 s custa R$ 2,50.</small>}<div className="total"><span>Duração total</span><strong>{elapsed(lengthSeconds(cart))}</strong><span>Total</span><strong className="price">{cart.length===0?money(0):quote?money(quote.price_cents):'—'}</strong></div>{quoteError&&<Notice kind="error" onRetry={()=>setQuoteRetry(n=>n+1)} retryLabel="Calcular novamente">{quoteError}</Notice>}{cart.length>0&&!quote&&!quoteError&&<small role="status" className="inlineLoading"><span className="lightSpinner" aria-hidden="true"/>Calculando preço…</small>}<Checkout court={court} mode={mode} ranges={requestRanges(cart)} quote={quote} libraryRequest={libraryRequest} payment={payment} onCheckoutVisible={setCheckoutVisible}/></aside></section>{cart.length>0&&<div className={checkoutVisible?"mobileCartBar checkoutInView":"mobileCartBar"}><div className="mobileCartInfo"><strong>{cart.length} {mode==='full_hour'?'hora':cart.length===1?'jogada':'jogadas'} · {elapsed(lengthSeconds(cart))}</strong><small>{quote?money(quote.price_cents):quoteError?'Preço indisponível':'Calculando…'}</small></div><a className="mobileCartLink" href="#replay-cart">Revisar compra <span aria-hidden="true">↓</span></a></div>}</main><footer><div>REJOGADA · Seus melhores momentos</div><details className="siteHelp"><summary>Como funciona?</summary><p>Escolha a quadra, a data e o horário. Consulte as gravações das últimas 48 horas e selecione suas jogadas. Não é necessário criar conta.</p><p>R$ 5,00 por minuto, proporcional à duração. Hora completa: R$ 50,00. O valor é confirmado antes do pagamento.</p><p>Os vídeos comprados ficam disponíveis por 2 horas após ficarem prontos. Guarde seu código ou link privado. Em caso de falha, procure a administração da arena.</p><p>{paymentNotice(payment)}</p></details></footer></>;
+ const added=!!conflict&&candidateKey===lastAdded;
+ const count=mode==='full_hour'?'1 hora':`${cart.length} ${cart.length===1?'jogada':'jogadas'}`;
+ const offer=quote?fullHourOffer(cart,all,quote.price_cents) as Range|null:null;
+ const reachable:Record<Step,boolean>={find:true,cut:!!selected,pay:cart.length>0||orderOpen};
+ const place=selected?`${courts.find(c=>c.id===court)?.name??''} · ${dayLabel(selected.day)}, ${hourLabel(selected).detail||hourLabel(selected).title}`:'';
+
+ return <div className="app" data-step={step}>
+  <header className="topbar">
+   <a className="brand" href="/" aria-label="Rejogada, início"><Mark/><span className="wordmark">RE<b>JOGADA</b></span></a>
+   <nav className="steps" aria-label="Etapas">{(['find','cut','pay'] as Step[]).map(s=><button type="button" key={s} aria-current={step===s&&!(s==='pay'&&libraryOpen)?'step':undefined} disabled={!reachable[s]} onClick={()=>{if(s==='pay')setCloseRequest(n=>n+1);go(s);}}>{stepNames[s]}</button>)}</nav>
+   <button type="button" className="libraryToggle" onClick={()=>setLibraryRequest(n=>n+1)}><Icon name="videos"/><span>Meus vídeos</span></button>
+  </header>
+  <main>
+   <div className="stage">
+    <Finder courts={courts} court={court} days={days} day={day} hours={shown} active={active} loading={courtState!=='ready'||loading} courtsLoading={courtState==='loading'}
+     onCourt={chooseCourt} onDay={setDay} onHour={start=>{setActive(start);go('cut');}} onRefresh={refreshRecordings}/>
+    {(courtState!=='ready'||recordingState!=='ready')&&<div className="stageStatus">
+     {courtState==='loading'?null:courtState==='error'?<Notice kind="error" onRetry={()=>setCourtsRetry(v=>v+1)}>{courtsError}</Notice>:courtState==='empty'?<Notice onRetry={()=>setCourtsRetry(v=>v+1)} retryLabel="Atualizar quadras">Nenhuma quadra disponível no momento.</Notice>
+      :recordingState==='loading'?<Skeleton kind="recordings" label="Consultando gravações…"/>:recordingState==='error'?<Notice kind="error" onRetry={refreshRecordings}>{error}</Notice>
+      :<Notice onRetry={refreshRecordings} retryLabel="Atualizar gravações">Ainda não há gravações nesta quadra. Volte mais tarde ou escolha outra quadra.</Notice>}
+    </div>}
+    {recordingState==='ready'&&selected&&(editing||openedKey===selectionKey)&&<section className="cutter" id="step-cut" tabIndex={-1} aria-label="Cortar jogada">
+     <ReplaySelection key={`${court}:${selected.start}:${selected.end}:${refresh}`} court={court} place={place} window={selected} visible={editing} range={{start:selectionStart,end:selectionEnd}} cart={cart} onRange={r=>setSelection({key:selectionKey,range:r})} onPlace={()=>go('find')} requestPreview={requestPreview}/>
+     <div className="cutActions">
+      {conflict&&!added&&<p id="overlap-warning" className="error" role="alert">Este trecho repete a jogada de {clock(conflict.start)} a {clock(conflict.end)}. Mova o corte para outro momento.</p>}
+      {!conflict&&hourCandidate&&<p className="hint" role="status">O corte cobre uma hora completa e será cobrado como hora inteira (R$ 50,00).</p>}
+      {selectionNotice&&<Notice kind="info">{selectionNotice}</Notice>}
+      <button type="button" className="primary addClip" onClick={add} disabled={!candidate||selectionEnd-selectionStart<1||!!conflict} aria-describedby={conflict&&!added?'overlap-warning':undefined}>{added?(mode==='full_hour'?'✓ Hora completa adicionada':'✓ Jogada adicionada'):hourCandidate?'Adicionar hora completa · R$ 50':'Adicionar jogada'}</button>
+      {isFullHour(selected)&&!hourCandidate&&<button type="button" className="quiet wholeHour" onClick={()=>takeHour(selected)}>Hora completa · R$ 50</button>}
+     </div>
+    </section>}
+   </div>
+   <aside id="step-pay" className="purchase" tabIndex={-1} aria-label="Compra">
+    <Checkout court={court} mode={mode} ranges={requestRanges(cart)} quote={quote} revision={cartRevision} libraryRequest={libraryRequest} closeRequest={closeRequest} payment={payment} wide={wide} onOpen={openOrder} onShow={showPayment}
+     onNew={clear=>{if(clear)changeCart([]);go(!clear&&cart.length&&selected?'cut':'find');}}>
+     <h2>Sua compra</h2>
+     {cartNotice&&<Notice kind="info">{cartNotice}</Notice>}
+     <Cart court={court} cart={cart} mode={mode} recordings={all} onChange={changeCart} onAddMore={()=>go(selected?'cut':'find')} requestPreview={requestPreview}/>
+     {offer&&<div className="offer"><p>A hora completa custa <strong>R$ 50,00</strong> e inclui todas estas jogadas.</p><button type="button" onClick={()=>takeHour(offer)}>Trocar pela hora</button></div>}
+     {cart.length>0&&<div className="total"><span>Total <small>{elapsed(lengthSeconds(cart))} de vídeo</small></span><strong className="price">{quote?money(quote.price_cents):quoteError?'—':<span className="lightSpinner" role="status" aria-label="Calculando preço"/>}</strong></div>}
+     {quoteError&&<Notice kind="error" onRetry={()=>setQuoteRetry(n=>n+1)} retryLabel="Calcular novamente">{quoteError}</Notice>}
+    </Checkout>
+   </aside>
+  </main>
+  {!wide&&step!=='pay'&&cart.length>0&&<div className="mobileCartBar"><div key={cart.length} className="mobileCartInfo"><strong>{quote?money(quote.price_cents):quoteError?'Preço indisponível':'Calculando…'}</strong><small>{count} · {elapsed(lengthSeconds(cart))}</small></div><button type="button" onClick={()=>go('pay')}>Continuar<Icon name="next"/></button></div>}
+  <footer><details className="siteHelp"><summary>Como funciona?</summary>
+   <p>Escolha a quadra e o horário, arraste as pontas para cortar a jogada e pague. As gravações ficam disponíveis por 48 horas, em horários estimados da arena.</p>
+   <p>R$ 5,00 por minuto, proporcional à duração: 30 segundos custam R$ 2,50. Hora completa: R$ 50,00. O valor é confirmado antes do pagamento.</p>
+   <p>O vídeo comprado fica disponível por 2 horas depois de pronto. Guarde seu código ou link privado. Em caso de falha, procure a administração da arena.</p>
+   <p>{paymentNotice(payment)}</p></details></footer>
+ </div>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

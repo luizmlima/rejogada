@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readCart,saveCart,cartMode,validCart,editCart,previewClip,CART_KEY} from './cart.mjs';
+import {readCart,saveCart,cartMode,validCart,editCart,previewClip,fullHourOffer,CART_KEY} from './cart.mjs';
 const t=Date.parse('2026-12-02T22:00:00Z'),r=(a,b)=>({start:t+a*1000,end:t+b*1000});
 const memory=()=>{const data=new Map();return {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};};
 test('cart survives reload and is isolated by court',()=>{const s=memory();saveCart(s,'court01',[r(10,40)]);saveCart(s,'court02',[r(50,80)]);assert.deepEqual(readCart(s,'court01'),[r(10,40)]);assert.deepEqual(readCart(s,'court02'),[r(50,80)]);saveCart(s,'court01',[]);assert.deepEqual(readCart(s,'court01'),[]);assert.deepEqual(readCart(s,'court02'),[r(50,80)]);});
@@ -12,3 +12,13 @@ test('limits reject more than thirty clips, fractional seconds and total over on
 test('cart preview requests exactly the short clip or first aligned page of a long one',()=>{assert.deepEqual(previewClip(r(15,45)),r(15,45));assert.deepEqual(previewClip(r(15,300)),r(15,30));});
 
 test('long previews page only inside the selected clip',()=>{assert.deepEqual(previewClip(r(15,80),t+45000),r(45,60));assert.deepEqual(previewClip(r(15,80),t+75000),r(75,80));assert.deepEqual(previewClip(r(15,20),t+100000),r(19,20));});
+
+test('the full hour is suggested only when it is cheaper and contains every cut',()=>{
+ const hour=Date.parse('2026-12-29T22:00:00Z'),recordings=[{start:hour,end:hour+3600000}];
+ const cuts=[{start:hour,end:hour+660000}];
+ assert.equal(fullHourOffer(cuts,recordings,5500),recordings[0]);
+ assert.equal(fullHourOffer(cuts,recordings,5000),null);
+ assert.equal(fullHourOffer([...cuts,{start:hour+3600000,end:hour+3660000}],recordings,6000),null);
+ assert.equal(fullHourOffer(cuts,[{start:hour,end:hour+3000000}],5500),null);
+ assert.equal(fullHourOffer(recordings,recordings,5000),null);
+});

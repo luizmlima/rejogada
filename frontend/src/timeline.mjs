@@ -18,3 +18,15 @@ export const requestRanges=(ranges)=>ranges.map(r=>({start:iso(r.start),end:iso(
 // Only an exact, uninterrupted clock-hour is eligible for the discounted product.
 export const isFullHour=(range)=>range.end-range.start===3600000 && range.start%3600000===0;
 export const conflictingRange=(ranges,range)=>ranges.find(r=>overlaps(r,range));
+
+const shortDay=new Intl.DateTimeFormat('pt-BR',{timeZone:'UTC',weekday:'short'});
+/** "Hoje", "Ontem" or "sáb. 26/12", always in the arena's calendar. */
+export function dayLabel(day,now=Date.now()){
+  if(day===dateKey(now))return 'Hoje';
+  if(day===dateKey(now-86400000))return 'Ontem';
+  return `${shortDay.format(new Date(`${day}T12:00:00Z`))} ${day.slice(8,10)}/${day.slice(5,7)}`;
+}
+/** A whole clock-hour needs no detail; a partial one states what exists. */
+export function hourLabel(window){
+  return {title:`${Number(window.hour.slice(0,2))}h`,detail:isFullHour(window)?'':`${clock(window.start).slice(0,5)}–${clock(window.end).slice(0,5)}`};
+}

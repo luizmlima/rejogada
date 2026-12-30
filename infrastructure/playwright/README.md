@@ -41,6 +41,13 @@ Casos:
   persistente de horários e logout. Usa outro banco temporário e porta local
   efêmera; não altera os horários, a senha ou o serviço do Dell.
 
+Cenários adicionais, com o mesmo isolamento e build prévio:
+- `checkout_pix.py --report <novo>`: Pix em um toque com provedor sintético,
+  cópia do código, cobrança única e resultado incerto.
+- `interface.py --report <novo>`: alvos de toque, etapas e voltar do sistema,
+  arraste sem prévia extra, atalhos do desktop, renovação automática de links e
+  alertas do painel (estado das câmeras simulado na resposta).
+
 A execução retorna código 1 em caso de falha e continua os casos independentes,
 sempre que o ambiente inicia. O diretório temporário da API é removido ao final.
 A navegação restringe requisições à origem local; isso desabilita cache HTTP do

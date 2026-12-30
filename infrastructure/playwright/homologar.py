@@ -339,6 +339,8 @@ def player_case(page, base, start, report):
     page.wait_for_timeout(500)
     assert len(calls) == count, calls
     page.screenshot(path=report / 'mobile-player.png', full_page=True)
+    # Small screens show one step at a time; the court picker is the first.
+    page.get_by_role('button', name='Encontrar', exact=True).click()
     page.locator('.courts .court').nth(1).click()
     expect(page.get_by_text('Ainda não há gravações nesta quadra.', exact=False)).to_be_visible(timeout=20000)
     expect(video).to_have_count(0)
@@ -363,6 +365,11 @@ def purchase_case(page, base, report, browser, context_args, storage=None):
     assert len(calls) == initial_calls, 'Adicionar ao carrinho solicitou vídeo extra.'
     quality = 'social' if context_args.get('is_mobile') else 'original'
     quality_label = 'Otimizada para redes sociais' if quality == 'social' else 'Alta qualidade'
+    if context_args.get('is_mobile'):
+        expect(page.locator('.mobileCartBar')).to_be_visible()
+        page.locator('.mobileCartBar').get_by_role('button', name='Continuar').click()
+        assert len(calls) == initial_calls, 'Mudar de etapa solicitou vídeo extra.'
+    page.get_by_text('Opções de entrega', exact=False).click()
     page.get_by_label(quality_label, exact=False).check()
     # One stable submit action on all screen sizes. The sticky mobile bar only
     # navigates to the cart and never replaces the checkout button.
@@ -435,8 +442,7 @@ def purchase_case(page, base, report, browser, context_args, storage=None):
         p.get_by_placeholder('Código de recuperação').fill(code)
         p.get_by_role('button', name='Recuperar pedido').click()
         expect(p.get_by_role('heading', name='Disponível para download')).to_be_visible(timeout=20000)
-        # Pedidos prontos já consultam os arquivos automaticamente. O botão
-        # pode mudar para 'Renovar links de download' antes de o teste clicar.
+        # Pedidos prontos consultam os arquivos automaticamente.
         native = p.locator('a.nativeDownload')
         expect(native).to_be_visible(timeout=15000)
         if cloud_testing():
