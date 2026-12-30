@@ -209,6 +209,18 @@ def open_site(page, base):
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 2'), 'Página excede a largura da tela.'
 
 
+def start_cut(page):
+    """Opening the site selects nothing: a cut exists only after this tap."""
+    expect(page.locator('.editorHandle')).to_have_count(0)
+    expect(page.locator('.cartClip')).to_have_count(0)
+    expect(page.locator('.selectionSummary')).to_have_count(0)
+    expect(page.locator('.mobileCartBar')).to_have_count(0)
+    page.get_by_role('button', name='Começar recorte').click()
+    expect(page.locator('.selectionSummary')).to_contain_text('0:30')
+    assert page.evaluate("document.querySelector('.selectionSummary').getBoundingClientRect().right <= document.documentElement.clientWidth"), 'O recorte excede a largura da tela.'
+    expect(page.locator('.cartClip')).to_have_count(0)
+
+
 def video_requests(page):
     requests = []
     def record(request):
@@ -259,6 +271,7 @@ def player_case(page, base, start, report):
         assert transfers, 'Primeiro segmento não foi transferido pelo R2.'
     verify_video_request(calls[0], start, start + timedelta(seconds=30))
     wait_media_property(page, video, "(v) => Math.abs(v.duration - 3600) < .3 && v.buffered.end(v.buffered.length-1) <= 30.1")
+    start_cut(page)
     expect(page.locator('.selectionSummary b')).to_have_text(re.compile(r'R\$\s*2,50'))
     old_src = video.get_attribute('src')
     video.evaluate("(v) => {v.dataset.continuity = 'original';}")
@@ -352,12 +365,13 @@ def player_case(page, base, start, report):
 def purchase_case(page, base, report, browser, context_args, storage=None):
     calls = video_requests(page)
     open_site(page, base)
-    # The new editor opens with a 30-second selection and loads only that block.
+    # The editor opens with nothing selected and loads only the first block.
     wait_media_property(page, page.locator('.replayPlayer video'), "(v) => v.readyState >= 2")
     initial_calls = len(calls)
     assert initial_calls == 1, calls
     a, b = (datetime.fromisoformat(calls[0][k]) for k in ('start', 'end'))
     assert b-a == timedelta(seconds=30), calls
+    start_cut(page)
     page.get_by_role('button', name=re.compile('Adicionar jogada')).click()
     expect(page.locator('.price')).to_have_text(re.compile(r'R\$\s*2,50'))
     expect(page.locator('.cartClip')).to_have_count(1)

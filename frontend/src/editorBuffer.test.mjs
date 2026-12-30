@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {nextEditorBlock,selectedPosition,editorPriceCents,avcCodec,seekSelection,seekBlock,editorBufferTarget,editorEvictBefore} from './editorBuffer.mjs';
+import {nextEditorBlock,selectedPosition,editorPriceCents,avcCodec,seekSelection,startCut,nextWatch,seekBlock,editorBufferTarget,editorEvictBefore} from './editorBuffer.mjs';
 test('initial editor fetch is exactly 30 seconds, including when paused',()=>{
  assert.deepEqual(nextEditorBlock({start:0,end:30},0,[],false,true),{start:0,end:30});
  assert.equal(nextEditorBlock({start:0,end:30},0,[[0,30]],true),null);
@@ -96,4 +96,19 @@ test('buffering, pause or a missing block is never mistaken for the end',()=>{
  assert.equal(finishedCut(cut,45,[[30,60]],true),false);
  assert.equal(finishedCut(cut,59.9,[],true),false);
  assert.equal(finishedCut(cut,20,[[0,20],[30,60]],true),false);
+});
+
+test('a cut starts with 30 seconds from the current moment, only inside the recording',()=>{
+  assert.deepEqual(startCut({start:0,end:30},12,3600),{start:12,end:42});
+  assert.deepEqual(startCut({start:0,end:30},0,3600),{start:0,end:30});
+  assert.deepEqual(startCut({start:3570,end:3600},3590,3600),{start:3570,end:3600});
+  assert.deepEqual(startCut({start:0,end:20},5,20),{start:0,end:20});
+  // Watched to the end: the cut is what was just watched.
+  assert.deepEqual(startCut({start:30,end:60},60,3600),{start:30,end:60});
+});
+test('browsing continues by one 30-second stretch, never past the recording',()=>{
+  assert.equal(nextWatch({start:0,end:30},29,3600),null);
+  assert.deepEqual(nextWatch({start:0,end:30},30,3600),{start:30,end:60});
+  assert.deepEqual(nextWatch({start:0,end:30},30,45),{start:30,end:45});
+  assert.equal(nextWatch({start:3570,end:3600},3600,3600),null);
 });

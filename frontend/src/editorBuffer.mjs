@@ -74,6 +74,19 @@ export function seekSelection(range,position,duration){
   const start=Math.min(at,Math.max(0,duration-BLOCK_SECONDS));
   return {range:{start,end:Math.min(duration,start+BLOCK_SECONDS)},position:at};
 }
+/** The default cut: 30 seconds from the current moment. When the preview has
+ * just finished, keep the stretch that was watched. */
+export function startCut(range,position,duration){
+  if(position>=range.end)return {start:range.start,end:range.end};
+  const start=Math.max(0,Math.min(Math.round(position),duration-BLOCK_SECONDS));
+  return {start,end:Math.min(duration,start+BLOCK_SECONDS)};
+}
+/** Browsing loads 30 seconds per tap: at the end, play goes on to the next ones.
+ * Null while there is still something to play, or at the end of the recording. */
+export function nextWatch(range,position,duration){
+  if(position<range.end||range.end>=duration)return null;
+  return {start:range.end,end:Math.min(duration,range.end+BLOCK_SECONDS)};
+}
 export function seekBlock(range,position){
   const at=Math.max(range.start,Math.min(range.end-1,Math.floor(position)));
   const aligned=Math.floor(at/BLOCK_SECONDS)*BLOCK_SECONDS;

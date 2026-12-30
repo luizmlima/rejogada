@@ -53,6 +53,7 @@ def choose(page, base, posts):
     base_suite.open_site(page, base)
     expect(page.locator('footer')).to_contain_text('Pagamento por Pix.')
     expect(page.locator('body')).not_to_contain_text('Ambiente de teste')
+    base_suite.start_cut(page)
     page.get_by_role('button', name=re.compile('Adicionar jogada')).click()
     page.locator('.mobileCartBar').get_by_role('button', name='Continuar').click()
     submit = page.locator('#arena-checkout-form button[type=submit]')

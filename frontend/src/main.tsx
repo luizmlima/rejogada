@@ -6,10 +6,10 @@ import Checkout from './Checkout';
 import ReplaySelection from './ReplaySelection';
 import Cart from './Cart';
 import Finder,{type Court,type Window} from './Finder';
-import {Icon,Mark} from './icons';
+import {Icon,Mark,Wordmark} from './icons';
 import {Notice,Skeleton} from './Feedback';
 import {contentState,friendlyError} from './feedback.mjs';
-import {cartMode,fullHourOffer,readCart,saveCart} from './cart.mjs';
+import {cartMode,forgetPermanentCarts,fullHourOffer,readCart,saveCart} from './cart.mjs';
 import {fetchPreviewWithRetry} from './previewRetry.mjs';
 import {checkoutConfig,paymentNotice,type PaymentConfig} from './checkout.mjs';
 import {recordingSelection} from './selection.mjs';
@@ -38,16 +38,18 @@ function App(){
  const [courtsLoading,setCourtsLoading]=useState(true),[courtsError,setCourtsError]=useState(''),[courtsRetry,setCourtsRetry]=useState(0);
  const [segments,setSegments]=useState<Segment[]>([]),[day,setDay]=useState(''),[active,setActive]=useState<number|null>(null);
  const [loading,setLoading]=useState(true),[error,setError]=useState(''),[refresh,setRefresh]=useState(0);
- const [selection,setSelection]=useState<{key:string;range:Range|null}>({key:'',range:null});
+ const [selection,setSelection]=useState<{key:string;range:Range|null;cut:boolean}>({key:'',range:null,cut:false});
  const [cart,setCart]=useState<Range[]>([]),[cartNotice,setCartNotice]=useState(''),[cartRevision,setCartRevision]=useState(0);
  const [quoted,setQuoted]=useState<{key:string;value:Quote}|null>(null),[quoteError,setQuoteError]=useState(''),[quoteRetry,setQuoteRetry]=useState(0);
- const [selectionNotice,setSelectionNotice]=useState(''),[lastAdded,setLastAdded]=useState('');
+ const [selectionNotice,setSelectionNotice]=useState('');
  const [libraryRequest,setLibraryRequest]=useState(0),[orderOpen,setOrderOpen]=useState(false),[libraryOpen,setLibraryOpen]=useState(false),[closeRequest,setCloseRequest]=useState(0);
  const [payment,setPayment]=useState<PaymentConfig|null>(null);
  // A single available recording leaves nothing to choose after a court QR code.
  const [directLink,setDirectLink]=useState(false);
  const [openedKey,setOpenedKey]=useState('');
 
+ // The cart lasts for this visit (tab): it survives a reload, not a new session.
+ useEffect(()=>{try{forgetPermanentCarts(localStorage);}catch{/* storage blocked */}},[]);
  // One source for every payment message; retry while the server is unreachable.
  useEffect(()=>{
   let stopped=false,timer=0;
@@ -56,10 +58,10 @@ function App(){
  },[]);
 
  const mode:Mode=cartMode(cart) as Mode;
- function restoreCart(id:string){try{setCart(readCart(localStorage,id));setCartNotice('');}catch{setCart([]);setCartNotice('Não foi possível recuperar a seleção neste aparelho.');}}
+ function restoreCart(id:string){try{setCart(readCart(sessionStorage,id));setCartNotice('');}catch{setCart([]);setCartNotice('Não foi possível recuperar a seleção neste aparelho.');}}
  function changeCart(next:Range[]){
-  setCart(next);setCartRevision(n=>n+1);setSelectionNotice('');setLastAdded('');
-  try{saveCart(localStorage,court,next);setCartNotice('');}catch{setCartNotice('Não foi possível salvar a seleção neste aparelho. Evite fechar a página.');}
+  setCart(next);setCartRevision(n=>n+1);setSelectionNotice('');
+  try{saveCart(sessionStorage,court,next);setCartNotice('');}catch{setCartNotice('Não foi possível salvar a seleção neste aparelho. Evite fechar a página.');}
  }
  const quoteKey=JSON.stringify([court,mode,cart]);
  const quote=quoted?.key===quoteKey?quoted.value:null;
@@ -71,18 +73,19 @@ function App(){
  const selectionKey=selected?JSON.stringify([court,selected.start,selected.end,refresh]):'';
  // Reset synchronously before mounting a new player: an effect would expose
  // the previous recording's range (or the empty state) to its first request.
- if(selection.key!==selectionKey)setSelection({key:selectionKey,range:null});
+ if(selection.key!==selectionKey)setSelection({key:selectionKey,range:null,cut:false});
  const {start:selectionStart,end:selectionEnd}=recordingSelection(selection,selectionKey,duration);
- const candidate=selected?{start:selected.start+selectionStart*1000,end:selected.start+selectionEnd*1000}:null;
+ // Opening a recording selects nothing; the visitor starts a cut explicitly.
+ const cutting=selection.key===selectionKey&&selection.cut;
+ const candidate=selected&&cutting?{start:selected.start+selectionStart*1000,end:selected.start+selectionEnd*1000}:null;
  const conflict=candidate?conflictingRange(cart,candidate):undefined;
  const hourCandidate=!!candidate&&isFullHour(candidate);
- const candidateKey=candidate?`${candidate.start}:${candidate.end}`:'';
  const editing=wide||step==='cut';
  // On small screens no video is requested before an hour is chosen. Once open,
  // the player stays mounted: going to the payment and back downloads nothing.
  if(editing&&selectionKey&&openedKey!==selectionKey)setOpenedKey(selectionKey);
 
- useEffect(()=>{setSelectionNotice('');setLastAdded('');},[selectionStart,selectionEnd,active,court]);
+ useEffect(()=>{setSelectionNotice('');},[selectionStart,selectionEnd,cutting,active,court]);
  useEffect(()=>{
   const c=new AbortController();setCourtsLoading(true);setCourtsError('');
   api<Court[]>('/api/courts',undefined,c.signal).then(items=>{
@@ -114,20 +117,21 @@ function App(){
  function refreshRecordings(){setLoading(true);setError('');setSegments([]);setDay('');setActive(null);setRefresh(v=>v+1);}
  function add(){
   if(!candidate||selectionEnd-selectionStart<1)return;
-  if(conflict){setLastAdded('');setSelectionNotice('');return;}
+  if(conflict){setSelectionNotice('');return;}
   if(hourCandidate){
    if(cart.length){setSelectionNotice('Para comprar esta hora completa, remova as outras jogadas ou use o botão Hora completa para substituir a seleção.');return;}
-   changeCart([candidate]);setLastAdded(candidateKey);tick();return;
+   changeCart([candidate]);tick();return;
   }
   if(cart.length&&mode==='full_hour'){setSelectionNotice('Remova a hora completa antes de adicionar outras jogadas.');return;}
   if(cart.length>=30){setSelectionNotice('Limite de 30 trechos.');return;}
   if(lengthSeconds([...cart,candidate])>3600){setSelectionNotice('Limite total de 60 minutos.');return;}
-  changeCart([...cart,candidate].sort((a,b)=>a.start-b.start));setLastAdded(candidateKey);tick();
+  changeCart([...cart,candidate].sort((a,b)=>a.start-b.start));tick();
  }
+ function stopCut(){setSelection(s=>({...s,cut:false}));}
  function takeHour(hour:Range){
   if(!isFullHour(hour))return;
   if(cart.length&&!window.confirm('Substituir a seleção atual por esta hora completa?'))return;
-  changeCart([{start:hour.start,end:hour.end}]);setLastAdded(`${hour.start}:${hour.end}`);tick();
+  changeCart([{start:hour.start,end:hour.end}]);tick();
  }
  const openOrder=useCallback((open:boolean,library:boolean)=>{setOrderOpen(open);setLibraryOpen(library);},[]);
  const showPayment=useCallback((replace?:boolean)=>go('pay',replace),[go]);
@@ -137,7 +141,9 @@ function App(){
 
  const courtState=contentState(courtsLoading,courtsError,courts.length);
  const recordingState=contentState(loading,error,days.length);
- const added=!!conflict&&candidateKey===lastAdded;
+ // The exact same cut is already in the purchase, whenever it was added.
+ const added=!!conflict&&conflict.start===candidate?.start&&conflict.end===candidate?.end;
+ const hourTaken=mode==='full_hour'&&cart[0]?.start===selected?.start;
  const count=mode==='full_hour'?'1 hora':`${cart.length} ${cart.length===1?'jogada':'jogadas'}`;
  const offer=quote?fullHourOffer(cart,all,quote.price_cents) as Range|null:null;
  const reachable:Record<Step,boolean>={find:true,cut:!!selected,pay:cart.length>0||orderOpen};
@@ -145,7 +151,7 @@ function App(){
 
  return <div className="app" data-step={step}>
   <header className="topbar">
-   <a className="brand" href="/" aria-label="Rejogada, início"><Mark/><span className="wordmark">RE<b>JOGADA</b></span></a>
+   <a className="brand" href="/" aria-label="Rejogada, início"><Mark/><Wordmark/></a>
    <nav className="steps" aria-label="Etapas">{(['find','cut','pay'] as Step[]).map(s=><button type="button" key={s} aria-current={step===s&&!(s==='pay'&&libraryOpen)?'step':undefined} disabled={!reachable[s]} onClick={()=>{if(s==='pay')setCloseRequest(n=>n+1);go(s);}}>{stepNames[s]}</button>)}</nav>
    <button type="button" className="libraryToggle" onClick={()=>setLibraryRequest(n=>n+1)}><Icon name="videos"/><span>Meus vídeos</span></button>
   </header>
@@ -154,27 +160,28 @@ function App(){
     <Finder courts={courts} court={court} days={days} day={day} hours={shown} active={active} loading={courtState!=='ready'||loading} courtsLoading={courtState==='loading'}
      onCourt={chooseCourt} onDay={setDay} onHour={start=>{setActive(start);go('cut');}} onRefresh={refreshRecordings}/>
     {(courtState!=='ready'||recordingState!=='ready')&&<div className="stageStatus">
-     {courtState==='loading'?null:courtState==='error'?<Notice kind="error" onRetry={()=>setCourtsRetry(v=>v+1)}>{courtsError}</Notice>:courtState==='empty'?<Notice onRetry={()=>setCourtsRetry(v=>v+1)} retryLabel="Atualizar quadras">Nenhuma quadra disponível no momento.</Notice>
+     {courtState==='loading'?null:courtState==='error'?<Notice kind="error" onRetry={()=>setCourtsRetry(v=>v+1)}>{courtsError}</Notice>:courtState==='empty'?<Notice onRetry={()=>setCourtsRetry(v=>v+1)} retryLabel="Atualizar quadras"><strong>Nenhuma quadra disponível no momento.</strong></Notice>
       :recordingState==='loading'?<Skeleton kind="recordings" label="Consultando gravações…"/>:recordingState==='error'?<Notice kind="error" onRetry={refreshRecordings}>{error}</Notice>
-      :<Notice onRetry={refreshRecordings} retryLabel="Atualizar gravações">Ainda não há gravações nesta quadra. Volte mais tarde ou escolha outra quadra.</Notice>}
+      :<Notice onRetry={refreshRecordings} retryLabel="Atualizar gravações"><strong>Ainda não há gravações nesta quadra.</strong> Volte mais tarde ou escolha outra.</Notice>}
     </div>}
     {recordingState==='ready'&&selected&&(editing||openedKey===selectionKey)&&<section className="cutter" id="step-cut" tabIndex={-1} aria-label="Cortar jogada">
-     <ReplaySelection key={`${court}:${selected.start}:${selected.end}:${refresh}`} court={court} place={place} window={selected} visible={editing} range={{start:selectionStart,end:selectionEnd}} cart={cart} onRange={r=>setSelection({key:selectionKey,range:r})} onPlace={()=>go('find')} requestPreview={requestPreview}/>
-     <div className="cutActions">
+     <ReplaySelection key={`${court}:${selected.start}:${selected.end}:${refresh}`} court={court} place={place} window={selected} visible={editing} range={{start:selectionStart,end:selectionEnd}} cart={cart} cutting={cutting} onRange={r=>setSelection({key:selectionKey,range:r,cut:true})} onMove={r=>{if(r.start!==selectionStart||r.end!==selectionEnd)setSelection({key:selectionKey,range:r,cut:cutting&&!added});}} onPlace={()=>go('find')} requestPreview={requestPreview} actions={begin=><div className="cutActions">
       {conflict&&!added&&<p id="overlap-warning" className="error" role="alert">Este trecho repete a jogada de {clock(conflict.start)} a {clock(conflict.end)}. Mova o corte para outro momento.</p>}
       {!conflict&&hourCandidate&&<p className="hint" role="status">O corte cobre uma hora completa e será cobrado como hora inteira (R$ 50,00).</p>}
       {selectionNotice&&<Notice kind="info">{selectionNotice}</Notice>}
-      <button type="button" className="primary addClip" onClick={add} disabled={!candidate||selectionEnd-selectionStart<1||!!conflict} aria-describedby={conflict&&!added?'overlap-warning':undefined}>{added?(mode==='full_hour'?'✓ Hora completa adicionada':'✓ Jogada adicionada'):hourCandidate?'Adicionar hora completa · R$ 50':'Adicionar jogada'}</button>
-      {isFullHour(selected)&&!hourCandidate&&<button type="button" className="quiet wholeHour" onClick={()=>takeHour(selected)}>Hora completa · R$ 50</button>}
-     </div>
+      {!cutting?<button type="button" className="primary" onClick={begin}><Icon name="cut"/>Começar recorte</button>
+       :<button type="button" className="primary addClip" onClick={add} disabled={!candidate||selectionEnd-selectionStart<1||!!conflict} aria-describedby={conflict&&!added?'overlap-warning':undefined}>{added?(mode==='full_hour'?'✓ Hora completa adicionada':'✓ Jogada adicionada'):hourCandidate?'Adicionar hora completa · R$ 50':'Adicionar jogada'}</button>}
+      {cutting?<button type="button" className="quiet" onClick={stopCut}>{added?'Procurar outra jogada':'Descartar recorte'}</button>
+       :isFullHour(selected)&&(hourTaken?<p className="hint" role="status">✓ Hora completa na sua compra</p>:<button type="button" className="quiet wholeHour" onClick={()=>takeHour(selected)}>Levar a hora completa · R$ 50</button>)}
+     </div>}/>
     </section>}
    </div>
    <aside id="step-pay" className="purchase" tabIndex={-1} aria-label="Compra">
     <Checkout court={court} mode={mode} ranges={requestRanges(cart)} quote={quote} revision={cartRevision} libraryRequest={libraryRequest} closeRequest={closeRequest} payment={payment} wide={wide} onOpen={openOrder} onShow={showPayment}
      onNew={clear=>{if(clear)changeCart([]);go(!clear&&cart.length&&selected?'cut':'find');}}>
-     <h2>Sua compra</h2>
+     <div className="purchaseHead"><h2>Sua compra</h2>{cart.length>0&&<span>{count}</span>}</div>
      {cartNotice&&<Notice kind="info">{cartNotice}</Notice>}
-     <Cart court={court} cart={cart} mode={mode} recordings={all} onChange={changeCart} onAddMore={()=>go(selected?'cut':'find')} requestPreview={requestPreview}/>
+     <Cart court={court} cart={cart} mode={mode} recordings={all} onChange={changeCart} onAddMore={()=>{stopCut();go(selected?'cut':'find');}} requestPreview={requestPreview}/>
      {offer&&<div className="offer"><p>A hora completa custa <strong>R$ 50,00</strong> e inclui todas estas jogadas.</p><button type="button" onClick={()=>takeHour(offer)}>Trocar pela hora</button></div>}
      {cart.length>0&&<div className="total"><span>Total <small>{elapsed(lengthSeconds(cart))} de vídeo</small></span><strong className="price">{quote?money(quote.price_cents):quoteError?'—':<span className="lightSpinner" role="status" aria-label="Calculando preço"/>}</strong></div>}
      {quoteError&&<Notice kind="error" onRetry={()=>setQuoteRetry(n=>n+1)} retryLabel="Calcular novamente">{quoteError}</Notice>}
@@ -183,7 +190,7 @@ function App(){
   </main>
   {!wide&&step!=='pay'&&cart.length>0&&<div className="mobileCartBar"><div key={cart.length} className="mobileCartInfo"><strong>{quote?money(quote.price_cents):quoteError?'Preço indisponível':'Calculando…'}</strong><small>{count} · {elapsed(lengthSeconds(cart))}</small></div><button type="button" onClick={()=>go('pay')}>Continuar<Icon name="next"/></button></div>}
   <footer><details className="siteHelp"><summary>Como funciona?</summary>
-   <p>Escolha a quadra e o horário, arraste as pontas para cortar a jogada e pague. As gravações ficam disponíveis por 48 horas, em horários estimados da arena.</p>
+   <p>Escolha a quadra e o horário, comece um recorte de 30 segundos, ajuste as pontas e adicione a jogada. Nada entra na compra sem esse toque. As gravações ficam disponíveis por 48 horas, em horários estimados da arena.</p>
    <p>R$ 5,00 por minuto, proporcional à duração: 30 segundos custam R$ 2,50. Hora completa: R$ 50,00. O valor é confirmado antes do pagamento.</p>
    <p>O vídeo comprado fica disponível por 2 horas depois de pronto. Guarde seu código ou link privado. Em caso de falha, procure a administração da arena.</p>
    <p>{paymentNotice(payment)}</p></details></footer>

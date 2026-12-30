@@ -38,7 +38,7 @@ export default function Cart({court,cart,recordings,mode,onChange,onAddMore,requ
    intended.current=false;playing.current=false;resume.current=offset;setError('Não foi possível reproduzir esta prévia.');
  }
  function retryMedia(r:Range){if(part){recovery.current.reset();void watch(r,part.start,{page:part,offset:resume.current??0});}else void watch(r);}
- if(!cart.length)return <p className="cartEmpty">Suas jogadas aparecem aqui. Corte um trecho do vídeo e toque em Adicionar jogada.</p>;
+ if(!cart.length)return <div className="cartEmpty"><strong>Nenhuma jogada ainda</strong><p>Encontre o momento no vídeo e comece um recorte. Ele só entra na compra quando você adicionar.</p><dl><dt>Por minuto</dt><dd>R$ 5,00</dd><dt>Hora completa</dt><dd>R$ 50,00</dd></dl></div>;
  return <><div className="cartClips">{cart.map((r,i)=>{
    const recording=recordings.find(w=>w.start<=r.start&&w.end>=r.end);
    const candidate=editing===r.start&&draft&&recording?editCart(cart,i,draft,recording):null;

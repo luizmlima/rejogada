@@ -9,6 +9,11 @@ export function validCart(ranges,mode){
  return mode==='full_hour'?ranges.length===1&&isFullHour(ranges[0]):!(ranges.length===1&&isFullHour(ranges[0]));
 }
 export function cartMode(ranges){return ranges.length===1&&isFullHour(ranges[0])?'full_hour':'replay';}
+/** Selections used to be permanent and reappeared on a later visit. Orders live
+ * under another key and are never touched. */
+export function forgetPermanentCarts(storage){
+ try{for(let i=storage.length-1;i>=0;i--){const key=storage.key(i);if(key?.startsWith(CART_KEY+':'))storage.removeItem(key);}}catch{/* storage unavailable */}
+}
 export function readCart(storage,court){
  const raw=storage.getItem(CART_KEY+':'+court);
  if(raw===null)return [];

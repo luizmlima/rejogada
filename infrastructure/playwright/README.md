@@ -51,7 +51,8 @@ Cenários adicionais, com o mesmo isolamento e build prévio:
   pedido (conferir, editar, cancelar, remover e repor), preço total, entrega
   compilada, individual e ambas, duas qualidades, duração por FFprobe,
   decodificação completa por FFmpeg e conferência do trecho entregue. Os dois
-  formatos juntos cobrem as seis combinações. Leva alguns minutos em CPU.
+  formatos juntos cobrem as seis combinações. Leva alguns minutos em CPU;
+  `--delivery combined|individual|both` separa as partes.
   `--previews-only --dist <build>` compara as prévias com outra versão do site.
 
 A execução retorna código 1 em caso de falha e continua os casos independentes,

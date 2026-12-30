@@ -26,6 +26,14 @@ Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmen
 - Backend, contrato da API e CSP não foram alterados. Pausar logo após reproduzir deixou de exibir um erro falso de prévia.
 - Resultados em ambiente isolado: 525 testes Python, 122 testes JavaScript, build, Playwright 4/4, `checkout_pix.py` e `interface.py` aprovados. `multiplas.py` aprovado em celular e desktop: três recortes por pedido, três formas de entrega, duas qualidades e 16 arquivos conferidos; mesmas 5 prévias da versão anterior (`a2ffd55`) para as mesmas ações. Safari/iPhone, Android, compartilhamento nativo e vibração físicos não foram testados.
 
+## Refinamento visual final (30/12/2026)
+
+- Abertura sem nada selecionado: o editor abria com um recorte de 30 s (R$ 2,50) já marcado e o carrinho ficava salvo no aparelho entre visitas. Agora o recorte de 30 s começa em "Começar recorte" e só entra na compra em "Adicionar jogada". O carrinho vale para a sessão da aba e resiste a recarregar; seleções antigas salvas são descartadas. Pedidos, links e códigos de recuperação continuam no aparelho.
+- Sem recorte ativo, cada toque em reproduzir avança no máximo 30 s, com um bloco por toque.
+- Marca, tipografia de títulos (recorte da Archivo, licença SIL OFL, 7,8 KB servidos pelo próprio site), cards das quadras, régua e alças do editor, compra, download, estados vazios e de carregamento e painel. No desktop a partir de 1280 px, quadras e horários ocupam uma coluna própria.
+- Backend Python, API, preços, Pix e CSP não foram alterados. No painel, somente HTML da marca e CSS.
+- Resultados em ambiente isolado: 525 testes Python, 125 testes JavaScript, build, Playwright 4/4, `checkout_pix.py`, `interface.py` (inclui sessão nova) e `multiplas.py` em celular e desktop. Mesmas 5 prévias de antes para as mesmas ações de carrinho. Aparelhos físicos e VAAPI não foram testados.
+
 ## Pendências
 
 - Confirmar bloqueio HTTP de novos downloads do pedido estornado, e configuração efetiva de duas lanes. Gate de novas cobranças e conciliação local confirmados. Intenções de Pix falhas/ambíguas em revisão não devem ser apagadas nem liberadas sem confirmação do provedor.

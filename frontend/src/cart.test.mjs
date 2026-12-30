@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readCart,saveCart,cartMode,validCart,editCart,previewClip,fullHourOffer,CART_KEY} from './cart.mjs';
+import {readCart,saveCart,cartMode,validCart,editCart,previewClip,fullHourOffer,forgetPermanentCarts,CART_KEY} from './cart.mjs';
 const t=Date.parse('2026-12-02T22:00:00Z'),r=(a,b)=>({start:t+a*1000,end:t+b*1000});
 const memory=()=>{const data=new Map();return {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};};
 test('cart survives reload and is isolated by court',()=>{const s=memory();saveCart(s,'court01',[r(10,40)]);saveCart(s,'court02',[r(50,80)]);assert.deepEqual(readCart(s,'court01'),[r(10,40)]);assert.deepEqual(readCart(s,'court02'),[r(50,80)]);saveCart(s,'court01',[]);assert.deepEqual(readCart(s,'court01'),[]);assert.deepEqual(readCart(s,'court02'),[r(50,80)]);});
@@ -21,4 +21,12 @@ test('the full hour is suggested only when it is cheaper and contains every cut'
  assert.equal(fullHourOffer([...cuts,{start:hour+3600000,end:hour+3660000}],recordings,6000),null);
  assert.equal(fullHourOffer(cuts,[{start:hour,end:hour+3000000}],5500),null);
  assert.equal(fullHourOffer(recordings,recordings,5000),null);
+});
+
+test('selections kept permanently by earlier versions are forgotten, orders are not',()=>{
+  const data=new Map([['arena-replay.cart.v1:court01','x'],['arena-replay.order','keep'],['arena-replay.cart.v1:court02','x'],['other','keep']]);
+  const storage={get length(){return data.size;},key:i=>[...data.keys()][i]??null,removeItem:k=>data.delete(k)};
+  forgetPermanentCarts(storage);
+  assert.deepEqual([...data.keys()],['arena-replay.order','other']);
+  forgetPermanentCarts({get length(){throw new Error('blocked');}});
 });

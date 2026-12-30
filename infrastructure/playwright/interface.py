@@ -32,6 +32,7 @@ def mobile(page, base, report):
       .map(e => [e.getAttribute('aria-label') || e.innerText, e.getBoundingClientRect()])
       .filter(([, b]) => b.width && (b.width < 43.5 || b.height < 43.5)).map(([n, b]) => [n, b.width, b.height])""")
     assert not small, f'Alvos de toque menores que 44px: {small}'
+    suite.start_cut(page)
     end = page.get_by_role('slider', name='Fim da jogada')
     box = end.bounding_box()
     y = box['y'] + box['height'] / 2
@@ -84,14 +85,61 @@ def mobile(page, base, report):
     assert not errors, errors
 
 
+def session(page, base, report):
+    """A visit starts empty; the purchase survives a reload, not a new session."""
+    calls, errors = ready(page, base)
+    old = page.evaluate("""() => {
+      const now = new Date().toISOString();
+      localStorage.setItem('arena-replay.cart.v1:court01', JSON.stringify([{start: now, end: now}]));
+      localStorage.setItem('unrelated', 'keep');
+      return Object.keys(localStorage).length;
+    }""")
+    page.reload()
+    suite.wait_media_property(page, page.locator('.replayPlayer video'), '(v) => v.readyState >= 2')
+    assert page.evaluate('Object.keys(localStorage)') == ['unrelated'], old
+    page.screenshot(path=report / 'sessao-nova.png')
+    # Browsing: playback stops after the loaded 30 seconds; another tap plays
+    # the next ones with a single request, and still nothing is selected.
+    video, count = page.locator('.replayPlayer video'), len(calls)
+    page.get_by_role('button', name='Reproduzir', exact=True).click()
+    suite.wait_media_property(page, video, '(v) => !v.paused && v.currentTime > .1')
+    video.evaluate('(v) => {v.currentTime = 29.2;}')
+    suite.wait_media_property(page, video, '(v) => v.paused && v.currentTime >= 29.8', timeout=10000)
+    page.wait_for_timeout(500)
+    assert len(calls) == count, 'Assistir sem recorte pediu vídeo além dos 30 s.'
+    page.get_by_role('button', name='Reproduzir', exact=True).click()
+    suite.wait_media_property(page, video, '(v) => !v.paused && v.currentTime > 30.3', timeout=30000)
+    page.get_by_role('button', name='Pausar', exact=True).click()
+    assert len(calls) == count + 1, calls
+    suite.start_cut(page)
+    page.get_by_role('button', name='Descartar recorte').click()
+    suite.start_cut(page)
+    page.get_by_role('button', name=re.compile('Adicionar jogada')).click()
+    expect(page.locator('.cartClip')).to_have_count(1)
+    page.reload()
+    expect(page.locator('.cartClip')).to_have_count(1)
+    expect(page.locator('.price')).to_have_text(re.compile(r'2,50'))
+    expect(page.locator('.editorHandle')).to_have_count(0)
+    other = page.context.new_page()
+    suite.open_site(other, base)
+    expect(other.get_by_text('Nenhuma jogada ainda')).to_be_visible()
+    suite.start_cut(other)
+    assert not errors, errors
+
+
 def desktop(page, base, report):
     calls, errors = ready(page, base)
-    expect(page.get_by_role('button', name=re.compile('Adicionar jogada'))).to_be_in_viewport(ratio=1)
+    expect(page.get_by_role('button', name='Começar recorte')).to_be_in_viewport(ratio=1)
     start = page.get_by_role('slider', name='Início da jogada')
     for _ in range(2):
         page.keyboard.press('Shift+ArrowRight')
+    expect(start).to_have_count(0)
+    # The first I starts a 30-second cut at the current moment; the next adjusts it.
     page.keyboard.press('i')
     expect(start).to_have_attribute('aria-valuenow', '10')
+    expect(page.get_by_role('slider', name='Fim da jogada')).to_have_attribute('aria-valuenow', '40')
+    expect(page.get_by_role('button', name=re.compile('Adicionar jogada'))).to_be_in_viewport(ratio=1)
+    expect(page.locator('.cartClip')).to_have_count(0)
     page.keyboard.press('ArrowRight'); page.keyboard.press('Shift+ArrowRight'); page.keyboard.press('o')
     expect(page.get_by_role('slider', name='Fim da jogada')).to_have_attribute('aria-valuenow', '16')
     page.keyboard.press('Space')
@@ -162,6 +210,8 @@ def main():
             print('OK interface-mobile', flush=True)
             desktop(page(base, viewport={'width': 1440, 'height': 900}), base, args.report)
             print('OK interface-desktop', flush=True)
+            session(page(base, viewport={'width': 1280, 'height': 800}), base, args.report)
+            print('OK interface-sessao', flush=True)
         storage, password = Path(tmp) / 'admin', uuid4().hex
         suite.provision(storage, password)
         with suite.server(storage, dist, admin=True) as base:

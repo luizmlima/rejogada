@@ -87,10 +87,17 @@ class Site:
         self.go('Cortar')
         before = len(self.previews)
         seek = self.page.get_by_role('slider', name='Buscar horário na gravação')
-        here = [int(self.page.locator(f'.editorHandle-{w}').get_attribute('aria-valuenow')) for w in ('start', 'end')]
-        if not here[0] <= wanted[0] < here[1]:
+        def handles():
+            return [int(h.get_attribute('aria-valuenow')) for h in self.page.locator('.editorHandle').all()]
+        here = handles() or [int(seek.input_value())] * 2
+        if here[0] != wanted[0] and not here[0] <= wanted[0] < here[1]:
             seek.fill(str(wanted[0]))
             self.settle()
+        # Nothing is selected until asked; earlier versions opened with a cut.
+        begin = self.page.get_by_role('button', name='Começar recorte')
+        if begin.count():
+            begin.click()
+        here = handles()
         moved = len(self.previews)
         assert moved - before <= 1, 'Buscar um horário pediu mais de um bloco.'
         # Shrink or grow the end first so the handles never collide.
@@ -253,6 +260,7 @@ def main():
     parser.add_argument('--device', choices=list(PURCHASES), required=True)
     parser.add_argument('--dist', type=Path, default=suite.ROOT / 'frontend' / 'dist')
     parser.add_argument('--previews-only', action='store_true')
+    parser.add_argument('--delivery', choices=list(DELIVERIES), help='Only this delivery, to run the parts side by side')
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
     args.report.mkdir(parents=True)
@@ -272,7 +280,7 @@ def main():
                 result['cart'] = cart_steps(site, args.report, name)
                 print(f'OK {name}: carrinho', flush=True)
                 orders = []
-                for delivery, quality in [] if args.previews_only else PURCHASES[name]:
+                for delivery, quality in [] if args.previews_only else [p for p in PURCHASES[name] if args.delivery in (None, p[0])]:
                     if orders:
                         page.get_by_role('button', name='Fazer nova compra').click()
                         expect(page.locator('.cartClip')).to_have_count(0)
