@@ -58,6 +58,20 @@ cancellation, deletion, reprocessing, real payment or price editing is added.
 Disk numbers use decimal GB from the API's byte fields. Last segment is not live
 camera connectivity. The existing SQLite orders and media are not replaced.
 
+## Pending refunds and uncertain charges
+
+The Operations view lists unsettled money, oldest first, with source (simulated,
+sandbox Pix, real Pix) and the recommended action. `Reembolso na fila` and
+`Reembolso solicitado` are automatic. A refund becomes `review` when the provider
+no longer reports a refundable payment, or 30 minutes after submission without
+confirmation. It is never submitted twice; the system keeps checking by GET every
+10 minutes, so a refund completed in the Mercado Pago panel is recognized without
+editing the database. Uncertain charges are listed from the start and require
+action after 35 minutes. The panel cannot approve, cancel or refund.
+
+The banner states the environment from the ledger: production once the API has run
+with production Pix credentials on this database, test otherwise.
+
 ## Validation
 Check public `/admin` and `/api/admin/overview` return 404; private APIs reject
 unauthenticated access. Test password-only login, logout, filters and details, valid

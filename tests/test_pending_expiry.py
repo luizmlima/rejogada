@@ -13,11 +13,11 @@ from test_storage_manager import NOW, session
 
 
 @pytest.mark.parametrize('created,deadline', [
-    ('2026-12-01T18:00:00-03:00', '2026-12-02T07:00:00+00:00'),
-    ('2026-12-02T00:00:00-03:00', '2026-12-02T07:00:00+00:00'),
-    ('2026-12-02T03:59:59-03:00', '2026-12-02T07:00:00+00:00'),
-    ('2026-12-02T04:00:00-03:00', '2026-12-03T07:00:00+00:00'),
-    ('2026-12-02T23:59:59+00:00', '2026-12-03T07:00:00+00:00'),
+    ('2026-12-01T18:00:00-03:00', '2026-12-01T21:30:00+00:00'),
+    ('2026-12-02T00:00:00-03:00', '2026-12-02T03:30:00+00:00'),
+    ('2026-12-02T03:59:59-03:00', '2026-12-02T07:29:59+00:00'),
+    ('2026-12-02T04:00:00-03:00', '2026-12-02T07:30:00+00:00'),
+    ('2026-12-02T23:59:59+00:00', '2026-12-03T00:29:59+00:00'),
 ])
 def test_deadline(created, deadline):
     assert payment_deadline(created).isoformat() == deadline
@@ -37,7 +37,7 @@ def create_order(root, start, created, status='pending_payment'):
 def test_expiry_boundary_and_dry_run(tmp_path):
     old, start = session(tmp_path, 8)
     cutoff = NOW.replace(hour=7)
-    store, identifier, token = create_order(tmp_path, start, cutoff-timedelta(hours=2))
+    store, identifier, token = create_order(tmp_path, start, cutoff-timedelta(minutes=30))
     with store.connection() as db:
         row = db.execute('SELECT * FROM orders').fetchone()
     assert store.public(row, now=cutoff-timedelta(microseconds=1))['status']=='pending_payment'

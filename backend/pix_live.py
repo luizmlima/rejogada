@@ -9,12 +9,10 @@ import logging
 import os
 import re
 import sqlite3
-from threading import Lock
 from urllib.parse import urlencode
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from backend.pix_sandbox import MercadoPagoSandbox, PixError, PixService
-from backend.orders import payment_deadline
 
 LOG = logging.getLogger(__name__)
 LIVE_ORDER = re.compile(r'ORD(?!TST)[A-Z0-9]{1,100}')
@@ -120,8 +118,6 @@ class LivePixService(PixService):
 
     def __init__(self, store, provider):
         self.live_identity = provider.identity
-        self._notification_lock = Lock()
-        self._notified = set()
         self._checked = {}
         self._searched = {}
         super().__init__(store, provider)
@@ -144,13 +140,10 @@ class LivePixService(PixService):
     def create_provider(self, oid, cents, email):
         return self.provider.create(oid, cents, email)
 
-    def expires(self, row):
-        return min(payment_deadline(row['created_at']), datetime.fromisoformat(row['started_at']) + timedelta(minutes=30))
-
     def notification(self, provider_id):
         # Called only after HMAC validation. Do not trust the unsigned JSON body.
         # Bound work even if the provider resends a large number of events.
-        with self._notification_lock:
+        with self._state_lock:
             if len(self._notified) < 300:
                 self._notified.add(provider_id)
         self._wake.set()
@@ -158,9 +151,10 @@ class LivePixService(PixService):
     def reconcile(self):
         # An authenticated event can recover a create whose response was lost.
         # Never bind a notification to an order without the stored local intent.
-        with self._notification_lock:
-            notified = self._notified
-            self._notified = set()
+        self.settle_interrupted()
+        notified = self._take_notified()
+        # Buyers waiting on a confirmed event come before any periodic work.
+        self.sweep(notified, only_priority=True)
         for provider_id in notified:
             try:
                 with self.store.connection() as db:
@@ -183,7 +177,7 @@ class LivePixService(PixService):
             except (PixError, OSError, ValueError, KeyError, TypeError, sqlite3.IntegrityError):
                 LOG.warning('Live Pix notification requires review')
         self.reconcile_unbound()
-        super().reconcile()
+        self.sweep(skip=notified)
         self.reconcile_delivered()
 
     def reconcile_unbound(self):
@@ -196,6 +190,8 @@ class LivePixService(PixService):
         self._searched = {k:v for k,v in self._searched.items() if k in active}
         due = [r for r in rows if self._searched.get(r['order_id'],0)<=now]
         for row in due[:3]:
+            if self._interrupted():
+                break
             self._searched[row['order_id']]=now+60
             try:
                 found=self.provider.find_reference(row['order_id'],row['started_at'])
@@ -218,6 +214,8 @@ class LivePixService(PixService):
         self._checked = {k:v for k,v in self._checked.items() if k in active}
         due = [r for r in rows if self._checked.get(r['id'], 0) <= now.timestamp()]
         for row in due[:10]:
+            if self._interrupted():
+                break
             self._checked[row['id']] = now.timestamp()+60
             try:
                 data = self.provider.get(row['provider_id'])

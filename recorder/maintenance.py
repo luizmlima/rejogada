@@ -4,7 +4,7 @@ import argparse
 import logging
 import os
 import signal
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from threading import Event

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createPreviewSession,releaseVideo,containsPreview} from './previewSession.mjs';
+import {createPreviewSession,releaseVideo} from './previewSession.mjs';
 test('switching players stops old transfer, not new owner',()=>{
  const session=createPreviewSession(),a=Symbol(),b=Symbol(),events=[];
  session.claim(a,()=>{events.push('a');session.release(a);});
@@ -16,9 +16,6 @@ test('native media cancellation detaches source and resets resource once',()=>{
  const calls=[];let src=true;
  const media={pause:()=>calls.push('pause'),hasAttribute:()=>src,removeAttribute:()=>{src=false;calls.push('remove');},load:()=>calls.push('load')};
  releaseVideo(media);releaseVideo(media);releaseVideo(null);assert.deepEqual(calls,['pause','remove','load','pause']);
-});
-test('reuse only if loaded interval contains entire request',()=>{
- const clip={start:20,end:50};assert.equal(containsPreview(clip,{start:25,end:40}),true);assert.equal(containsPreview(clip,{start:20,end:50}),true);assert.equal(containsPreview(clip,{start:19,end:50}),false);assert.equal(containsPreview(clip,{start:20,end:51}),false);assert.equal(containsPreview(null,clip),false);
 });
 
 test('sequential preview pages are requested only on playback completion',async()=>{
@@ -58,23 +55,12 @@ test('alignment uses absolute timestamps even with a partial recording window',a
  assert.deepEqual(reusablePreviewPage({start:t+13000,end:t+93000},t+13000,30000,1000),{start:t+13000,end:t+30000});
 });
 
-test('browse seeks within current media reuse it without needing a whole extra page',async()=>{
- const {canBrowseSeek}=await import('./previewSession.mjs');
- const page={start:12,end:42};
- assert.equal(canBrowseSeek(page,12),true);
- assert.equal(canBrowseSeek(page,41),true);
- assert.equal(canBrowseSeek(page,42),false);
- assert.equal(canBrowseSeek(page,11),false);
- assert.equal(canBrowseSeek(page,NaN),false);
- assert.equal(canBrowseSeek(null,12),false);
-});
-
  test('browsing continues past purchase markers but explicit clip playback stops',async()=>{
- const {recordingPlaybackBounds,nextPreviewPage}=await import('./previewSession.mjs');
+ const {nextPreviewPage}=await import('./previewSession.mjs');
  const range={start:0,end:24},page={start:0,end:24};
- assert.deepEqual(nextPreviewPage(page,recordingPlaybackBounds(false,range,3600),true,30),{start:24,end:54});
- assert.equal(nextPreviewPage(page,recordingPlaybackBounds(true,range,3600),true,30),null);
- assert.equal(nextPreviewPage(page,recordingPlaybackBounds(false,range,3600),false,30),null);
+ assert.deepEqual(nextPreviewPage(page,{start:0,end:3600},true,30),{start:24,end:54});
+ assert.equal(nextPreviewPage(page,range,true,30),null);
+ assert.equal(nextPreviewPage(page,{start:0,end:3600},false,30),null);
  const longer={start:0,end:65};
- assert.deepEqual(nextPreviewPage({start:30,end:60},recordingPlaybackBounds(true,longer,3600),true,30),{start:60,end:65});
+ assert.deepEqual(nextPreviewPage({start:30,end:60},longer,true,30),{start:60,end:65});
  });

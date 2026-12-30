@@ -15,6 +15,9 @@ from backend.public_security import PREVIEW_TTL_SECONDS, private_file
 log = logging.getLogger(__name__)
 # Change this version when the watermark/filter/encoding semantics change.
 PROFILE_VERSION = 'protected-preview-v4-fragmented'
+# Longer than any playback of a 60-second block, including retries.
+EVICTION_GRACE_SECONDS = 15 * 60
+EVICTION_LOW_WATERMARK = 0.9
 PROFILE_SETTINGS = ('ARENA_PREVIEW_BITRATE_KBPS', 'ARENA_VIDEO_ENCODER',
                     'ARENA_VAAPI_PREVIEW_RATE_CONTROL', 'ARENA_VAAPI_PREVIEW_QP',
                     'ARENA_VAAPI_DEVICE', 'ARENA_PREVIEW_SINGLE_PASS', 'ARENA_STREAM_COPY',
@@ -37,6 +40,57 @@ class PreviewCache:
         self.max_entries = max_entries
         self.lock = RLock()
         self.entries: OrderedDict[tuple, UUID] = OrderedDict()
+        self.used: OrderedDict[UUID, float] = OrderedDict()
+
+    def touch(self, identifier):
+        """Record actual use; the file mtime stays the origin of its 24h TTL."""
+        with self.lock:
+            self.used[identifier] = time.time()
+            self.used.move_to_end(identifier)
+            while len(self.used) > self.max_entries:
+                self.used.popitem(last=False)
+
+    def reclaim(self, limit, *, expired_only=False):
+        """Free disposable previews. Caller holds the preview lock.
+
+        Expired files go first, then the least recently used, down to a low
+        watermark so that a full cache does not evict on every request. Files
+        used within the grace period may still be playing and are never removed.
+        Only regular files with a preview name are considered.
+        """
+        now = time.time()
+        if self.directory.is_symlink() or self.directory.parent.is_symlink():
+            return 0
+        expired, idle, total = [], [], 0
+        for path in self.directory.iterdir():
+            if path.is_symlink() or not path.is_file():
+                continue
+            stat = path.stat()
+            total += stat.st_size
+            if path.suffix not in ('.mp4', '.jpg'):
+                continue
+            try:
+                identifier = UUID(path.stem)
+            except ValueError:
+                continue
+            with self.lock:
+                last = max(stat.st_mtime, self.used.get(identifier, 0))
+            if stat.st_mtime <= now - PREVIEW_TTL_SECONDS:
+                expired.append((last, path, stat.st_size))
+            elif last <= now - EVICTION_GRACE_SECONDS:
+                idle.append((last, path, stat.st_size))
+        target = limit * EVICTION_LOW_WATERMARK
+        removed = 0
+        for group in (expired,) if expired_only else (expired, idle):
+            for _, path, size in sorted(group, key=lambda item: item[0]):
+                if group is idle and total <= target:
+                    break
+                path.unlink(missing_ok=True)
+                total -= size
+                removed += 1
+        if removed:
+            log.info('Preview cache reclaimed %d files; %d bytes remain', removed, total)
+        return removed
 
     def key(self, court, pieces):
         """Bind a preview to its exact interval, sources and encoding profile."""
@@ -106,6 +160,7 @@ class PreviewCache:
                 stat = path.stat()
                 if stat.st_size > 0 and stat.st_mtime > time.time() - PREVIEW_TTL_SECONDS:
                     self._remember_memory(key, identifier)
+                    self.touch(identifier)
                     return identifier
         except OSError:
             pass

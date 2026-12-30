@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import logging
 import re
@@ -13,7 +14,7 @@ import urllib.error
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from threading import Event
+from threading import Event, Lock
 from urllib.parse import urlsplit
 from uuid import UUID, uuid5, NAMESPACE_URL
 
@@ -23,6 +24,17 @@ from recorder.storage_lock import storage_lock, StorageBusy
 LOG = logging.getLogger(__name__)
 MARKER = '.pix-sandbox-only'
 MARKER_TEXT = 'ARENA PIX SANDBOX\n'
+# Requested from the provider (PT30M) and applied locally from the same instant.
+PIX_VALIDITY = timedelta(minutes=30)
+# Bound one reconciliation pass; the loop resumes with the least recently checked.
+SWEEP_SECONDS = 10
+# Older charges are polled less often. An authenticated notification skips this.
+RECENT = timedelta(minutes=10)
+POLL_OLD_SECONDS = 20
+POLL_REVIEW_SECONDS = 60
+# Escalate a refund that the provider has not confirmed; keep checking by GET.
+REFUND_ESCALATION = timedelta(minutes=30)
+REFUND_REVIEW_SECONDS = 600
 AMOUNT_CENTS = 5000  # official sandbox fixture, never override the Arena quote
 BASE = 'https://api.mercadopago.com'
 
@@ -59,7 +71,8 @@ class MercadoPagoSandbox:
         except urllib.error.HTTPError as exc:
             LOG.warning('Mercado Pago API returned HTTP %s', exc.code)
             raise PixError('Mercado Pago request failed') from None
-        except (OSError, ValueError):
+        except (OSError, ValueError, http.client.HTTPException):
+            # Includes truncated or malformed responses: the outcome is unknown.
             # Never log provider bodies, headers, QR or credential material.
             raise PixError('Mercado Pago request failed') from None
 
@@ -220,12 +233,16 @@ class PixService:
         return self.provider.create(oid, AMOUNT_CENTS)
 
     def expires(self, row):
-        return payment_deadline(row['created_at'])
+        return datetime.fromisoformat(row['started_at']) + PIX_VALIDITY
 
     def __init__(self, store: OrderStore, provider):
         self.store, self.provider = store, provider
         self._wake = Event()
         self._cancel_retry = {}
+        self._polled = {}
+        self._starting = set()  # creates in flight in this process
+        self._notified = set()
+        self._state_lock = Lock()
         with store.connection() as db:
             db.execute(f'''CREATE TABLE IF NOT EXISTS {self.table} (
                 order_id TEXT PRIMARY KEY, provider_id TEXT UNIQUE, payment_id TEXT UNIQUE,
@@ -254,30 +271,62 @@ class PixService:
 
     def start(self, identifier: UUID, token: UUID, email=None):
         oid = str(identifier)
-        now = datetime.now(UTC)
-        with self.store.connection() as db:
-            db.execute('BEGIN IMMEDIATE')
-            row = db.execute('SELECT * FROM orders WHERE id=? AND token_hash=?', (oid, self.store.digest(token))).fetchone()
-            if row is None:
-                return None
-            existing = db.execute(f'SELECT 1 FROM {self.table} WHERE order_id=?', (oid,)).fetchone()
-            if existing:
-                return self.store.public(row)
-            if row['status'] != 'pending_payment' or payment_deadline(row['created_at']) <= now + timedelta(minutes=30):
-                raise PixError('Pedido fora da janela segura para pagamento')
-            self.check_creation(row, email)
-            # Persist intent + source hold before any external side effect. No blind
-            # POST retry on an ambiguous failure: recover by operator/reference later.
-            db.execute(f'INSERT INTO {self.table} (order_id,state,started_at) VALUES (?,\'creating\',?)', (oid,now.isoformat()))
-            db.execute('UPDATE orders SET payment_hold=1 WHERE id=?', (oid,))
+        owner = False
         try:
-            response = self.create_provider(oid, row['price_cents'], email)
-            self.apply(oid, response, creation=True)
-        except (PixError, OSError, sqlite3.IntegrityError):
+            now = datetime.now(UTC)
+            with self.store.connection() as db:
+                db.execute('BEGIN IMMEDIATE')
+                row = db.execute('SELECT * FROM orders WHERE id=? AND token_hash=?', (oid, self.store.digest(token))).fetchone()
+                if row is None:
+                    return None
+                existing = db.execute(f'SELECT 1 FROM {self.table} WHERE order_id=?', (oid,)).fetchone()
+                if existing:
+                    return self.store.public(row)
+                if row['status'] != 'pending_payment' or payment_deadline(row['created_at']) <= now:
+                    raise PixError('O prazo para pagar este pedido terminou')
+                self.check_creation(row, email)
+                # Persist intent + source hold before any external side effect. No blind
+                # POST retry on an ambiguous failure: recover by operator/reference later.
+                owner = True
+                with self._state_lock:
+                    self._starting.add(oid)
+                db.execute(f'INSERT INTO {self.table} (order_id,state,started_at) VALUES (?,\'creating\',?)', (oid,now.isoformat()))
+                db.execute('UPDATE orders SET payment_hold=1 WHERE id=?', (oid,))
+            try:
+                response = self.create_provider(oid, row['price_cents'], email)
+                self.apply(oid, response, creation=True)
+            except Exception as exc:
+                # Past the intent, every failure is ambiguous: a charge may exist.
+                if not isinstance(exc, PixError):
+                    LOG.error('Pix creation outcome unknown (%s)', type(exc).__name__)
+                self.mark_uncertain(oid)
+                raise PixError('Cobrança não confirmada. Não gere outra; consulte o mesmo pedido.') from None
+        finally:
+            if owner:
+                with self._state_lock:
+                    self._starting.discard(oid)
+        return self.store.get(identifier, token)
+
+    def mark_uncertain(self, oid):
+        try:
             with self.store.connection() as db:
                 db.execute(f"UPDATE {self.table} SET state='review' WHERE order_id=? AND state='creating'", (oid,))
-            raise PixError('Cobrança não confirmada. Não gere outra; consulte o mesmo pedido.') from None
-        return self.store.get(identifier, token)
+        except sqlite3.Error:
+            LOG.error('Pix intent could not be updated; the next reconciliation retries it')
+
+    def settle_interrupted(self):
+        """Send abandoned creates to reconciliation without waiting for a restart.
+
+        worker_lease guarantees a single owner, so an intent still 'creating'
+        that no request here is handling lost its outcome. Never POST again.
+        """
+        with self.store.connection() as db:
+            rows = db.execute(f"SELECT order_id FROM {self.table} WHERE state='creating'").fetchall()
+        for row in rows:
+            with self._state_lock:
+                active = row['order_id'] in self._starting
+            if not active:
+                self.mark_uncertain(row['order_id'])
 
     def apply(self, identifier, data, *, creation=False, recovery=False):
         with self.store.connection() as db:
@@ -320,39 +369,88 @@ class PixService:
             raise PixError('Provider ID mismatch')
         return self.apply(identifier, data, recovery=True)
 
+    def _take_notified(self):
+        with self._state_lock:
+            taken, self._notified = self._notified, set()
+        return taken
+
+    def _interrupted(self):
+        """New authenticated work arrived: optional sweeps yield to it."""
+        with self._state_lock:
+            return bool(self._notified)
+
+    def _due(self, row, now):
+        if row['state'] == 'review':
+            interval = POLL_REVIEW_SECONDS
+        elif now - datetime.fromisoformat(row['started_at']) > RECENT:
+            interval = POLL_OLD_SECONDS
+        else:
+            interval = 0
+        last = self._polled.get(row['order_id'])
+        return last is None or time.monotonic() - last >= interval
+
     def reconcile(self):
+        self.settle_interrupted()
+        self.sweep(self._take_notified())
+
+    def sweep(self, priority=(), *, only_priority=False, skip=()):
+        """Check open charges: notified ones first, then least recently checked."""
         with self.store.connection() as db:
-            pending = db.execute(f"SELECT p.order_id,p.provider_id,p.started_at,o.created_at FROM {self.table} p JOIN orders o ON o.id=p.order_id WHERE p.state IN ('pending','review') AND p.provider_id IS NOT NULL AND o.status='pending_payment' ORDER BY p.started_at").fetchall()
-        active_ids = {row['order_id'] for row in pending}
-        self._cancel_retry = {k:v for k,v in self._cancel_retry.items() if k in active_ids}
-        for row in pending:
-            try:
-                state = self.apply(row['order_id'], self.provider.get(row['provider_id']))
-                if (state == 'pending' and self.expires(row) <= datetime.now(UTC)
-                        and time.monotonic() >= self._cancel_retry.get(row['order_id'], 0)):
-                    self._cancel_retry[row['order_id']] = time.monotonic() + 60
-                    # GET before cancel: a late approval wins. Ignore POST response;
-                    # another verified GET is mandatory before releasing any hold.
-                    self.provider.cancel(row['provider_id'], row['order_id'])
-                    self.apply(row['order_id'], self.provider.get(row['provider_id']))
-            except (PixError, OSError, sqlite3.IntegrityError):
-                LOG.warning('Pix reconciliation not verified for %s', row['order_id'])
+            rows = db.execute(f"SELECT p.order_id,p.provider_id,p.state,p.started_at,o.created_at FROM {self.table} p JOIN orders o ON o.id=p.order_id WHERE p.state IN ('pending','review') AND p.provider_id IS NOT NULL AND o.status='pending_payment' ORDER BY p.started_at").fetchall()
+        active = {row['order_id'] for row in rows}
+        self._cancel_retry = {k:v for k,v in self._cancel_retry.items() if k in active}
+        self._polled = {k:v for k,v in self._polled.items() if k in active}
+        now = datetime.now(UTC)
+        chosen = [r for r in rows if r['provider_id'] in priority or
+                  (not only_priority and r['provider_id'] not in skip and self._due(r, now))]
+        chosen.sort(key=lambda r: (r['provider_id'] not in priority, self._polled.get(r['order_id'], float('-inf'))))
+        waiting = {r['provider_id']: r for r in chosen}
+        deadline = time.monotonic() + SWEEP_SECONDS
+        while waiting:
+            with self._state_lock:
+                urgent = next((p for p in waiting if p in self._notified), None)
+                self._notified.discard(urgent)
+            row = waiting.pop(urgent if urgent is not None else next(iter(waiting)))
+            self._polled[row['order_id']] = time.monotonic()
+            self.check(row)
+            if time.monotonic() >= deadline:
+                with self._state_lock:
+                    self._notified.update(p for p in waiting if p in priority)
+                break
+
+    def check(self, row):
+        try:
+            state = self.apply(row['order_id'], self.provider.get(row['provider_id']))
+            if (state == 'pending' and self.expires(row) <= datetime.now(UTC)
+                    and time.monotonic() >= self._cancel_retry.get(row['order_id'], 0)):
+                self._cancel_retry[row['order_id']] = time.monotonic() + 60
+                # GET before cancel: a late approval wins. Ignore POST response;
+                # another verified GET is mandatory before releasing any hold.
+                self.provider.cancel(row['provider_id'], row['order_id'])
+                self.apply(row['order_id'], self.provider.get(row['provider_id']))
+        except (PixError, OSError, sqlite3.IntegrityError):
+            LOG.warning('Pix reconciliation not verified for %s', row['order_id'])
 
     def reconcile_refunds(self):
         """One durable submission, then GET-only reconciliation after ambiguity.
 
         Never retry an uncertain POST blindly or release a source hold prematurely.
-        Sandbox-only: provider IDs, stored approval and amounts must all match.
+        A refund the provider does not confirm is escalated to an operator, never
+        resubmitted; it keeps being checked by GET, so a refund completed in the
+        provider's own panel is still recognized.
         """
         now = datetime.now(UTC)
         with self.store.connection() as db:
             rows = db.execute(f"""SELECT o.id,o.price_cents,o.refund_state,p.provider_id,p.payment_id
                 FROM orders o JOIN {self.table} p ON p.order_id=o.id
                 WHERE o.status='failed' AND o.payment_source='{self.source}' AND p.state='approved'
-                AND o.refund_state IN ('queued','submitted') AND p.provider_id IS NOT NULL AND p.payment_id IS NOT NULL
-                AND (o.refund_checked_at IS NULL OR o.refund_checked_at<=?)
-                ORDER BY o.refund_checked_at,o.id LIMIT 10""", ((now-timedelta(seconds=30)).isoformat(),)).fetchall()
+                AND o.refund_state IN ('queued','submitted','review') AND p.provider_id IS NOT NULL AND p.payment_id IS NOT NULL
+                AND (o.refund_checked_at IS NULL OR o.refund_checked_at<=CASE o.refund_state WHEN 'review' THEN ? ELSE ? END)
+                ORDER BY o.refund_state='review',o.refund_checked_at,o.id LIMIT 10""",
+                ((now-timedelta(seconds=REFUND_REVIEW_SECONDS)).isoformat(), (now-timedelta(seconds=30)).isoformat())).fetchall()
         for row in rows:
+            if self._interrupted():
+                break  # a payment confirmation is waiting; resume next pass
             oid, provider_id, pid, cents = row['id'], row['provider_id'], row['payment_id'], row['price_cents']
             with self.store.connection() as db:
                 changed = db.execute("UPDATE orders SET refund_checked_at=? WHERE id=? AND status='failed' AND refund_state=? AND (refund_checked_at IS NULL OR refund_checked_at<=?)",
@@ -365,6 +463,7 @@ class PixService:
                     approval = self.verify(data, oid, cents, provider_id, pid)[2]
                     # Any pre-existing refund activity or unexpected provider state requires review.
                     if approval != 'approved' or data['transactions'].get('refunds'):
+                        self._escalate_refund(oid, 'queued')
                         continue
                     with self.store.connection() as db:
                         changed = db.execute("UPDATE orders SET refund_state='submitted' WHERE id=? AND status='failed' AND refund_state='queued'", (oid,)).rowcount
@@ -376,12 +475,25 @@ class PixService:
                     data = self.provider.get(provider_id)
                 if self.verify_refund(data, oid, cents, provider_id, pid):
                     with self.store.connection() as db:
-                        changed = db.execute("UPDATE orders SET refund_state='confirmed',refund_at=? WHERE id=? AND status='failed' AND refund_state IN ('queued','submitted')",
+                        changed = db.execute("UPDATE orders SET refund_state='confirmed',refund_at=? WHERE id=? AND status='failed' AND refund_state IN ('queued','submitted','review')",
                             (datetime.now(UTC).isoformat(), oid)).rowcount
                         if changed:
                             self.store.event(db, oid, 'refund_confirmed')
             except (PixError, OSError, sqlite3.IntegrityError):
                 LOG.warning('Pix refund not verified for %s; no blind retry', oid)
+            if row['refund_state'] == 'submitted' and self._submitted_before(oid, now-REFUND_ESCALATION):
+                self._escalate_refund(oid, 'submitted')  # no-op if just confirmed
+
+    def _escalate_refund(self, oid, state):
+        with self.store.connection() as db:
+            if db.execute("UPDATE orders SET refund_state='review' WHERE id=? AND status='failed' AND refund_state=?", (oid, state)).rowcount:
+                self.store.event(db, oid, 'refund_review')
+                LOG.error('Pix refund requires an operator: %s', oid)
+
+    def _submitted_before(self, oid, limit):
+        with self.store.connection() as db:
+            row = db.execute("SELECT MIN(created_at) FROM order_events WHERE order_id=? AND event='refund_submitted'", (oid,)).fetchone()
+        return row[0] is not None and row[0] <= limit.isoformat()
 
     def recover(self):
         with self.store.connection() as db:
@@ -392,6 +504,8 @@ class PixService:
         with self.store.connection() as db:
             known = db.execute(f"SELECT 1 FROM {self.table} p JOIN orders o ON o.id=p.order_id WHERE p.provider_id=? AND o.status='pending_payment'", (provider_id,)).fetchone()
         if known:
+            with self._state_lock:
+                self._notified.add(provider_id)
             self._wake.set()
 
     def loop(self, storage: Path, stop: Event):

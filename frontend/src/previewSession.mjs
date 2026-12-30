@@ -22,8 +22,6 @@ export function releaseVideo(video){
   video.pause();
   if(video.hasAttribute('src')){video.removeAttribute('src');video.load();}
 }
-/** @param {{start:number,end:number}|null} loaded @param {{start:number,end:number}} requested */
-export function containsPreview(loaded,requested){return !!loaded&&loaded.start<=requested.start&&loaded.end>=requested.end;}
 
 /** A preview is a bounded page in the caller's time units (seconds or milliseconds).
  * @param {{start:number,end:number}} bounds @param {number} at @param {number} step @param {number} unit */
@@ -53,17 +51,4 @@ export function reusablePreviewPage(bounds,at,step,unit=1,origin=0){
  * @param {number} origin */
 export function previousReusableStart(bounds,at,step,origin=0){
  return Math.max(bounds.start,(Math.ceil((at+origin)/step)-1)*step-origin);
-}
-
-/** A browse seek can use the unexpired media element already open, even if the
- * next 30-second request would extend beyond that element. Continue only at end.
- * @param {{start:number,end:number}|null} loaded @param {number} at */
-export function canBrowseSeek(loaded,at){
- return !!loaded&&Number.isFinite(at)&&at>=loaded.start&&at<loaded.end;
-}
-
-/** Browsing follows the recording, not the independent purchase markers.
- * @param {boolean} selected @param {{start:number,end:number}} range @param {number} duration */
-export function recordingPlaybackBounds(selected,range,duration){
- return selected?range:{start:0,end:duration};
 }

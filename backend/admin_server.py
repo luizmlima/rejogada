@@ -3,11 +3,9 @@ from datetime import date, datetime, timedelta, UTC
 from pathlib import Path
 from threading import Lock
 from uuid import UUID
-import hmac
 import logging
 import secrets
 import time
-import json
 
 from fastapi import FastAPI, HTTPException, Request, Query
 from fastapi.responses import FileResponse, JSONResponse
@@ -19,7 +17,7 @@ from backend.admin_auth import load_credentials, verify
 from backend.orders import OrderStore, OrderConflict, OrderCapacity
 from backend.public_security import PublicGuard, safe_validation_error
 from recorder.continuous import ARENA_ZONE
-from recorder.settings import Settings, load_settings, save_settings
+from recorder.settings import Settings, save_settings
 from recorder.storage_lock import storage_lock, StorageBusy
 
 LOG=logging.getLogger(__name__)

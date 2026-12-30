@@ -2,7 +2,7 @@
 One writer process per dedicated prefix; remote inventory is authoritative for admission.
 """
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 import logging
 import os
 import re

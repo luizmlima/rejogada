@@ -1,4 +1,4 @@
-"""Local-only API prototype. Do not expose to the public internet."""
+"""Single-arena API: loopback only, published through the protected tunnel."""
 from contextlib import asynccontextmanager, ExitStack
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
@@ -21,7 +21,7 @@ from backend.pix_live import MercadoPagoProduction, LivePixService
 from backend.orders import OrderCapacity, OrderConflict, OrderStore
 from backend.pix_sandbox import PixService, PixError, require_sandbox, MARKER, AMOUNT_CENTS
 from backend.public_security import (PublicGuard, private_file, safe_validation_error,
-                                     preview_capacity, PREVIEW_TTL_SECONDS)
+                                     preview_budget, preview_capacity, OrderQuota, PREVIEW_TTL_SECONDS)
 from backend.preview_cache import PreviewCache
 from backend.preview_warm import warm_ranges
 from backend.preview_upload import PreviewUploads
@@ -32,7 +32,7 @@ from recorder.deployment import StorageUnavailable, require_recording_capacity
 from backend.media_delivery import MediaDelivery
 from backend.fulfillment import Tickets, filenames, worker, worker_lease
 from backend.order_upload import upload_loop
-from recorder.catalog import CatalogError, StartupPending, export_ranges, load_catalog, select_range, utc
+from recorder.catalog import CatalogError, export_ranges, load_catalog, select_range, utc
 from recorder.continuous import ARENA_ZONE, COURTS
 from video_worker import ClipRange, generate_preview
 from video_worker.processor import generate_preview_pieces
@@ -170,7 +170,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             yield
 
     show_docs = expose_docs and not public_mode
-    app = FastAPI(title='Rejogada', version='0.3.0', description='Local prototype. Test payments only; never expose to the public internet.', lifespan=lifespan,
+    app = FastAPI(title='Rejogada', version='0.3.0', description='Bind to loopback only; payment mode is set by server configuration.', lifespan=lifespan,
                   docs_url="/docs" if show_docs else None,
                   redoc_url="/redoc" if show_docs else None,
                   openapi_url="/openapi.json" if show_docs else None)
@@ -217,6 +217,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 cached_store = OrderStore(storage / 'database' / 'orders.sqlite3')
             return cached_store
 
+    order_quota = OrderQuota()
     catalog_cache = CatalogCache(COURTS, ttl=catalog_cache_seconds)
 
     def catalog(court: str, *, listing=False):
@@ -309,7 +310,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         return {'mode': mode, 'duration_seconds': micros / 1_000_000, 'price_cents': cents, 'currency': 'BRL'}
 
     @app.post('/api/courts/{court}/orders', status_code=201)
-    def create_order(court: str, request: OrderRequest, x_order_token: UUID4 = Header()):
+    def create_order(court: str, request: OrderRequest, connection: Request, x_order_token: UUID4 = Header()):
         if court not in COURTS:
             raise HTTPException(404, 'Unknown court')
         if request.mode == 'full_hour' and request.delivery != 'combined':
@@ -338,7 +339,13 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             existing = store.existing(x_order_token, selection)
             if existing is not None:
                 return existing
-            order = store.create(x_order_token, selection, quote(court, request))
+            priced = quote(court, request)
+            create = lambda: store.create(x_order_token, selection, priced)
+            # Repeating a known token opens no new order, so it needs no free slot.
+            order = create() if store.known(x_order_token) else order_quota.create(
+                order_quota.origin(connection.scope, trust_cloudflare), store.unpaid, create)
+            if order is None:
+                raise OrderCapacity('Too many unpaid orders from this connection. Please retry later.')
             if enabled and speculate_enabled and speculative is not None:
                 speculative.schedule(order)
             return order
@@ -492,6 +499,15 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 log.warning('Secondary preview unavailable; using original: %s', court)
         encode(pieces)
 
+    def preview_room(background):
+        # Warming is optional: it may drop expired files, never displace others.
+        reserve = 512*1024**2 if background else 0
+        if preview_capacity(previews, reserve_bytes=reserve):
+            return True
+        if not preview_cache.reclaim(preview_budget() - reserve, expired_only=background):
+            return False
+        return preview_capacity(previews, reserve_bytes=reserve)
+
     def prepare_preview(court, segments, ranges, *, still=False, background=False):
         nonlocal preview_waiters
         if previews.is_symlink() or previews.parent.is_symlink():
@@ -534,12 +550,12 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 require_recording_capacity(storage)
             except StorageUnavailable:
                 raise HTTPException(503, "Recording storage reserve protected") from None
-            if not (preview_capacity(previews, reserve_bytes=512*1024**2) if background else preview_capacity(previews)):
+            if not preview_room(background):
                 raise HTTPException(503, 'Preview storage temporarily unavailable')
             identifier = uuid4()
             output = previews / f'{identifier}.{extension}'
             encode_preview(court, segments, ranges, pieces, output, still)
-            if not (preview_capacity(previews, reserve_bytes=512*1024**2) if background else preview_capacity(previews)):
+            if not preview_room(background):
                 output.unlink(missing_ok=True)
                 raise HTTPException(503, 'Preview storage temporarily unavailable')
             current_key = preview_cache.key(court, pieces)
@@ -581,7 +597,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                         if generated:
                             log.info('Warm preview ready: %s %s', court, start.isoformat())
                             break
-            except (StorageBusy, VideoBusy, HTTPException, StartupPending):
+            except (StorageBusy, VideoBusy, HTTPException):
                 pass
             except (OSError, ValueError, RuntimeError):
                 log.exception('Optional preview warming failed; main service continues')
@@ -619,6 +635,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             path = previews / f'{identifier}.jpg'
         if not private_file(storage, path) or path.stat().st_mtime <= time.time() - PREVIEW_TTL_SECONDS:
             raise HTTPException(404, 'Preview not found')
+        preview_cache.touch(identifier)
         if cloud is not None and not local and path.suffix == '.mp4' and expires is not None:
             url = cloud.preview_url(identifier, expires)
             if url:

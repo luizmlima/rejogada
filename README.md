@@ -50,7 +50,7 @@ Physical camera calibration, venue network measurements, real-device testing, an
 
 ## Local development
 
-Requirements: Python 3.12+, uv, a Node.js version compatible with the Vite lockfile, FFmpeg and FFprobe. The optional boto3 SDK is required for R2 integration. Do not use production credentials or customer data in tests.
+Requirements: Python 3.12+, uv, a Node.js version compatible with the Vite lockfile, FFmpeg and FFprobe. The boto3 SDK used by the R2 integration is installed by `uv sync`; R2 itself stays disabled by default. Do not use production credentials or customer data in tests.
 
 ```sh
 uv sync --locked

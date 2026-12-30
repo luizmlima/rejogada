@@ -1,7 +1,7 @@
 """Bounded API guard for a single Uvicorn process; not a replacement for a firewall."""
 import asyncio
 import os
-from ipaddress import ip_address
+from ipaddress import ip_address, ip_network
 import re
 import shutil
 import time
@@ -26,18 +26,22 @@ async def safe_validation_error(request: Request, exc: RequestValidationError):
     return JSONResponse({'detail': 'Invalid request data'}, status_code=422)
 
 
+def preview_budget() -> int:
+    if "ARENA_PREVIEW_CACHE_MAX_MIB" not in os.environ:
+        return PREVIEW_CACHE_MAX_BYTES
+    limit = int(os.environ["ARENA_PREVIEW_CACHE_MAX_MIB"]) * 1024**2
+    if not 1 <= limit <= 24 * 1024**3:
+        raise ValueError("Invalid preview cache budget")
+    return limit
+
+
 def preview_capacity(root: Path, *, reserve_bytes=0) -> bool:
     """Bound retained preview bytes; this is admission control, not a disk quota."""
     if root.is_symlink() or root.parent.is_symlink():
         return False
     if shutil.disk_usage(root).free < PREVIEW_FREE_RESERVE_BYTES:
         return False
-    limit = PREVIEW_CACHE_MAX_BYTES
-    if "ARENA_PREVIEW_CACHE_MAX_MIB" in os.environ:
-        limit = int(os.environ["ARENA_PREVIEW_CACHE_MAX_MIB"]) * 1024**2
-        if not 1 <= limit <= 24 * 1024**3:
-            raise ValueError("Invalid preview cache budget")
-    limit -= reserve_bytes
+    limit = preview_budget() - reserve_bytes
     if limit <= 0:
         return False
     total = 0
@@ -51,6 +55,8 @@ def preview_capacity(root: Path, *, reserve_bytes=0) -> bool:
     return True
 
 
+# Simultaneous unpaid orders per origin; the store accepts 300 in total.
+UNPAID_ORDERS_PER_ORIGIN = 60
 # (per-client, across all clients), per fixed 60-second window.
 LIMITS = {'all': (240, 1200), 'preview': (24, 48), 'catalog': (60, 240), 'order': (30, 120)}
 # Protected tunnel pilot: accommodate several players behind the same Wi-Fi/NAT.
@@ -107,6 +113,45 @@ class RequestLimits:
                 self.total[g] = self.total.get(g, 0) + 1
                 self.clients[ip, g] = self.clients.get((ip, g), 0) + 1
             return True
+
+
+class OrderQuota:
+    """Unpaid orders one origin may keep open, so it cannot fill the store alone.
+
+    In memory only: no address is persisted or logged. The limit stays far above
+    an arena sharing one Wi-Fi address, and a paid or expired order frees its slot.
+    """
+
+    def __init__(self, limit=UNPAID_ORDERS_PER_ORIGIN):
+        self.limit = limit
+        self.lock = Lock()
+        self.orders = {}
+
+    @staticmethod
+    def origin(scope, trust_cloudflare=False):
+        """A stable origin, or None when every client shares the loopback peer."""
+        try:
+            address = ip_address(client_identity(scope, trust_cloudflare))
+        except ValueError:
+            return None
+        if address.is_loopback:
+            return None
+        # One IPv6 subscriber normally controls a whole /64.
+        return str(address) if address.version == 4 else str(ip_network((address, 64), strict=False))
+
+    def create(self, origin, unpaid, create):
+        """Run create() if the origin has room. unpaid(ids) filters open orders."""
+        if origin is None:
+            return create()
+        with self.lock:
+            # Drop finished orders everywhere: bounded by the store admission limit.
+            tracked = unpaid({i for ids in self.orders.values() for i in ids})
+            self.orders = {k: left for k, ids in self.orders.items() if (left := ids & tracked)}
+            if len(self.orders.get(origin, ())) >= self.limit:
+                return None
+            order = create()
+            self.orders.setdefault(origin, set()).add(order['id'])
+            return order
 
 
 def group_for(path, method):

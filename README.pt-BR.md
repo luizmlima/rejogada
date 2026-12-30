@@ -15,7 +15,7 @@ Replay esportivo para uma arena de beach tennis com quatro quadras. Clientes esc
 
 ## Desenvolvimento
 
-Python 3.12+, uv, Node.js compatível com o lockfile Vite, FFmpeg/FFprobe. Para integração R2, SDK boto3 opcional instalado no ambiente virtual. Não exporte segredos em testes.
+Python 3.12+, uv, Node.js compatível com o lockfile Vite, FFmpeg/FFprobe. O SDK boto3 da integração R2 é instalado pelo `uv sync`; o R2 permanece desativado por padrão. Não exporte segredos em testes.
 
 ```sh
 uv sync --locked

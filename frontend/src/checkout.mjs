@@ -27,11 +27,6 @@ export async function requestOrder(entry, fetcher = fetch) {
   return order;
 }
 
-export async function paymentConfig(fetcher = fetch) {
-  const response = await fetcher('/api/checkout/config', {cache:'no-store'});
-  if (!response.ok) return false;
-  return (await response.json()).test_payments === true;
-}
 /** @param {any} entry @param {typeof fetch} fetcher */
 export async function simulatePayment(entry, fetcher = fetch) {
   if (!entry.id) throw new Error('Pedido ainda não foi criado.');
@@ -78,7 +73,8 @@ export function reserveEntry(storage,court,body,makeToken=newOrderToken,replaceT
 // Production and sandbox are mutually exclusive; server controls creation.
 export async function checkoutConfig(fetcher = fetch) {
   const response = await fetcher('/api/checkout/config', {cache:'no-store'});
-  if (!response.ok) return {test_payments:false,pix_sandbox:false,pix_production:false,pix_accept_new:false,pix_max_cents:0};
+  // An unanswered request is not a disabled payment: never guess the environment.
+  if (!response.ok) throw new Error('Formas de pagamento indisponíveis.');
   const config = await response.json();
   const live=config.pix_production===true && config.test_payments===false && config.pix_sandbox!==true;
   return {test_payments:config.test_payments===true,pix_sandbox:!live && config.pix_sandbox===true && config.pix_fixture_cents===5000,
@@ -91,4 +87,33 @@ export async function startPix(entry, fetcher = fetch, email = null) {
   const response = await fetcher(`/api/orders/${encodeURIComponent(entry.id)}/pix`, {method:'POST',headers:{'X-Order-Token':entry.token,...(email===null?{}:{'Content-Type':'application/json'})},cache:'no-store',...(email===null?{}:{body:JSON.stringify({email})})});
   if (!response.ok) throw new Error('Não foi possível confirmar a criação do Pix. Consulte o mesmo pedido antes de tentar novamente.');
   return response.json();
+}
+
+/** @typedef {{test_payments:boolean,pix_sandbox:boolean,pix_production:boolean,pix_accept_new:boolean,pix_max_cents:number}} PaymentConfig */
+/** Truthful environment label; null while the server has not answered.
+ * @param {PaymentConfig|null} config */
+export function paymentNotice(config){
+  if(!config)return 'Consultando as formas de pagamento…';
+  if(config.pix_production)return config.pix_accept_new?'Pagamento por Pix.':'Novos pagamentos por Pix estão temporariamente suspensos.';
+  if(config.pix_sandbox||config.test_payments)return 'Ambiente de teste: nenhuma cobrança real é feita.';
+  return 'Pagamento ainda não disponível.';
+}
+/** Why a Pix cannot be requested now, or '' when it can. The server decides again.
+ * @param {PaymentConfig|null} config @param {number} cents @param {string} email */
+export function pixBlock(config,cents,email){
+  if(!config||!(config.pix_production||config.pix_sandbox))return 'unavailable';
+  if(config.pix_sandbox)return cents===5000?'':'amount';
+  if(!config.pix_accept_new)return 'suspended';
+  if(cents>config.pix_max_cents)return 'amount';
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())?'':'email';
+}
+/** Resolve the order for an explicit purchase. A never-paid expired order for the
+ * same selection holds no charge, so it is replaced; any other state is reused.
+ * @template {{token:string}} T
+ * @param {(replaceToken:string|null)=>Promise<T>} reserve
+ * @param {(entry:T)=>Promise<any>} request */
+export async function openOrder(reserve,request){
+  let entry=await reserve(null),order=await request(entry);
+  if(order.status==='expired'&&!order.download_expires_at){entry=await reserve(entry.token);order=await request(entry);}
+  return {entry,order};
 }

@@ -4,7 +4,7 @@ import EditorTimeline from './EditorTimeline';
 import {friendlyError} from './feedback.mjs';
 import {fetchPreviewWithRetry} from './previewRetry.mjs';
 import {previewSession,releaseVideo} from './previewSession.mjs';
-import {nextEditorBlock,selectedPosition,editorPriceCents,bufferedIntervals,avcCodec,seekSelection,editorBufferTarget,editorEvictBefore} from './editorBuffer.mjs';
+import {nextEditorBlock,selectedPosition,editorPriceCents,bufferedIntervals,avcCodec,seekSelection,editorBufferTarget,editorEvictBefore,finishedCut} from './editorBuffer.mjs';
 type Range={start:number;end:number};
 type Props={court:string;window:Range;range:Range;cart:Range[];onRange:(range:Range)=>void;requestPreview:(court:string,start:number,end:number,signal:AbortSignal,kind?:'still')=>Promise<{url:string;local_url?:string}>};
 const elapsed=(s:number)=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
@@ -85,7 +85,9 @@ export default function ReplaySelection({court,window:recording,range,cart,onRan
     if(disposed||!active)return;
     if(!v.paused)position=positionNow();
     const bounds=rangeRef.current;
-    if(position>=bounds.end-.04){stopAtEnd();return;}
+    // HAVE_FUTURE_DATA = 3: below it, a playing element has nothing left to show.
+    const starved=!pending&&!v.paused&&!v.seeking&&v.readyState<3;
+    if(finishedCut(bounds,position,starved&&!native&&buffer?bufferedIntervals(buffer.buffered):[],starved&&!native)){stopAtEnd();return;}
     setPosition(Math.floor(Math.max(bounds.start,Math.min(bounds.end,position))));
     // Keep the previous block for quick review, then evict older data.
     const before=editorEvictBefore(position);

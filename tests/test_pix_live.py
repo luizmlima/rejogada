@@ -70,7 +70,6 @@ class Fake(MercadoPagoProduction):
 @pytest.fixture
 def order(tmp_path, monkeypatch):
     monkeypatch.setattr('backend.pix_sandbox.payment_deadline',lambda _:datetime.now(UTC)+timedelta(hours=1))
-    monkeypatch.setattr('backend.pix_live.payment_deadline',lambda _:datetime.now(UTC)+timedelta(hours=1))
     store=OrderStore(tmp_path/'database'/'orders.sqlite3')
     start=datetime.now(UTC)-timedelta(hours=2)
     token=uuid4()

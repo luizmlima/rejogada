@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import subprocess
+import time
 from dataclasses import dataclass
 from functools import lru_cache
 from datetime import UTC, datetime, timedelta
@@ -104,42 +105,120 @@ def _usable(path: Path) -> bool:
     return path.is_file() and not path.is_symlink() and path.stat().st_size > 0
 
 
-def load_catalog(root: str | Path, court: str) -> list[Segment]:
-    """Read stopped sessions; wall time is estimated from process-start UTC."""
+def session_anchor(folder: Path) -> datetime:
+    stamp, suffix = folder.name.rsplit("-", 1)
+    if not re.fullmatch(r"[0-9a-f]{8}", suffix):
+        raise ValueError("invalid session ID")
+    return datetime.strptime(stamp, "%Y%m%dT%H%M%S.%fZ").replace(tzinfo=UTC)
+
+
+def read_manifest(manifest: Path) -> tuple[list[tuple[Path, float, float]], bool]:
+    """Return finalized rows and whether an unfinished tail was ignored.
+
+    FFmpeg ends every row with a newline. A tail without one is a row still
+    being written or cut by a power loss: its numbers cannot be trusted, even if
+    they parse. Damage anywhere else invalidates the whole session.
+    """
+    content = manifest.read_bytes()
+    complete = content[:content.rfind(b"\n") + 1]
+    rows = []
+    for name, begin, end in csv.reader(complete.decode("utf-8").splitlines(), strict=True):
+        if not re.fullmatch(r"[0-9]+\.ts", name):
+            raise ValueError("invalid segment filename")
+        a, b = float(begin), float(end)
+        if not (isfinite(a) and isfinite(b) and 0 <= a < b):
+            raise ValueError("invalid segment interval")
+        rows.append((manifest.parent / name, a, b))
+    return rows, len(complete) != len(content)
+
+
+@lru_cache(maxsize=1024)
+def _report(manifest: Path, reason: str) -> None:
+    # The catalog is reread on every request; log each distinct problem once.
+    logger.warning("Isolated recording data in %s: %s", manifest, reason)
+
+
+def _load_session(manifest: Path, *, strict: bool) -> list[Segment]:
+    try:
+        anchor = session_anchor(manifest.parent)
+        rows, unfinished = read_manifest(manifest)
+        if unfinished and strict:
+            raise ValueError("unfinished manifest row")
+        if rows:
+            try:
+                rows[0] = (rows[0][0], _first_segment_begin(rows), rows[0][2])
+            except StartupPending:
+                # Expected for about one segment after every camera reconnection.
+                if strict:
+                    raise
+                rows = rows[1:]
+            except CatalogError as exc:
+                # Only the first segment depends on this correction. Withhold it;
+                # later rows keep the manifest times they would have anyway.
+                if strict:
+                    raise
+                _report(manifest, str(exc))
+                rows = rows[1:]
+        result = []
+        for path, a, b in rows:
+            if not _usable(path):
+                continue
+            start, finish = anchor + timedelta(seconds=a), anchor + timedelta(seconds=b)
+            if finish <= start:
+                raise ValueError("segment is shorter than timestamp precision")
+            result.append(Segment(path, start, finish))
+        return result
+    except StartupPending:
+        raise
+    except (OSError, ValueError, csv.Error, OverflowError) as exc:
+        raise CatalogError(f"Invalid manifest {manifest}: {exc}") from exc
+
+
+def load_catalog(root: str | Path, court: str, *, strict: bool = False) -> list[Segment]:
+    """Read finalized segments; wall time is estimated from process-start UTC.
+
+    A damaged session is isolated: it never contributes a segment, and never
+    hides the valid sessions of the same court. ``strict`` raises instead.
+    If nothing could be read, fail rather than report an empty court.
+    """
     if court not in COURTS:
         raise CatalogError(f"Unknown court: {court}")
     result = []
+    failure = None
+    readable = False
     court_dir = Path(root).resolve() / court
     for manifest in sorted(court_dir.glob("*/*/segments.csv")):
         try:
-            stamp, suffix = manifest.parent.name.rsplit("-", 1)
-            if not re.fullmatch(r"[0-9a-f]{8}", suffix):
-                raise ValueError("invalid session ID")
-            anchor = datetime.strptime(stamp, "%Y%m%dT%H%M%S.%fZ").replace(tzinfo=UTC)
-            rows = []
-            with manifest.open(newline="", encoding="utf-8") as file:
-                for name, begin, end in csv.reader(file, strict=True):
-                    if not re.fullmatch(r"[0-9]+\.ts", name):
-                        raise ValueError("invalid segment filename")
-                    a, b = float(begin), float(end)
-                    if not (isfinite(a) and isfinite(b) and 0 <= a < b):
-                        raise ValueError("invalid segment interval")
-                    rows.append((manifest.parent / name, a, b))
-            if rows:
-                corrected_begin = _first_segment_begin(rows)
-                rows[0] = (rows[0][0], corrected_begin, rows[0][2])
-            for path, a, b in rows:
-                if not _usable(path):
-                    continue
-                start, finish = anchor + timedelta(seconds=a), anchor + timedelta(seconds=b)
-                if finish <= start:
-                    raise ValueError("segment is shorter than timestamp precision")
-                result.append(Segment(path, start, finish))
-        except StartupPending:
-            raise
-        except (OSError, ValueError, csv.Error, OverflowError) as exc:
-            raise CatalogError(f"Invalid manifest {manifest}: {exc}") from exc
+            result.extend(_load_session(manifest, strict=strict))
+            readable = True
+        except CatalogError as exc:
+            if strict:
+                raise
+            _report(manifest, str(exc))
+            if isinstance(exc.__cause__, OSError):
+                failure = exc
+    if failure is not None and not readable:
+        raise failure
     return sorted(result, key=lambda item: (item.start, item.end, item.path))
+
+
+def damaged_sessions(root: str | Path, court: str) -> int:
+    """Count isolated manifests for operators, without running ffprobe.
+
+    An unfinished tail alone is normal while a row is being written, so it only
+    counts once the manifest has been idle for ten minutes.
+    """
+    total = 0
+    for manifest in (Path(root) / court).glob("*/*/segments.csv"):
+        try:
+            anchor = session_anchor(manifest.parent)
+            rows, unfinished = read_manifest(manifest)
+            for _, _, finish in rows:
+                anchor + timedelta(seconds=finish)  # must be a representable date
+            total += unfinished and time.time() - manifest.stat().st_mtime > 600
+        except (OSError, ValueError, csv.Error, OverflowError):
+            total += 1
+    return total
 
 
 def select_range(segments: list[Segment], start: datetime, end: datetime) -> list[Piece]:

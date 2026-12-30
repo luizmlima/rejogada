@@ -1,11 +1,9 @@
 """Optional private pre-rendering. Payment state is never changed here."""
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 import os
 import shutil
 from uuid import UUID
 
-from backend.orders import payment_deadline
 from backend.public_security import private_file
 
 TTL = timedelta(minutes=15)
@@ -30,9 +28,9 @@ class Speculative:
         if (not self.enabled or order['status'] != 'pending_payment' or order['mode'] != 'replay'
                 or order['delivery'] != 'combined' or not 0 < order['duration_seconds'] <= MAX_SECONDS):
             return False
-        expiry = min(now + TTL, payment_deadline(order['created_at']))
-        if expiry <= now:
-            return False
+        # An unpaid order already reads as expired here; a started Pix has its
+        # own validity, always longer than this window.
+        expiry = now + TTL
         with self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             if db.execute('SELECT COUNT(*) FROM speculative WHERE requested_at>?', ((now-TTL).isoformat(),)).fetchone()[0] >= self.max_recent:

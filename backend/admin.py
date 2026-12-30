@@ -2,19 +2,16 @@
 from __future__ import annotations
 
 import csv
-import hmac
 import json
 import re
 import shutil
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Callable
 
-from fastapi import FastAPI, Header, HTTPException, Query
-from fastapi.responses import FileResponse, JSONResponse
 
 from backend.orders import OrderStore, effective_status
 from backend.media_delivery import read_metrics
+from recorder.catalog import damaged_sessions
 from recorder.continuous import ARENA_ZONE, COURTS
 from recorder.settings import load_settings
 from recorder.health import read_health
@@ -65,6 +62,42 @@ def register_order_status(db, now: datetime) -> None:
 PAID_CENTS_SQL = "CASE WHEN status IN ('paid','processing','ready','failed') OR (status='expired' AND ready_at IS NOT NULL) THEN price_cents ELSE 0 END"
 
 
+# Automatic retries and provider confirmation normally finish well before this.
+ATTENTION_AFTER = timedelta(minutes=35)
+ATTENTION_LIMIT = 50
+
+
+def has_table(db, name: str) -> bool:
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+
+
+def attention(db, now: datetime) -> dict:
+    """Money that is not settled yet, oldest first. Never changes any order."""
+    items = []
+    for row in db.execute("""SELECT o.id,o.selection,o.price_cents,o.payment_source,o.refund_state,
+                COALESCE((SELECT MIN(e.created_at) FROM order_events e WHERE e.order_id=o.id AND e.event LIKE 'refund_%'), o.created_at) AS since
+            FROM orders o WHERE o.status='failed' AND o.refund_state NOT IN ('confirmed','simulated')"""):
+        overdue = datetime.fromisoformat(row['since']) <= now - ATTENTION_AFTER
+        items.append({'id': row['id'], 'kind': 'refund', 'court': json.loads(row['selection'])['court'],
+                      'price_cents': row['price_cents'], 'payment_source': row['payment_source'],
+                      'state': row['refund_state'], 'since': row['since'],
+                      # Queued and submitted are automatic; anything else waits for a person.
+                      'action_required': overdue or row['refund_state'] not in ('queued', 'submitted')})
+    for table in ('pix_live', 'pix_sandbox'):
+        if not has_table(db, table):
+            continue
+        for row in db.execute(f"""SELECT o.id,o.selection,o.price_cents,p.provider_id,p.started_at AS since
+                FROM orders o JOIN {table} p ON p.order_id=o.id
+                WHERE o.status='pending_payment' AND o.payment_hold=1 AND (p.state='review' OR p.started_at<=?)""",
+                ((now - ATTENTION_AFTER).isoformat(),)):
+            items.append({'id': row['id'], 'kind': 'payment', 'court': json.loads(row['selection'])['court'],
+                          'price_cents': row['price_cents'], 'payment_source': table,
+                          'state': 'unverified' if row['provider_id'] else 'unbound', 'since': row['since'],
+                          'action_required': datetime.fromisoformat(row['since']) <= now - ATTENTION_AFTER})
+    items.sort(key=lambda item: (not item['action_required'], item['since'], item['id']))
+    return {'total': len(items), 'action_required': sum(i['action_required'] for i in items), 'items': items[:ATTENTION_LIMIT]}
+
+
 def snapshot(storage: Path, store: OrderStore, limit: int, now: datetime | None = None) -> dict:
     now = now or datetime.now(UTC)
     local = now.astimezone(ARENA_ZONE)
@@ -83,6 +116,9 @@ def snapshot(storage: Path, store: OrderStore, limit: int, now: datetime | None 
         refunds = db.execute("SELECT COALESCE(SUM(CASE WHEN payment_source!='pix_live' AND refund_state IN ('confirmed','simulated') THEN price_cents ELSE 0 END),0) AS cents, COALESCE(SUM(CASE WHEN payment_source='pix_live' AND refund_state='confirmed' THEN price_cents ELSE 0 END),0) AS live, COALESCE(SUM(CASE WHEN status='failed' AND refund_state NOT IN ('confirmed','simulated') THEN 1 ELSE 0 END),0) AS pending FROM orders").fetchone()
         rows = db.execute('SELECT id, selection, duration_seconds, price_cents, CASE WHEN payment_hold=1 THEN status ELSE effective_status(status, ready_at, created_at) END AS status, created_at '
                           'FROM orders ORDER BY created_at DESC, id DESC LIMIT ?', (limit,)).fetchall()
+        unsettled = attention(db, now)
+        # Created only when the API runs with production Pix credentials.
+        live_ledger = has_table(db, 'pix_live')
         orders = []
         for row in rows:
             selection = json.loads(row['selection'])
@@ -96,6 +132,7 @@ def snapshot(storage: Path, store: OrderStore, limit: int, now: datetime | None 
         age = (now - last).total_seconds() if last else None
         cameras.append({'court': court, 'last_segment_at': last.astimezone(ARENA_ZONE).isoformat() if last else None,
                         'status': states[court],
+                        'damaged_sessions': damaged_sessions(storage / 'recordings', court),
                         'recent_segment': age is not None and 0 <= age <= 120})
     marker = storage / '.maintenance-last-success'
     last_maintenance = None
@@ -107,6 +144,7 @@ def snapshot(storage: Path, store: OrderStore, limit: int, now: datetime | None 
     return {'as_of': local.isoformat(), 'orders': orders, 'counts': counts,
             'simulated_paid_cents': paid_cents, 'live_paid_cents': live_cents,
             'refunds': {'test_refunded_cents': refunds['cents'], 'live_refunded_cents': refunds['live'], 'pending_review': refunds['pending']},
+            'attention': unsettled, 'payment_environment': 'production' if live_ledger else 'test',
             'media': read_metrics(storage, now.timestamp()),
             'disk': {'total_bytes': disk.total, 'used_bytes': disk.used, 'free_bytes': disk.free},
             'cameras': cameras, 'last_maintenance': last_maintenance, 'backup': backup_status(storage),

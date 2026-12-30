@@ -20,7 +20,7 @@ O pacote é compatível com a operação local existente. `ARENA_R2_ENABLED=0` e
 [{"AllowedOrigins":["https://rejogada.com.br"],"AllowedMethods":["GET","HEAD"],"AllowedHeaders":["Range","If-Range"],"ExposeHeaders":["ETag","Content-Range","Content-Length","Accept-Ranges","Content-Type"],"MaxAgeSeconds":600}]
 ```
 
-3. Instale SDK opcional no venv (somente nesta etapa): `uv pip install --python .venv/bin/python 'boto3>=1.36,<2'`. A integração usa o SDK oficial. Não foi necessário modificar as dependências obrigatórias.
+3. O SDK oficial (`boto3`) agora é uma dependência declarada em `pyproject.toml` e fixada em `uv.lock`; `uv sync` o instala. A presença do SDK não ativa o R2.
 4. Crie `/etc/arena-replay/r2.env` com `sudo install -m 0600 -o root -g root /dev/null /etc/arena-replay/r2.env` **somente se ainda não existir**. Edite com `sudoedit`. Conteúdo (substitua placeholders localmente):
 
 ```sh

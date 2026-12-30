@@ -80,3 +80,20 @@ test('one hour simulation never prefetches more than the 90-second cap',()=>{
   assert.ok(loaded.length<=5);
  }
 });
+
+import {finishedCut} from './editorBuffer.mjs';
+test('a cut whose last block ends a frame short still finishes',()=>{
+ const cut={start:0,end:30};
+ // Observed in Chromium: buffered to 29.999, stuck at 29.94 without 'ended'.
+ for(const at of [29.939,29.95,29.959])assert.equal(finishedCut(cut,at,[[0,29.999]],true),true);
+ assert.equal(finishedCut(cut,29.85,[[0,29.9]],true),true);
+ assert.equal(finishedCut(cut,29.97,[[0,29.999]],false),true);
+});
+test('buffering, pause or a missing block is never mistaken for the end',()=>{
+ const cut={start:0,end:60};
+ assert.equal(finishedCut(cut,29.96,[[0,30]],true),false);
+ assert.equal(finishedCut(cut,59.9,[[0,60]],false),false);
+ assert.equal(finishedCut(cut,45,[[30,60]],true),false);
+ assert.equal(finishedCut(cut,59.9,[],true),false);
+ assert.equal(finishedCut(cut,20,[[0,20],[30,60]],true),false);
+});

@@ -222,7 +222,7 @@ def test_cutoff_cancels_only_after_get_and_confirms_again(setup, monkeypatch):
             self.closed=True
             return payload(self.ref,True)  # POST is deliberately not trusted
     p=Unpaid(); service=PixService(store,p); service.start(oid,token)
-    monkeypatch.setattr('backend.pix_sandbox.payment_deadline',lambda _:datetime.now(UTC)-timedelta(minutes=1))
+    with store.connection() as db: db.execute('UPDATE pix_sandbox SET started_at=?',((datetime.now(UTC)-timedelta(minutes=31)).isoformat(),))
     assert service.public(str(oid))['qr_code'] is None
     service.reconcile()
     assert store.get(oid,token)['status']=='expired' and p.cancels==1
@@ -235,7 +235,7 @@ def test_cutoff_cancels_only_after_get_and_confirms_again(setup, monkeypatch):
 def test_cutoff_approval_wins_and_never_cancels(setup,monkeypatch):
     _,store,token,oid=setup
     p=Provider(); service=PixService(store,p); service.start(oid,token)
-    monkeypatch.setattr('backend.pix_sandbox.payment_deadline',lambda _:datetime.now(UTC)-timedelta(minutes=1))
+    with store.connection() as db: db.execute('UPDATE pix_sandbox SET started_at=?',((datetime.now(UTC)-timedelta(minutes=31)).isoformat(),))
     service.reconcile()
     assert store.get(oid,token)['status']=='paid'
 
@@ -249,7 +249,7 @@ def test_cancel_timeout_retains_hold_and_no_second_post_immediately(setup, monke
             self.cancels+=1
             raise PixError('ambiguous cancel')
     p=Timeout(); service=PixService(store,p); service.start(oid,token)
-    monkeypatch.setattr('backend.pix_sandbox.payment_deadline',lambda _:datetime.now(UTC)-timedelta(minutes=1))
+    with store.connection() as db: db.execute('UPDATE pix_sandbox SET started_at=?',((datetime.now(UTC)-timedelta(minutes=31)).isoformat(),))
     service.reconcile(); service.reconcile()
     assert p.cancels==1 and service.public(str(oid))['qr_code'] is None
     with store.connection() as db:

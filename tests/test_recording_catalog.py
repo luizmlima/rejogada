@@ -70,7 +70,8 @@ def test_invalid_manifest(tmp_path):
     path = session(tmp_path)
     (path / 'segments.csv').write_text('../outside.ts,0,10\n')
     with pytest.raises(CatalogError, match='filename'):
-        load_catalog(tmp_path, 'court01')
+        load_catalog(tmp_path, 'court01', strict=True)
+    assert load_catalog(tmp_path, 'court01') == []
 
 
 def test_naive_datetime():
@@ -125,7 +126,9 @@ def test_unverified_startup_discrepancy(tmp_path, monkeypatch):
     fixture(tmp_path, [('000000.ts', 0, 10.633333), ('000001.ts', 10.633333, 20.633333)], monkeypatch)
     monkeypatch.setattr('recorder.catalog._video_timing', lambda path: (1.4, 10.0))
     with pytest.raises(CatalogError, match='Unverified startup timestamp discrepancy'):
-        load_catalog(tmp_path, 'court01')
+        load_catalog(tmp_path, 'court01', strict=True)
+    # Only the segment whose start cannot be verified is withheld.
+    assert [(s.start, s.end) for s in load_catalog(tmp_path, 'court01')] == [(at(10.633333), at(20.633333))]
 
 
 def test_startup_pending_only_until_second_segment(tmp_path, monkeypatch):
@@ -133,7 +136,8 @@ def test_startup_pending_only_until_second_segment(tmp_path, monkeypatch):
     path = fixture(tmp_path, [('000000.ts', 0, 10.633333)], monkeypatch)
     monkeypatch.setattr('recorder.catalog._video_timing', lambda p: (2.033333,10.0) if p.name=='000000.ts' else (1.4,10.0))
     with pytest.raises(StartupPending):
-        load_catalog(tmp_path,'court01')
+        load_catalog(tmp_path,'court01',strict=True)
+    assert load_catalog(tmp_path,'court01') == []
     (path/'000001.ts').write_bytes(b'test')
     (path/'segments.csv').write_text('000000.ts,0,10.633333\n000001.ts,10.633333,20.633333\n')
     assert load_catalog(tmp_path,'court01')[0].start == at(.633333)

@@ -43,8 +43,8 @@ def inspect(storage: Path) -> dict:
             missing = 0
             with closing(sqlite3.connect(db_path.as_uri()+'?mode=ro', uri=True, timeout=5)) as db:
                 db.row_factory = sqlite3.Row
-                for row in db.execute('SELECT id, selection, status, ready_at, created_at FROM orders'):
-                    status = effective_status(row['status'], row['ready_at'], row['created_at'], now)
+                for row in db.execute('SELECT id, selection, status, ready_at, created_at, payment_hold FROM orders'):
+                    status = effective_status(row['status'], row['ready_at'], row['created_at'], now, bool(row['payment_hold']))
                     deadline = download_deadline(row['ready_at'])
                     counts[status] = counts.get(status, 0) + 1
                     if status == 'ready':
@@ -54,7 +54,7 @@ def inspect(storage: Path) -> dict:
                             missing += 1
             report('purchased_files', 'fail' if missing else 'ok', missing_or_invalid_orders=missing, counts=counts)
             if counts.get('pending_payment') or counts.get('failed'):
-                report('retention_holds', 'warn', pending=counts.get('pending_payment',0), failed=counts.get('failed',0), reason='Pending orders hold recordings until 04:00; failed paid orders require review. Real payment reconciliation is not implemented.')
+                report('retention_holds', 'warn', pending=counts.get('pending_payment',0), failed=counts.get('failed',0), reason='Unpaid orders hold recordings for 30 minutes; Pix under reconciliation and failed paid orders hold them until resolved.')
         except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
             report('database_read', 'fail', reason='Database unavailable or incompatible; no automatic repair attempted.')
         try:

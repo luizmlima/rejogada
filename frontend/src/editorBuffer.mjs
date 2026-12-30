@@ -36,6 +36,19 @@ export function nextEditorBlock(range,position,buffered,playing,initial=false,ta
 export function selectedPosition(range,position,restart){
   return restart||position<range.start||position>=range.end-.04?range.start:position;
 }
+/** The cut has finished playing. A block may end a frame short of the cut: the
+ * browser then waits forever for data that is never requested (see the .12s
+ * rounding in nextEditorBlock), without firing 'ended'.
+ * @param {{start:number,end:number}} range @param {number} position
+ * @param {number[][]} buffered @param {boolean} starved playing without future data */
+export function finishedCut(range,position,buffered,starved){
+  if(position>=range.end-.04)return true;
+  if(!starved)return false;
+  // Without a loaded block here, it is waiting for a download, not finished.
+  let cursor=-1;
+  for(const [start,end] of buffered)if(start<=Math.max(cursor,position)+.12&&end>=position-.12)cursor=Math.max(cursor,end);
+  return cursor>=range.end-.12&&position>=cursor-.25;
+}
 export function editorPriceCents(range,fullHour=false){
   return fullHour?5000:Math.round((range.end-range.start)*500/60);
 }

@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
+from recorder.catalog import read_manifest, session_anchor
 from recorder.continuous import COURTS
 from recorder.storage_lock import storage_lock
 from backend.fulfillment import filenames
@@ -180,6 +181,58 @@ def session_info(session: Path) -> tuple[datetime, datetime, int]:
     return start, start + timedelta(seconds=end), sum(p.stat().st_size for p in children)
 
 
+def damaged_session_info(session: Path, now: datetime) -> tuple[datetime, datetime, int]:
+    """Bound a session whose manifest cannot be trusted, for retention only.
+
+    Power loss, SIGKILL and offline cameras leave sessions without a complete
+    manifest. Nothing recorded in it can be newer than its last file write, so
+    the most recent of start, listed rows and modification times is a safe upper
+    bound. Only names written by the recorder are accepted; anything else, or a
+    timestamp in the future, leaves the folder untouched for an operator.
+    """
+    if session.is_symlink() or session.is_mount() or not SESSION_NAME.fullmatch(session.name):
+        raise ValueError('Unknown session')
+    start = session_anchor(session)
+    children = list(session.iterdir())
+    if any(p.is_symlink() or not p.is_file() or p.is_mount() or
+           (p.name not in ('segments.csv', 'DEMO_ONLY.txt') and not re.fullmatch(r'[0-9]+\.ts', p.name))
+           for p in children):
+        raise ValueError('Unexpected session entry')
+    end = max([start, *(datetime.fromtimestamp(p.stat().st_mtime, UTC) for p in [session, *children])])
+    try:
+        rows, _ = read_manifest(session / 'segments.csv')
+        end = max([end, *(start + timedelta(seconds=b) for _, _, b in rows)])
+    except (OSError, ValueError, csv.Error, OverflowError):
+        pass  # Modification times still bound the content.
+    if end > now:
+        raise ValueError('Session may still be active')
+    return start, end, sum(p.stat().st_size for p in children)
+
+
+def expired_sessions(day: Path, now: datetime, age: timedelta, holds=()) -> list[Candidate]:
+    """Inactive sessions past retention that no order still depends on."""
+    result = []
+    for session in sorted(day.iterdir()):
+        if session.name == DELETION_STAGE or session.is_symlink() or not session.is_dir():
+            continue
+        kind = 'recording'
+        try:
+            try:
+                start, end, size = session_info(session)
+            except (ValueError, OSError, csv.Error, OverflowError):
+                kind = 'recording_damaged'
+                start, end, size = damaged_session_info(session, now)
+            # Avoid recently modified sessions, even with old synthetic timestamps.
+            if max(p.stat().st_mtime for p in [session, *session.iterdir()]) > (now-timedelta(hours=1)).timestamp():
+                continue
+        except (ValueError, OSError, csv.Error, OverflowError):
+            LOG.warning('Skipping unverified session: %s', session)
+            continue
+        if end <= now-age and not any(start < b and a < end for a, b in holds):
+            result.append(Candidate(session, kind, size))
+    return result
+
+
 def plan(storage: Path, now: datetime, days: int = 7) -> list[Candidate]:
     if now.utcoffset() is None or days < 1:
         raise ValueError('Invalid retention parameters')
@@ -191,7 +244,6 @@ def plan(storage: Path, now: datetime, days: int = 7) -> list[Candidate]:
     if (storage / 'previews' / 'api').is_symlink() or (storage / 'exports' / 'orders').is_symlink():
         raise ValueError('Symlink not allowed in managed storage.')
     holds = protected(storage, now)
-    cutoff = now - timedelta(days=days)
     result = []
     for court in COURTS:
         court_dir = storage / 'recordings' / court
@@ -201,19 +253,7 @@ def plan(storage: Path, now: datetime, days: int = 7) -> list[Candidate]:
             if day.is_symlink() or not day.is_dir():
                 continue
             result.extend(staged_recordings(day))
-            for session in sorted(day.iterdir()):
-                if session.name == DELETION_STAGE or session.is_symlink() or not session.is_dir():
-                    continue
-                try:
-                    start,end,size = session_info(session)
-                    # Avoid recently modified sessions, even with old synthetic timestamps.
-                    if max(p.stat().st_mtime for p in [session, *session.iterdir()]) > (now-timedelta(hours=1)).timestamp():
-                        continue
-                except (ValueError, OSError, csv.Error, OverflowError):
-                    LOG.warning('Skipping unverified session: %s', session)
-                    continue
-                if end <= cutoff and not any(start < b and a < end for a,b in holds[court]):
-                    result.append(Candidate(session,'recording',size))
+            result.extend(expired_sessions(day, now, timedelta(days=days), holds[court]))
     # Secondary capture is disposable and never backs a paid export. Retain
     # finalized sessions for 48h; use the same verified/staged deletion rules.
     subroot = storage / 'recordings' / 'substreams'
@@ -226,17 +266,7 @@ def plan(storage: Path, now: datetime, days: int = 7) -> list[Candidate]:
                 if day.is_symlink() or not day.is_dir():
                     continue
                 result.extend(staged_recordings(day))
-                for session in sorted(day.iterdir()):
-                    if session.name == DELETION_STAGE:
-                        continue
-                    try:
-                        _, end, size = session_info(session)
-                        if max(p.stat().st_mtime for p in [session, *session.iterdir()]) > (now-timedelta(hours=1)).timestamp():
-                            continue
-                    except (ValueError, OSError, csv.Error, OverflowError):
-                        continue
-                    if end <= now-timedelta(hours=48):
-                        result.append(Candidate(session, 'recording', size))
+                result.extend(expired_sessions(day, now, timedelta(hours=48)))
     result.extend(expired_exports(storage, now))
     result.extend(abandoned_work(storage, now))
     # Only generated API previews, never arbitrary temp files.
@@ -317,7 +347,7 @@ def apply_plan(storage: Path, now: datetime, days: int, apply: bool) -> list[Can
     for item in items:
         LOG.info('%s %s %s (%d bytes)', 'DELETE' if apply else 'WOULD DELETE', item.kind, item.path, item.size)
         if apply:
-            if item.kind == 'recording':
+            if item.kind in ('recording', 'recording_damaged'):
                 staged = stage_recording(item.path)
                 shutil.rmtree(staged)
                 sync_directory(staged.parent)

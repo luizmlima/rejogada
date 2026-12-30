@@ -1,4 +1,4 @@
-# Estado do projeto — 29/12/2026
+# Estado do projeto — 30/12/2026
 
 Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmente.
 
@@ -8,6 +8,13 @@ Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmen
 - R2 real privado e cache móvel 24h homologados com relógio virtual e objetos sintéticos; acesso do dia anterior sob demanda. Playwright 4/4 nos cenários de editor mobile, compras desktop/mobile, admin em ambiente de teste.
 - Benchmark sintético em Dell: 4/8/16 clientes, quatro main streams e quatro substreams simulados. Perfil equilibrado 16/4 concluiu 28 compras, média 3,03s após Pix, 3,96s de prévias, 3 erros 503 e 0/28 primeiros downloads de compras no R2. Status review_required. Não declarar que todos os testes de carga finais passaram.
 - Integração Mercado Pago Orders real: credenciais, webhook protegido, simulação pelo provedor, primeira compra real de R$2,50 e arquivo de 30s íntegro confirmados. O operador realizou a devolução; consulta local confirmou `refund_state=confirmed`, pedido `failed` e `pix_accept_new=false`. O estado auxiliar `approved` é histórico e não autoriza novos links. Uma tentativa anterior permanece em revisão (`payment_hold=1`). O reembolso automático por falha foi testado com provedor simulado, não por falha real induzida.
+
+## Robustez (fases 1 e 2, 30/12/2026)
+
+- Sessões de gravação danificadas isoladas por sessão, com retenção própria; pedidos sem Pix expiram em 30 minutos; pedido criado somente em "Pagar com Pix"; resultados incertos de cobrança conciliados sem reinício; pagamentos notificados consultados primeiro; reembolsos pendentes escalados e visíveis no painel; cache de prévias com liberação segura; parada correta no fim do recorte. Ver pending-payment-expiry.md, maintenance.md e admin-dashboard.md.
+- Resultados em 30/12/2026, em ambiente isolado: 525 testes Python e 120 testes JavaScript aprovados, build concluído, Playwright 4/4 (`mobile-player`, `desktop-compra`, `mobile-compra`, `desktop-admin`) e cenário adicional de compra com Pix em um toque (`checkout_pix.py`) aprovado. O total JavaScript era 128 e diminuiu com a remoção de testes de funções sem uso.
+- Validado apenas com testes automatizados, provedor simulado, mídia sintética e codificação por CPU. Não substitui a homologação física nem um novo teste com Pix real.
+- **Bloqueio comercial:** a compra da hora completa (R$ 50) permanece disponível no código, mas exige homologação antes do lançamento: gravação real de uma hora, exportação nas duas qualidades via VAAPI, tempo de preparo, tamanho do arquivo diante da cota de pedidos no R2, download em celular pela rede da arena dentro das duas horas e reembolso em caso de falha.
 
 ## Pendências
 

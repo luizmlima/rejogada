@@ -7,15 +7,15 @@ import hmac
 import json
 import sqlite3
 from contextlib import contextmanager
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
-from zoneinfo import ZoneInfo
 
 
 DOWNLOAD_WINDOW = timedelta(hours=2)
-PAYMENT_ZONE = ZoneInfo('America/Fortaleza')
-PAYMENT_CUTOFF = time(4)
+# Time to start a payment. Once a charge may exist (payment_hold), only the
+# provider's own validity and a verified reconciliation can close the order.
+UNPAID_WINDOW = timedelta(minutes=30)
 # Pilot admission limits, not provider-side payment limits.
 MAX_PENDING_ORDERS = 300
 MAX_TEST_PAID_QUEUE = 32
@@ -23,15 +23,11 @@ EXPORT_RETRY_DELAYS = (1, 2)
 
 
 def payment_deadline(created_at: str) -> datetime:
-    """Next 04:00 local time, strictly after order creation."""
+    """Last instant to start paying for an order that has no charge yet."""
     value = datetime.fromisoformat(created_at)
     if value.utcoffset() is None:
         raise ValueError('Invalid order timestamp')
-    local = value.astimezone(PAYMENT_ZONE)
-    cutoff = datetime.combine(local.date(), PAYMENT_CUTOFF, PAYMENT_ZONE)
-    if local >= cutoff:
-        cutoff += timedelta(days=1)
-    return cutoff.astimezone(UTC)
+    return value.astimezone(UTC) + UNPAID_WINDOW
 
 
 def effective_status(status: str, ready_at: str | None, created_at: str, now: datetime, payment_hold: bool = False) -> str:
@@ -45,15 +41,15 @@ def effective_status(status: str, ready_at: str | None, created_at: str, now: da
 
 
 def expire_pending(db: sqlite3.Connection, now: datetime) -> int:
-    """Pilot only: no real payment provider exists yet. Caller serializes writes.
+    """Close abandoned orders without any charge. Caller serializes writes.
 
-    Production integration must reconcile provider state before releasing holds.
+    Never touches payment_hold: provider reconciliation alone releases it.
     """
     columns = {row[1] for row in db.execute('PRAGMA table_info(orders)')}
     hold = ' AND payment_hold=0' if 'payment_hold' in columns else ''
     rows = db.execute("SELECT id, created_at FROM orders WHERE status='pending_payment'" + hold).fetchall()
     ids = [(row[0],) for row in rows if now >= payment_deadline(row[1])]
-    db.executemany("UPDATE orders SET status='expired' WHERE id=? AND status='pending_payment'", ids)
+    db.executemany("UPDATE orders SET status='expired' WHERE id=? AND status='pending_payment'" + hold, ids)
     return len(ids)
 
 
@@ -213,6 +209,21 @@ class OrderStore:
                 quote['currency'], datetime.now(UTC).isoformat(),
             ))
             return self.public(db.execute('SELECT * FROM orders WHERE id = ?', (identifier,)).fetchone())
+
+    def known(self, token: UUID) -> bool:
+        with self.connection() as db:
+            return db.execute('SELECT 1 FROM orders WHERE token_hash=?', (self.digest(token),)).fetchone() is not None
+
+    def unpaid(self, identifiers, now: datetime | None = None) -> set[str]:
+        """Which of these orders still occupy an unpaid admission slot."""
+        now = now or datetime.now(UTC)
+        identifiers = tuple(identifiers)
+        if not identifiers:
+            return set()
+        with self.connection() as db:
+            rows = db.execute("SELECT id,status,ready_at,created_at,payment_hold FROM orders WHERE id IN ("
+                              + ','.join('?' for _ in identifiers) + ")", identifiers).fetchall()
+        return {r['id'] for r in rows if effective_status(r['status'], r['ready_at'], r['created_at'], now, bool(r['payment_hold'])) == 'pending_payment'}
 
     def get(self, identifier: UUID, token: UUID) -> dict | None:
         with self.connection() as db:

@@ -86,3 +86,13 @@ permitir essa origem ou o R2 rejeitar a assinatura, interrompe a execução com
 uma mensagem específica. O relatório de rede `r2-network.jsonl` distingue
 redirecionamento, fallback local, resposta R2 e erro de CORS/CSP sem salvar URLs
 ou assinaturas. O bucket de produção e suas configurações não são alterados.
+
+## Compra com Pix em um toque (provedor simulado)
+
+`checkout_pix.py` complementa os quatro cenários, que usam pagamento simulado.
+Um provedor em memória, com o formato de produção, verifica que nenhum pedido
+existe antes de "Pagar com Pix", que toque duplo gera uma só cobrança, que a
+exportação antecipada ocorre durante o pagamento sem liberar arquivos e que uma
+resposta perdida não permite segunda cobrança. Não acessa o Mercado Pago.
+
+    .venv/bin/python infrastructure/playwright/checkout_pix.py --report /tmp/rejogada-pix-<novo-id>
