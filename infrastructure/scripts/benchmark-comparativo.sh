@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Comparativo 12f6a5e x versão atual no servidor físico, com um só comando.
+# Execute em um clone separado da instalação, com a conta normal (sem sudo).
+# Leia docs/benchmarks/editor-alcas/README.md antes.
+set -Eeuo pipefail
+umask 077
+cd "$(dirname "$0")/../.."
+usage() {
+    cat >&2 <<'T'
+Uso: bash infrastructure/scripts/benchmark-comparativo.sh [opções]
+  --rapido            cerca de 25 min, para conferir a instalação (padrão: cerca de 3 h)
+  --allow-interrupt   para e depois religa os serviços arena-* desta máquina;
+                      sem esta opção o teste recusa rodar com eles ativos
+  --r2-test           acrescenta o R2 real, somente bucket rejogada-homologacao vazio
+  --cpu               usa CPU em vez de VAAPI
+T
+    exit 2
+}
+quick=0 interrupt=0 r2=0 encoder=vaapi
+for option in "$@"; do
+    case $option in
+        --rapido) quick=1 ;; --allow-interrupt) interrupt=1 ;; --r2-test) r2=1 ;; --cpu) encoder=cpu ;; *) usage ;;
+    esac
+done
+fail() { echo "ERRO: $*" >&2; exit 1; }
+[[ $EUID != 0 ]] || fail 'execute com a conta normal; sudo só é pedido se for preciso parar serviços.'
+[[ $(uname -s) == Linux ]] || fail 'somente Linux.'
+for tool in git ffmpeg ffprobe npm tar flock; do command -v "$tool" >/dev/null || fail "falta o programa $tool."; done
+# Capture first: with pipefail, grep -q would close the pipe on ffmpeg.
+encoders=$(ffmpeg -hide_banner -encoders 2>/dev/null)
+[[ $encoders == *libwebp* ]] || fail 'este FFmpeg não tem libwebp, necessário para as miniaturas.'
+[[ $encoder == cpu || -r /dev/dri/renderD128 && -w /dev/dri/renderD128 ]] || fail 'sem acesso a /dev/dri/renderD128 (grupo render); corrija ou use --cpu.'
+[[ ! -L storage ]] || fail 'storage não pode ser um link.'
+git rev-parse --verify -q '12f6a5e^{commit}' >/dev/null || fail 'commit 12f6a5e ausente; use um clone completo do repositório.'
+[[ -z $(git status --porcelain) ]] || fail 'há alterações locais; use um clone limpo para o resultado ser reproduzível.'
+exec 9>"/tmp/rejogada-comparativo-$UID.lock"
+flock -n 9 || fail 'outro comparativo está em execução.'
+
+# --- dependências do teste, somente dentro deste clone ---
+if [[ ! -x .venv/bin/python ]]; then
+    command -v uv >/dev/null || fail 'falta o uv para criar o ambiente deste clone.'
+    uv sync --frozen
+fi
+.venv/bin/python -c 'import playwright' 2>/dev/null || uv pip install --python .venv/bin/python playwright==1.57.0
+.venv/bin/python -m playwright install chromium
+[[ -d frontend/node_modules ]] || (cd frontend && npm ci)
+
+units=()
+for unit in arena-api arena-admin arena-recorder arena-maintenance; do
+    if systemctl is-active --quiet "$unit" 2>/dev/null; then units+=("$unit"); fi
+done
+if ((${#units[@]})) && ! ((interrupt)); then
+    fail "serviços ativos: ${units[*]}. Faça o teste sem partidas nem pedidos e acrescente --allow-interrupt (eles são religados ao final)."
+fi
+
+mkdir -p storage/benchmarks
+out=$(mktemp -d "$PWD/storage/benchmarks/comparativo-XXXXXXXX")
+report=$PWD/storage/benchmarks/$(basename "$out").tar.gz
+mkdir "$out/tmp"
+# Temporary videos on the real disk, never in a RAM-backed /tmp.
+export TMPDIR=$out/tmp
+status=$out/etapas.tsv
+printf 'etapa\tresultado\tsegundos\n' >"$status"
+stopped=0
+finish() {
+    local rc=$?
+    trap - EXIT INT TERM
+    set +e
+    if ((stopped)); then
+        sudo systemctl start "${units[@]}"
+        for unit in "${units[@]}"; do
+            systemctl is-active --quiet "$unit" || { echo "ATENÇÃO: $unit não voltou; execute: sudo systemctl start $unit" >&2; rc=1; }
+        done
+    fi
+    # Curated reports only: no video, no raw logs.
+    (cd "$out" && find . -type f \( -name '*.md' -o -name '*.json' -o -name '*.tsv' -o -name '*.txt' \) ! -path './tmp/*' ! -path '*/logs/*' -print0 | tar --null -czf "$report" -T -)
+    rm -rf -- "$out/tmp"
+    echo; column -t -s $'\t' "$status" 2>/dev/null || cat "$status"
+    echo "Relatório para enviar: $report"
+    exit "$rc"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+port_open() { (exec 3<>/dev/tcp/127.0.0.1/8554) 2>/dev/null; }
+if ! port_open; then
+    echo 'Iniciando o MediaMTX do projeto (sudo).'
+    sudo docker start arena-replay-mediamtx >/dev/null 2>&1 || sudo docker compose up -d
+    for _ in {1..20}; do if port_open; then break; fi; sleep 1; done
+    port_open || fail 'MediaMTX não respondeu em 127.0.0.1:8554.'
+fi
+if ((${#units[@]})); then sudo -v; stopped=1; sudo systemctl stop "${units[@]}"; fi
+
+{
+    date -Is; uname -sr; nproc; grep -m1 'model name' /proc/cpuinfo; ffmpeg -version | head -1
+    git log -1 --format='%H %s'; cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || true
+} >"$out/maquina.txt"
+
+failures=0
+stage() {
+    local name=$1 begun=$SECONDS rc=0; shift
+    echo; echo "== $name =="
+    .venv/bin/python "$@" --report "$out/$name" 9>&- || rc=$?
+    # 1 = measured, with a target missed or a failed scenario; the report says which.
+    if ((rc == 130 || rc == 143)); then exit "$rc"; fi
+    if ((rc)); then failures=1; fi
+    printf '%s\t%s\t%s\n' "$name" "$([[ $rc == 0 ]] && echo OK || echo "REVISAR ($rc)")" "$((SECONDS - begun))" >>"$status"
+    sleep $((quick ? 5 : 60))
+}
+compare=infrastructure/playwright/comparativo.py
+base=referencia=12f6a5e
+scope=(--encoder "$encoder" --scope 'Medido no servidor físico, com câmeras, vídeo e pagamentos sintéticos.')
+experiment=2551211f28ed71a0268b5e6231e1485754cea3e6
+three=(--version "$base" --version "quadros=$experiment,VITE_SCRUB=frames" --version "video=$experiment,VITE_SCRUB=video" --version "hibrida=$experiment,VITE_SCRUB=hybrid")
+rates=(--version "$base" --version atual=HEAD --version t50=HEAD,SEEK_INTERVAL_MS=50 --version t200=HEAD,SEEK_INTERVAL_MS=200 --version d150=HEAD,HOLD_MS=150 --version d500=HEAD,HOLD_MS=500)
+
+stage 1-funcional infrastructure/playwright/alcas.py
+if ((quick)); then
+    stage 2-comparativo "$compare" "${scope[@]}" --version "$base" --version atual=HEAD --users 1 4 --rounds 1 --pause 5
+    stage 3-alternativas "$compare" "${scope[@]}" "${three[@]}" --users 4 --rounds 1 --pause 5
+else
+    stage 2-comparativo "$compare" "${scope[@]}" --version "$base" --version atual=HEAD --users 1 4 8 16 --rounds 3 --long-minutes 10 --pause 60
+    stage 3-alternativas "$compare" "${scope[@]}" "${three[@]}" --users 1 4 8 --rounds 1 --pause 30
+    stage 4-frequencias "$compare" "${scope[@]}" "${rates[@]}" --users 1 --rounds 2 --cpu-slowdown 4 --no-exports --pause 10
+    stage 5-celular-lento "$compare" "${scope[@]}" --version "$base" --version atual=HEAD --users 1 --rounds 3 --network 4g-lento --cpu-slowdown 4 --pause 10
+fi
+if ((r2)); then
+    stage 6-r2 "$compare" "${scope[@]}" --version "$base" --version atual=HEAD --users 1 4 --rounds 2 --r2-test --pause 30
+fi
+exit "$failures"
