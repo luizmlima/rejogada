@@ -24,7 +24,7 @@ Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmen
 - Desktop com editor amplo, compra fixa à direita e atalhos: espaço (reproduzir), setas (navegar), I e O (início e fim).
 - Painel: "Precisa de atenção" primeiro, quadras, vendas de hoje (consulta existente, no máximo uma por minuto na atualização automática), métricas técnicas recolhidas. Gravador desligado fora do horário não aparece como falha.
 - Backend, contrato da API e CSP não foram alterados. Pausar logo após reproduzir deixou de exibir um erro falso de prévia.
-- Resultados em ambiente isolado: 525 testes Python, 122 testes JavaScript, build, Playwright 4/4, `checkout_pix.py` e `interface.py` aprovados. Safari/iPhone, Android, compartilhamento nativo e vibração físicos não foram testados.
+- Resultados em ambiente isolado: 525 testes Python, 122 testes JavaScript, build, Playwright 4/4, `checkout_pix.py` e `interface.py` aprovados. `multiplas.py` aprovado em celular e desktop: três recortes por pedido, três formas de entrega, duas qualidades e 16 arquivos conferidos; mesmas 5 prévias da versão anterior (`a2ffd55`) para as mesmas ações. Safari/iPhone, Android, compartilhamento nativo e vibração físicos não foram testados.
 
 ## Pendências
 

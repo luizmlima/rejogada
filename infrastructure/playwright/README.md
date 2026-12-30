@@ -47,6 +47,12 @@ Cenários adicionais, com o mesmo isolamento e build prévio:
 - `interface.py --report <novo>`: alvos de toque, etapas e voltar do sistema,
   arraste sem prévia extra, atalhos do desktop, renovação automática de links e
   alertas do painel (estado das câmeras simulado na resposta).
+- `multiplas.py --device mobile|desktop --report <novo>`: três recortes em um
+  pedido (conferir, editar, cancelar, remover e repor), preço total, entrega
+  compilada, individual e ambas, duas qualidades, duração por FFprobe,
+  decodificação completa por FFmpeg e conferência do trecho entregue. Os dois
+  formatos juntos cobrem as seis combinações. Leva alguns minutos em CPU.
+  `--previews-only --dist <build>` compara as prévias com outra versão do site.
 
 A execução retorna código 1 em caso de falha e continua os casos independentes,
 sempre que o ambiente inicia. O diretório temporário da API é removido ao final.
