@@ -1,19 +1,56 @@
 # Rejogada
 
-Replay esportivo para uma arena de beach tennis com quatro quadras. Clientes escolhem, cortam, compram e baixam jogadas pelo celular, sem criar conta. **Piloto privado; não liberado comercialmente.** O Pix de produção e o R2 foram integrados, e a primeira compra real de R$ 2,50 foi concluída em 29/12/2026 com gravação sintética. O estorno foi realizado pelo operador e reconhecido no banco local (`refund_state=confirmed`); novas cobranças permanecem bloqueadas.
+English | [Português (Brasil)](README.pt-BR.md)
 
-## Regras vigentes
+**A hybrid edge–cloud sports replay platform with hardware-accelerated video processing and integrated Pix payments.**
 
-- Agenda em America/Fortaleza: segunda a sexta 17h–00h, sábado e domingo 15h–00h; 53 h semanais por quadra. Manutenção fora da gravação.
-- Catálogo móvel de 48 horas; originais no HD por sete dias, respeitando pedidos não resolvidos.
-- Editor virtual com a duração da gravação, seleção inicial de 30 s, duas alças de corte e buffer sob demanda. R$ 5/min proporcional; 30 s = R$ 2,50; hora completa de relógio = R$ 50.
-- Qualidade original recodificada ou social até 720p, mesmo preço, marca-d'água discreta. Prévias protegidas com marca visível.
-- Pix Mercado Pago Orders, e-mail obrigatório pelo provedor (sem conta no site), exportação antecipada limitada e download somente após confirmação autenticada. Duas horas de disponibilidade após o pedido pago ficar pronto. Recuperação por link privado/código.
-- R2 privado: cache quente de 24h, dia anterior sob demanda por 15 min, fallback local. Originais nunca enviados ao R2.
+Rejogada lets players at a four-court beach tennis venue find their matches, trim highlights, purchase clips, and download them from their phones without creating an account. Original recordings stay on the local edge server; reusable previews and purchased clips can be distributed through private cloud storage.
 
-## Desenvolvimento
+**Project status:** private pilot, not yet commercially launched. Cloudflare R2 and production Mercado Pago payments have been integrated. A real R$2.50 purchase using synthetic footage was completed on December 29, 2026. The operator issued a refund, which was recorded locally (`refund_state=confirmed`). New charges remain disabled pending commercial readiness.
 
-Python 3.12+, uv, Node.js compatível com o lockfile Vite, FFmpeg/FFprobe. Para integração R2, SDK boto3 opcional instalado no ambiente virtual. Não exporte segredos em testes.
+## Key features
+
+- Mobile-first virtual video editor with draggable trim handles, an initial 30-second selection, and on-demand buffering instead of downloading an entire recording.
+- Continuous recording for four courts, with a rolling 48-hour public catalog and seven-day local retention of originals, subject to unresolved orders.
+- Hardware-accelerated video processing using Intel VAAPI and FFmpeg, reusable watermarked previews, and parallel export workers.
+- Private Cloudflare R2 storage with a rolling 24-hour hot cache, on-demand caching of older footage for 15 minutes, and local delivery fallback. Original recordings are never uploaded to R2.
+- Mercado Pago Orders API integration for Pix payments, authenticated webhooks, reconciliation, and private order recovery links or codes. The provider requires an email address, but no Rejogada account is required.
+- Bounded speculative exports during payment, separate export and upload queues, and download authorization only after payment confirmation.
+- Private administrative dashboard and automated regression, browser, and load tests.
+
+## Architecture and technology
+
+| Layer | Technology |
+| --- | --- |
+| Web application | React, TypeScript, Vite |
+| API and business logic | Python, FastAPI, SQLite |
+| Recording and video processing | MediaMTX, FFmpeg, FFprobe, Intel VAAPI |
+| Cloud media delivery | Cloudflare R2, signed URLs, Cloudflare Tunnel |
+| Payments | Mercado Pago Orders API, Pix |
+| Deployment and testing | Linux, systemd, Docker, pytest, Node.js tests, Playwright |
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the system design, processing pipelines, storage policies, and operational constraints.
+
+## Validation and performance
+
+The reviewed December 2026 baseline passed **609 automated tests** (481 Python and 128 JavaScript). End-to-end scenarios were also exercised with real R2 storage and simulated payments. A separate controlled purchase and refund used real Pix payments.
+
+In synthetic load tests, a corrected configuration served 16 concurrent clients with four concurrent purchases without definitive errors. Subsequent queue optimizations reduced mean post-payment readiness from 39.83 seconds to 3.03 seconds, but the latest run still recorded three HTTP 503 preview failures and relied on local delivery for initial purchase downloads. The latter run is not a full performance pass. These are synthetic measurements, not guarantees of commercial capacity.
+
+Raw selected benchmark evidence, including regressions, is available in [docs/benchmarks/](docs/benchmarks/README.md). See the [validation report](docs/homologacao-2026-12-29.md) for methodology and limitations.
+
+Physical camera calibration, venue network measurements, real-device testing, and a 72-hour stability test remain pending before commercial launch.
+
+## Business and retention rules
+
+- Recording schedule (`America/Fortaleza`): Monday–Friday, 17:00–00:00; Saturday–Sunday, 15:00–00:00. Total: 53 hours per court per week. Maintenance runs outside recording hours.
+- Clip pricing: R$5 per minute, proportional to duration (30 seconds = R$2.50). A complete aligned clock hour costs R$50.
+- Purchased clips are available in re-encoded original resolution or a social-media preset up to 720p, at the same price, with a discreet watermark. Previews carry a visible watermark.
+- Purchased media remains available for two hours after the paid order is ready. Orders can be recovered through a private link or code.
+
+## Local development
+
+Requirements: Python 3.12+, uv, a Node.js version compatible with the Vite lockfile, FFmpeg and FFprobe. The optional boto3 SDK is required for R2 integration. Do not use production credentials or customer data in tests.
 
 ```sh
 uv sync --locked
@@ -21,16 +58,21 @@ uv run --locked python -m pytest -q
 (cd frontend && npm ci && npm test && npm run build)
 ```
 
-No Dell já configurado, use `.venv/bin/python -m pytest -q` e o ambiente existente. `uv sync` pode remover SDK opcional instalado fora do lockfile; consulte `docs/r2-piloto.md` antes de atualizar dependências no servidor. Não usar dados ou credenciais reais em testes.
+On an already configured edge server, use `.venv/bin/python -m pytest -q` and preserve the existing environment. `uv sync` may remove optional SDKs installed outside the lockfile; see [R2 setup](docs/r2-piloto.md) before updating server dependencies.
 
-## Documentação atual
+## Documentation
 
-- [Arquitetura](ARCHITECTURE.md)
-- [Segurança e divulgação responsável](SECURITY.md) e [publicação do código](docs/publication.md)
-- [Instruções para agentes de código](CLAUDE.md)
-- [Estado e pendências](docs/project-status.md)
-- [Checklist de liberação](docs/site-release.md)
-- [Resultados da homologação](docs/homologacao-2026-12-29.md) e [evidências JSON/CSV selecionadas](docs/benchmarks/README.md)
-- [Pix produção](docs/pix-producao.md), [R2](docs/r2-piloto.md), [filas](docs/otimizacao-fila-final.md)
+Most detailed project documentation is currently in Brazilian Portuguese.
 
-Documentos anteriores são registros históricos. Para regras e estado atuais prevalecem README, ARCHITECTURE, CLAUDE, project-status e site-release. Segredos em `/etc/arena-replay`, fora do Git; banco e mídia em `storage/`, não versionar. Manter Cloudflare Access, painel administrativo privado e novas cobranças bloqueadas até decisão explícita de liberação.
+- [Architecture](ARCHITECTURE.md)
+- [Security and responsible disclosure](SECURITY.md) · [Public repository guidelines](docs/publication.md)
+- [Coding agent instructions](CLAUDE.md)
+- [Project status and pending work](docs/project-status.md) · [Release checklist](docs/site-release.md)
+- [Validation report](docs/homologacao-2026-12-29.md) · [Selected benchmark evidence](docs/benchmarks/README.md)
+- [Production Pix integration](docs/pix-producao.md) · [R2 setup](docs/r2-piloto.md) · [Queue optimization](docs/otimizacao-fila-final.md)
+
+Earlier documents are historical records. For current rules and status, the README, architecture, agent instructions, project status, and release checklist take precedence.
+
+## Security and deployment
+
+Keep production secrets outside the repository in `/etc/arena-replay/`, and never commit databases or media from `storage/`. Keep the pilot behind Cloudflare Access, the administrative interface private, and new charges disabled until an explicit release decision. Refer to [SECURITY.md](SECURITY.md) for responsible disclosure.
