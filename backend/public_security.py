@@ -58,10 +58,10 @@ def preview_capacity(root: Path, *, reserve_bytes=0) -> bool:
 # Simultaneous unpaid orders per origin; the store accepts 300 in total.
 UNPAID_ORDERS_PER_ORIGIN = 60
 # (per-client, across all clients), per fixed 60-second window.
-LIMITS = {'all': (240, 1200), 'preview': (24, 48), 'catalog': (60, 240), 'order': (30, 120)}
+LIMITS = {'all': (240, 1200), 'preview': (24, 48), 'catalog': (60, 240), 'order': (30, 120), 'image': (120, 480)}
 # Protected tunnel pilot: accommodate several players behind the same Wi-Fi/NAT.
 # This is request admission, not an increase in simultaneous encoding/transfers.
-TUNNEL_LIMITS = LIMITS | {'preview': (90, 180)}
+TUNNEL_LIMITS = LIMITS | {'preview': (90, 180), 'image': (480, 960)}
 HASHED_ASSET = re.compile(r'/assets/[A-Za-z0-9_.-]+-[A-Za-z0-9_-]{8,}\.(?:js|css|woff2|png|webp|svg)')
 
 
@@ -84,7 +84,10 @@ def client_identity(scope, trust_cloudflare=False):
 CATALOG_ADMISSION_SLOTS = 12
 PREVIEW_ADMISSION_SLOTS = 10
 PREVIEW_WAIT_SECONDS = 60
-PUBLIC_READ = re.compile(r'/api/(?:health|courts|checkout/config|courts/court0[1-4]/recordings|previews/[0-9a-fA-F-]{36})')
+# Optional editor pictures: they only ever wait for each other.
+IMAGE_ADMISSION_SLOTS = 8
+IMAGE = re.compile(r'/api/courts/[^/]+/(?:filmstrip|frame)/[^/]+')
+PUBLIC_READ = re.compile(r'/api/(?:health|courts|checkout/config|courts/court0[1-4]/(?:recordings|(?:filmstrip|frame)/[0-9]{1,10})|previews/[0-9a-fA-F-]{36})')
 PUBLIC_POST = re.compile(r'/api/courts/court0[1-4]/(?:preview|quote)')
 
 
@@ -104,7 +107,9 @@ class RequestLimits:
                 self.window = window
                 self.total.clear()
                 self.clients.clear()
-            groups = ('all',) if group == 'all' else ('all', group)
+            # Editor pictures have a budget of their own, so that adjusting a cut
+            # never uses up the requests of a checkout behind the same address.
+            groups = (group,) if group in ('all', 'image') else ('all', group)
             for g in groups:
                 per_ip, global_limit = self.limits[g]
                 if self.total.get(g, 0) >= global_limit or self.clients.get((ip, g), 0) >= per_ip:
@@ -155,6 +160,8 @@ class OrderQuota:
 
 
 def group_for(path, method):
+    if IMAGE.fullmatch(path):
+        return 'image'
     if method == 'POST' and path.endswith('/preview'):
         return 'preview'
     if path.endswith(('/recordings', '/quote')):
@@ -190,6 +197,7 @@ class PublicGuard:
         self.slots = BoundedSemaphore(32)
         self.catalog_slots = BoundedSemaphore(CATALOG_ADMISSION_SLOTS)
         self.preview_slots = BoundedSemaphore(PREVIEW_ADMISSION_SLOTS)
+        self.image_slots = BoundedSemaphore(IMAGE_ADMISSION_SLOTS)
         self.preview_turn = asyncio.Lock()
         self.parallel_hits = os.environ.get('ARENA_PREVIEW_PARALLEL_HITS') == '1'
         self.media_slots = BoundedSemaphore(8)  # preview transfers
@@ -204,9 +212,9 @@ class PublicGuard:
             return await self._handle(scope, receive, send)
         path = scope['path']
         acquired = []
-        needed = [self.slots]
         method = scope['method']
         group = group_for(path, method)
+        needed = [self.image_slots if group == 'image' else self.slots]
         if group == 'preview':
             needed.append(self.preview_slots)
         elif method in ('POST', 'PUT', 'PATCH'):

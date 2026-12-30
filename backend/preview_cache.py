@@ -67,7 +67,7 @@ class PreviewCache:
                 continue
             stat = path.stat()
             total += stat.st_size
-            if path.suffix not in ('.mp4', '.jpg'):
+            if path.suffix not in ('.mp4', '.jpg', '.webp'):
                 continue
             try:
                 identifier = UUID(path.stem)

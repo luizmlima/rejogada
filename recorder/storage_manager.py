@@ -99,7 +99,7 @@ def abandoned_work(storage: Path, now: datetime) -> list[Candidate]:
                         if entry != path and entry.name != 'output' and not re.fullmatch(r'(?:catalog|fast-export|replay|preview)-[a-z0-9_]{8}', entry.name):
                             raise ValueError('Unknown staging directory')
                         pending.extend(entry.iterdir())
-                    elif stat.S_ISREG(info.st_mode) and (entry.name == 'concat.txt' or entry.suffix == '.mp4'):
+                    elif stat.S_ISREG(info.st_mode) and (entry.name == 'concat.txt' or entry.suffix in ('.mp4', '.webp')):
                         size += info.st_size
                     else:
                         raise ValueError('Unknown staging entry')
@@ -271,7 +271,7 @@ def plan(storage: Path, now: datetime, days: int = 7) -> list[Candidate]:
     result.extend(abandoned_work(storage, now))
     # Only generated API previews, never arbitrary temp files.
     for path in sorted((storage / 'previews' / 'api').glob('*')):
-        if path.suffix not in ('.mp4', '.jpg'):
+        if path.suffix not in ('.mp4', '.jpg', '.webp'):
             continue
         if path.is_symlink() or not path.is_file():
             continue

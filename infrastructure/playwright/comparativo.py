@@ -1,0 +1,803 @@
+#!/usr/bin/env python3
+"""Reproducible comparison of site versions under the same synthetic load.
+
+Each version is exported from Git into a temporary folder, built there and served
+by its own API with an empty database. Browsers (Playwright) repeat the same cuts
+in every version. Never connects to the running arena, never stops a service and
+never uses production credentials. See docs/benchmarks/editor-alcas/README.md.
+"""
+import argparse
+import asyncio
+from collections import Counter, defaultdict
+from contextlib import contextmanager, nullcontext
+from datetime import UTC, datetime, timedelta
+import json
+import os
+from pathlib import Path
+import random
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+from uuid import uuid4
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from playwright.async_api import async_playwright, expect
+from recorder import benchmark as base_bench
+from recorder.benchmark_cloud import exclusive_bucket, test_environment
+from recorder.health import COURTS, read_health
+from recorder.host import cpu_temperature_c, host_stats
+from recorder.intel_gpu import GpuSampler
+
+PLAY = 'Reproduzir'
+R2_PORT = 8765  # the only origin allowed by the CORS rule of the test bucket
+SERVER = """import logging, sys, socket, uvicorn
+from pathlib import Path
+logging.basicConfig(level=logging.INFO)
+from backend.pilot_server import create_pilot_app
+sock = socket.socket(fileno=int(sys.argv[3]))
+app = create_pilot_app(Path(sys.argv[1]), Path(sys.argv[2]), test_payments=True)
+uvicorn.Server(uvicorn.Config(app, proxy_headers=False, access_log=False)).run(sockets=[sock])
+"""
+# Runs in the page before the site. It only observes what a person would see.
+PROBE = """
+window.bench = {gaps: [], frames: 0, long: 0, drag: false};
+(() => {
+  let last = 0;
+  const loop = now => {if (bench.drag && last) bench.gaps.push(now - last); last = now; requestAnimationFrame(loop);};
+  requestAnimationFrame(loop);
+  try {new PerformanceObserver(l => {if (bench.drag) bench.long += l.getEntries().length;}).observe({entryTypes: ['longtask']});} catch {}
+  const video = () => document.querySelector('.replayPlayer video');
+  bench.count = () => {const v = video(); if (!v || v.bench || !v.requestVideoFrameCallback) return; v.bench = true;
+    const next = () => {if (bench.drag) bench.frames++; v.requestVideoFrameCallback(next);}; v.requestVideoFrameCallback(next);};
+  const value = which => Number(document.querySelector('.editorHandle-' + which)?.getAttribute('aria-valuenow'));
+  // From now until the picture of the handle's moment is on screen.
+  bench.watch = (which, limit) => {
+    bench.result = new Promise(done => {
+      let near = null, begun = performance.now();
+      const look = () => {
+        const v = video(), at = value(which) - (which === 'end' ? 1 / 60 : 0), elapsed = performance.now() - begun;
+        const approximate = !!document.querySelector('.frameNear');
+        const exact = !approximate && (!!document.querySelector('.frameExact') || v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - at) < .12);
+        if ((approximate || exact) && near === null) near = elapsed;
+        if (exact || elapsed > limit) done({near, exact: exact ? elapsed : null}); else requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+  };
+  bench.play = limit => {const v = video(), begun = performance.now(), from = v.currentTime;
+    bench.result = new Promise(done => {const look = () => {
+      const v = video(), elapsed = performance.now() - begun;
+      if (!v.paused && !v.seeking && v.readyState >= 3 && Math.abs(v.currentTime - from) > .001) done(elapsed);
+      else if (elapsed > limit) done(null); else requestAnimationFrame(look);};
+      requestAnimationFrame(look);});};
+})();
+"""
+
+
+# --- versions -------------------------------------------------------------
+
+def export(label, revision, settings, work):
+    """A clean copy of the revision, built with the installed packages."""
+    tree = work / label
+    tree.mkdir()
+    if revision == '.':
+        names = subprocess.run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=ROOT, capture_output=True, check=True).stdout.split(b'\0')
+        for name in filter(None, names):
+            source = ROOT / os.fsdecode(name)
+            if source.is_file():
+                target = tree / os.fsdecode(name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, target)
+        identity = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip() + ' + alterações locais'
+    else:
+        identity = subprocess.run(['git', 'rev-parse', '--verify', revision + '^{commit}'], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+        archive = subprocess.Popen(['git', 'archive', identity], cwd=ROOT, stdout=subprocess.PIPE)
+        subprocess.run(['tar', '-x', '-C', str(tree)], stdin=archive.stdout, check=True)
+        if archive.wait():
+            raise RuntimeError('git archive falhou')
+    environment = {k: v for k, v in os.environ.items() if not k.startswith(('ARENA_', 'MERCADO', 'MP_', 'VITE_'))}
+    for name, value in settings.items():
+        if name.startswith('VITE_'):
+            environment[name] = value
+        else:  # a constant of scrub.mjs, to evaluate other rates
+            path = tree / 'frontend' / 'src' / 'scrub.mjs'
+            text, changed = re.subn(rf'(export const {re.escape(name)}=)[\d.]+', rf'\g<1>{float(value):g}', path.read_text())
+            if changed != 1:
+                raise SystemExit(f'Constante desconhecida nesta versão: {name}')
+            path.write_text(text)
+    modules = ROOT / 'frontend' / 'node_modules'
+    if not modules.is_dir():
+        raise SystemExit('Execute antes: (cd frontend && npm ci)')
+    (tree / 'frontend' / 'node_modules').symlink_to(modules)
+    subprocess.run(['npx', '--no-install', 'vite', 'build', '--logLevel', 'error'], cwd=tree / 'frontend', env=environment, check=True)
+    script = ''.join(p.read_text() for p in (tree / 'frontend' / 'dist' / 'assets').glob('*.js'))
+    return {'label': label, 'tree': tree, 'commit': identity, 'settings': settings, 'pictures': '/filmstrip/' in script}
+
+
+# --- isolated media and services -------------------------------------------
+
+def seed(storage, segment):
+    """One past hour per court. Hard links: the same minute, a few MB on disk."""
+    start = datetime.now(UTC).replace(minute=0, second=0, microsecond=0) - timedelta(hours=2)
+    for court in COURTS:
+        session = storage / 'recordings' / court / start.date().isoformat() / f'{start:%Y%m%dT%H%M%S.%fZ}-12345678'
+        session.mkdir(parents=True)
+        for i in range(60):
+            os.link(segment, session / f'{i:06d}.ts')
+        (session / 'segments.csv').write_text(''.join(f'{i:06d}.ts,{i * 60},{(i + 1) * 60}\n' for i in range(60)))
+    return start
+
+
+def source_media(work, args):
+    clip, minute = work / 'source.mp4', work / 'minute.ts'
+    subprocess.run(base_bench.source_command(clip, args.bitrate_mbps, args.size, 30), check=True)
+    subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-stream_loop', '4', '-i', str(clip), '-t', '60', '-c', 'copy', '-f', 'mpegts', str(minute)], check=True)
+    return clip, minute
+
+
+def environment(args, prefix):
+    class Profile:  # the same profile as recorder/benchmark.py --optimized
+        encoder, optimized, dual_stream, r2_test, payment_delay = args.encoder, True, False, args.r2_test, 20
+    env = base_bench.benchmark_environment(Profile, prefix)
+    env['ARENA_TRUST_CLOUDFLARE'] = '1'  # each synthetic visitor has its own address
+    env['PYTHONDONTWRITEBYTECODE'] = '1'
+    if args.fast_delivery_mbps:  # stands in for R2, which is not paced by the origin
+        env['ARENA_MEDIA_PREVIEW_STREAM_MBPS'] = str(args.fast_delivery_mbps)
+        env['ARENA_MEDIA_PREVIEW_MBPS'] = str(args.fast_delivery_mbps * 16)
+    return env
+
+
+@contextmanager
+def services(version, storage, clip, args, log):
+    prefix = 'rtsp://127.0.0.1:8554/bench-' + uuid4().hex[:10]
+    env = environment(args, prefix)
+    children, publishers = [], []
+    sock = base_bench.reserve_api_socket(R2_PORT if args.r2_test else 0)
+    port = sock.getsockname()[1]
+    recorder = None
+    # -P: only the version under test may provide the backend.
+    with (log / 'api.log').open('ab') as api_log, (log / 'gravador.log').open('ab') as recorder_log:
+        try:
+            if args.recording:
+                plain = {k: v for k, v in env.items() if not k.startswith('ARENA_R2_')}
+                for court in COURTS:
+                    publishers.append(subprocess.Popen(base_bench.publisher_command(clip, f'{prefix}/{court}'), stdout=recorder_log, stderr=recorder_log, start_new_session=True))
+                time.sleep(3)
+                if any(p.poll() is not None for p in publishers):
+                    raise RuntimeError('MediaMTX indisponível em 127.0.0.1:8554.')
+                recorder = subprocess.Popen([sys.executable, '-m', 'recorder.continuous', '--root', str(storage / 'recordings'), '--segment-seconds', '60', '--rtsp-base', prefix],
+                                            cwd=version['tree'], env=plain | {'PYTHONPATH': str(version['tree'])}, stdout=recorder_log, stderr=recorder_log, start_new_session=True)
+                children.append(recorder)
+            api = subprocess.Popen([sys.executable, '-c', SERVER, str(version['tree'] / 'frontend' / 'dist'), str(storage), str(sock.fileno())],
+                                   cwd=version['tree'], env=env | {'PYTHONPATH': str(version['tree'])}, stdout=api_log, stderr=api_log, start_new_session=True, pass_fds=(sock.fileno(),))
+            children.append(api)
+            sock.close()
+            url = f'http://127.0.0.1:{port}'
+            for _ in range(100):
+                if api.poll() is not None:
+                    raise RuntimeError(f'A API de {version["label"]} não iniciou; veja {log / "api.log"}')
+                try:
+                    base_bench.api(url, '/api/health', timeout=2)
+                    break
+                except OSError:
+                    time.sleep(.2)
+            yield {'url': url, 'api': api, 'recorder': recorder, 'started': time.monotonic()}
+        finally:
+            sock.close()
+            for child in reversed(children):
+                base_bench.stop_process(child, group=child is not recorder)
+            for child in publishers:
+                base_bench.stop_process(child, group=True)
+
+
+# --- automatic host metrics --------------------------------------------------
+
+def disk_sectors():
+    read = written = 0
+    for line in Path('/proc/diskstats').read_text().splitlines():
+        fields = line.split()
+        if (Path('/sys/block') / fields[2]).exists() and not fields[2].startswith(('loop', 'ram', 'zram')):
+            read += int(fields[5])
+            written += int(fields[9])
+    return read * 512, written * 512
+
+
+class Sampler(threading.Thread):
+    """Reads /proc and /sys only: no privileges and no extra process."""
+
+    def __init__(self, service, storage):
+        super().__init__(daemon=True)
+        self.service, self.storage = service, storage
+        self.stop, self.rows, self.gpu, self.hot = threading.Event(), [], GpuSampler(), False
+
+    def run(self):
+        groups = {'api': [self.service['api'].pid]}
+        if self.service['recorder']:
+            groups['gravador'] = [self.service['recorder'].pid]
+        before = None
+        while True:
+            now, host, snap = time.monotonic(), host_stats(), base_bench.process_snapshot()
+            state = {'t': now, 'host': host, 'ticks': {k: base_bench.tree_ticks(snap, v) for k, v in groups.items()}, 'disk': disk_sectors(), 'gpu': self.gpu.read(snap, groups['api'])}
+            if before:
+                span, total = now - before['t'], host[0] - before['host'][0]
+                row = {'cpu_pct': 100 * (1 - (host[1] - before['host'][1]) / total) if total else 0,
+                       'ram_mib': (host[2] - host[3]) / 1024, 'temperatura_c': cpu_temperature_c(),
+                       'disco_leitura_mib_s': (state['disk'][0] - before['disk'][0]) / span / 2**20,
+                       'disco_escrita_mib_s': (state['disk'][1] - before['disk'][1]) / span / 2**20,
+                       **{f'{k}_cpu_pct_um_nucleo': 100 * max(0, state['ticks'][k] - before['ticks'][k]) / base_bench.HZ / span for k in groups},
+                       **GpuSampler.rates(before['gpu'], state['gpu'], span)}
+                if self.service['recorder']:
+                    row['cameras_gravando'] = sum(v == 'recording' for v in read_health(self.storage, datetime.now(UTC)).values())
+                self.rows.append(row)
+                if (row['temperatura_c'] or 0) >= 95:
+                    self.hot = True
+            before = state
+            if self.stop.wait(1):
+                return
+
+    def summary(self):
+        result = {}
+        for key in dict.fromkeys(k for row in self.rows for k in row):
+            values = [row[key] for row in self.rows if row.get(key) is not None]
+            result[key] = {'media': round(sum(values) / len(values), 2), 'max': round(max(values), 2), 'min': round(min(values), 2)} if values else None
+        return result
+
+
+# --- purchases during the edition ------------------------------------------------
+
+def purchases(url, count, stop, results, errors):
+    """Paid (simulated) exports in sequence; one address per buyer."""
+    def call(path, buyer, body=None, token=None):
+        headers = {'CF-Connecting-IP': f'10.9.0.{buyer + 1}'}
+        if body is not None:
+            headers['Content-Type'] = 'application/json'
+        if token:
+            headers['X-Order-Token'] = token
+        with urlopen(Request(url + path, data=json.dumps(body).encode() if body is not None else None, headers=headers), timeout=30) as response:
+            return json.load(response)
+
+    def buyer(index):
+        turn = 0
+        while not stop.is_set():
+            try:
+                court = COURTS[(index + turn) % 4]
+                first = min(call(f'/api/courts/{court}/recordings', index)['segments'], key=lambda s: s['start'])
+                start = datetime.fromisoformat(first['start']) + timedelta(seconds=61 + 60 * ((turn * 4 + index) % 50))
+                token = str(uuid4())
+                order = call(f'/api/courts/{court}/orders', index, {'mode': 'replay', 'delivery': 'combined', 'ranges': [{'start': start.isoformat(), 'end': (start + timedelta(seconds=30)).isoformat()}]}, token)
+                call(f'/api/orders/{order["id"]}/simulate-payment', index, {}, token)
+                paid = time.monotonic()
+                while (state := call(f'/api/orders/{order["id"]}', index, token=token)['status']) != 'ready':
+                    if state == 'failed' or time.monotonic() - paid > 240:
+                        raise RuntimeError('Exportação não concluída: ' + state)
+                    time.sleep(.25)
+                results.append(time.monotonic() - paid)
+            except Exception as error:
+                errors.append(f'compra: {type(error).__name__}: {error}')
+                stop.wait(2)
+            turn += 1
+            stop.wait(4)
+    threads = [threading.Thread(target=buyer, args=(i,), daemon=True) for i in range(count)]
+    for thread in threads:
+        thread.start()
+    return threads
+
+
+# --- visitors ----------------------------------------------------------------------
+
+class Visitor:
+    def __init__(self, page, url, index, version, seeded, args):
+        self.page, self.url, self.index, self.version, self.seeded, self.args = page, url, index, version, seeded, args
+        self.times, self.errors, self.kinds, self.bytes = defaultdict(list), [], Counter(), Counter()
+        self.done, self.cancelled, self.failed, self.part = Counter(), Counter(), Counter(), 'normal'
+        self.pending = set()
+        page.on('requestfinished', lambda r: self.track(self.finished(r)))
+        page.on('requestfailed', self.lost)
+        page.on('pageerror', lambda e: self.errors.append(f'página: {e}'))
+
+    def track(self, work):
+        task = asyncio.ensure_future(work)
+        self.pending.add(task)
+        task.add_done_callback(self.pending.discard)
+
+    @staticmethod
+    def kind(request):
+        path, method = urlsplit(request.url).path, request.method
+        if '.r2.cloudflarestorage.com' in request.url:
+            return 'r2'
+        for name, pattern in (('bloco_pedido', r'/preview$'), ('bloco_video', r'/api/previews/'), ('miniaturas', r'/filmstrip/'), ('quadro', r'/frame/'), ('gravacoes', r'/recordings$')):
+            if re.search(pattern, path):
+                return name
+        return 'pedido' if method == 'POST' else 'site'
+
+    async def finished(self, request):
+        kind = self.kind(request)
+        if urlsplit(request.url).scheme not in ('http', 'https'):
+            return
+        try:
+            sizes, response = await request.sizes(), await request.response()
+        except Exception:
+            return
+        self.kinds[self.part, kind] += 1
+        self.bytes[self.part, kind] += sum(max(0, sizes[k]) for k in ('requestBodySize', 'requestHeadersSize', 'responseBodySize', 'responseHeadersSize'))
+        if response and response.status >= 400:
+            self.failed[f'{kind} HTTP {response.status}'] += 1
+        elif kind in ('bloco_pedido', 'miniaturas', 'quadro'):
+            self.done[self.part, kind, urlsplit(request.url).path, request.post_data or urlsplit(request.url).query] += 1
+
+    def lost(self, request):
+        kind = self.kind(request)
+        if urlsplit(request.url).scheme in ('http', 'https'):
+            (self.cancelled if 'ABORTED' in (request.failure or '') else self.failed)[kind] += 1
+
+    async def ready(self, timeout=90000):
+        await self.page.wait_for_function("""() => {const v = document.querySelector('.replayPlayer video'); return v && v.readyState >= 2 && !document.querySelector('.playerOverlay');}""", timeout=timeout)
+
+    async def timed(self, name, work):
+        begun = time.monotonic()
+        await work
+        self.times[name].append(1000 * (time.monotonic() - begun))
+
+    async def open(self):
+        court = COURTS[self.index % 4]
+        async def first():
+            await self.page.goto(f'{self.url}/?court={court}', wait_until='commit')
+            await self.ready()
+        await self.timed('abertura_ms', first())
+        if self.args.recording:  # the newest hour opened; the comparison uses the seeded one
+            hours = self.page.get_by_role('button', name=re.compile(rf'^Das {self.seeded.astimezone():%H}:00'))
+            await self.page.evaluate("history.length")
+            step = self.page.locator('.steps').get_by_role('button', name='Encontrar', exact=True)
+            if await step.count() and await step.is_visible():
+                await step.click()
+            await hours.first.click()
+            await self.page.wait_for_timeout(300)
+            step = self.page.locator('.steps').get_by_role('button', name='Cortar', exact=True)
+            if await step.count() and await step.is_visible():
+                await step.click()
+            await self.ready()
+        await self.page.wait_for_timeout(700)
+
+    async def seek(self, second):
+        async def jump():
+            await self.page.get_by_role('slider', name='Buscar horário na gravação').fill(str(second))
+            await self.page.wait_for_timeout(60)
+            await self.ready()
+        await self.timed('salto_ms', jump())
+        await self.page.wait_for_timeout(400)
+
+    async def play(self, seconds, name='play_ms'):
+        await self.page.evaluate('bench.play(60000)')
+        await self.page.get_by_role('button', name=PLAY, exact=True).click()
+        waited = await self.page.evaluate('bench.result')
+        if waited is None:
+            raise RuntimeError('A reprodução não começou em 60 s.')
+        self.times[name].append(waited)
+        await self.page.wait_for_timeout(1000 * seconds)
+        pause = self.page.get_by_role('button', name='Pausar', exact=True)
+        if await pause.count():
+            await pause.click(timeout=2000)
+
+    async def drag(self, which, steps, *, pace=16, name='alca'):
+        """Moves the handle through the offsets (pixels) and releases it."""
+        handle = self.page.locator(f'.editorHandle-{which}')
+        await handle.scroll_into_view_if_needed()
+        box = await handle.bounding_box()
+        x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+        width = self.page.viewport_size['width']
+        await self.page.mouse.move(x, y)
+        await self.page.mouse.down()
+        await self.page.evaluate('bench.count(); bench.drag = true')
+        at = 0
+        for goal, rest in steps:
+            count = max(2, abs(goal - at) // 6)
+            for i in range(1, count + 1):
+                await self.page.mouse.move(min(width - 40, max(40, x + at + (goal - at) * i / count)), y)
+                await self.page.wait_for_timeout(pace)
+            at = goal
+            await self.page.wait_for_timeout(rest)
+        if self.version['pictures']:
+            await self.page.evaluate(f"addEventListener('pointerup', () => bench.watch('{which}', 20000), {{capture: true, once: true}})")
+        await self.page.mouse.up()
+        await self.page.evaluate('bench.drag = false')
+        if self.version['pictures']:
+            seen = await self.page.evaluate('bench.result')
+            if seen['near'] is not None:
+                self.times[name + '_imagem_ms'].append(seen['near'])
+            if seen['exact'] is None:
+                self.errors.append('A alça não mostrou o ponto exato em 20 s.')
+            else:
+                self.times[name + '_exata_ms'].append(seen['exact'])
+        else:
+            await self.page.wait_for_timeout(300)
+
+    async def begin(self):
+        discard = self.page.get_by_role('button', name=re.compile('^Descartar recorte'))
+        if await discard.count():
+            await discard.click()
+        await self.page.get_by_role('button', name='Começar recorte').click()
+        await expect(self.page.locator('.editorHandle')).to_have_count(2)
+
+    async def normal(self, second):
+        """Find the moment, adjust both ends a little, review the cut and add it."""
+        await self.seek(second)
+        await self.play(4)
+        await self.begin()
+        await self.page.wait_for_timeout(500)
+        await self.drag('end', [(30, 250)])
+        await self.page.wait_for_timeout(600)
+        await self.drag('start', [(20, 250)])
+        await self.page.wait_for_timeout(600)
+        await self.play(8, 'play_recorte_ms')
+        await self.page.get_by_role('button', name=re.compile('^Adicionar jogada')).click()
+        await self.page.wait_for_timeout(500)
+
+    async def intense(self, second):
+        """Fast and continuous drags, both handles, block limits, distant jumps."""
+        await self.seek(second)
+        await self.begin()
+        await self.drag('end', [(100, 0), (-60, 0), (120, 0), (40, 0)], pace=8, name='rapida')
+        await self.drag('start', [(60, 0), (10, 400), (90, 0)], name='rapida')
+        await self.drag('end', [(60, 400), (110, 400), (30, 0)], name='rapida')
+        await self.drag('end', [(12, 150), (-12, 0)], name='limite')
+        await self.seek(second + 700)
+        await self.begin()
+        await self.drag('end', [(80, 0)], name='rapida')
+        await self.play(3, 'play_recorte_ms')
+
+    async def close(self):
+        if self.pending:
+            await asyncio.wait(self.pending, timeout=5)
+        probe = await self.page.evaluate('({gaps: bench.gaps, frames: bench.frames, long: bench.long})')
+        self.times['quadro_interface_ms'] = [g for g in probe['gaps'] if g < 5000]
+        self.long, self.frames = probe['long'], probe['frames']
+
+
+async def context_for(browser, pw, index, args):
+    device = pw.devices['Pixel 7']
+    context = await browser.new_context(**device, locale='pt-BR', extra_http_headers={'CF-Connecting-IP': f'10.8.0.{index + 1}'} if not args.r2_test else {})
+    context.set_default_timeout(60000)
+    await context.add_init_script(PROBE)
+    page = await context.new_page()
+    if args.network != 'livre' or args.cpu_slowdown > 1:
+        cdp = await context.new_cdp_session(page)
+        if args.cpu_slowdown > 1:
+            await cdp.send('Emulation.setCPUThrottlingRate', {'rate': args.cpu_slowdown})
+        if args.network != 'livre':
+            down, up, latency = {'4g-lento': (1.6e6, .75e6, 150), '4g': (9e6, 3e6, 60)}[args.network]
+            await cdp.send('Network.enable')
+            await cdp.send('Network.emulateNetworkConditions', {'offline': False, 'latency': latency, 'downloadThroughput': down / 8, 'uploadThroughput': up / 8})
+    return context, page
+
+
+async def group(browser, pw, service, version, seeded, users, region, args):
+    async def one(index):
+        context, page = await context_for(browser, pw, index, args)
+        visitor = Visitor(page, service['url'], index, version, seeded, args)
+        try:
+            await asyncio.sleep(.35 * index)
+            await visitor.open()
+            # Pairs share a stretch: cache and simultaneous generation are both exercised.
+            second = region + 180 * (index // 8) + 11
+            await visitor.normal(second)
+            visitor.part = 'intenso'
+            await visitor.intense(second + 300)
+        except Exception as error:
+            visitor.errors.append(f'visitante {index}: {type(error).__name__}: {str(error).splitlines()[0]}')
+        try:
+            await visitor.close()
+        except Exception:
+            visitor.long = visitor.frames = 0
+        await context.close()
+        return visitor
+    return await asyncio.gather(*(one(i) for i in range(users)))
+
+
+def percentiles(values):
+    ordered = sorted(values)
+    pick = lambda p: round(ordered[min(len(ordered) - 1, int(p * len(ordered)))], 1)
+    return {'n': len(ordered), 'p50': pick(.5), 'p95': pick(.95), 'p99': pick(.99), 'media': round(sum(ordered) / len(ordered), 1)} if ordered else None
+
+
+def log_counts(path, offset):
+    with path.open('rb') as handle:
+        handle.seek(offset)
+        text = handle.read().decode(errors='replace')
+    stages = base_bench.stage_metrics(text)
+    return {'render_s': [r['render_and_finalize_s'] for r in stages['render'] if r.get('render_and_finalize_s') is not None and r.get('outcome') not in ('busy',)],
+            'fila_s': [r['checkout_to_claim_s'] for r in stages['render'] if r.get('checkout_to_claim_s') is not None and r.get('outcome') not in ('busy',)],
+            'uploads_r2': len(stages['upload']), 'vaapi_fallbacks': text.count('VAAPI export failed;'), 'erros_api': text.count('ERROR')}
+
+
+async def measure(browser, pw, service, storage, version, seeded, users, region, args, log):
+    offset = (log / 'api.log').stat().st_size
+    orders, problems, stop = [], [], threading.Event()
+    sampler = Sampler(service, storage)
+    cpu = base_bench.tree_ticks(base_bench.process_snapshot(), [service['api'].pid])
+    before = Counter(p.suffix for p in (storage / 'previews' / 'api').glob('*'))
+    sampler.start()
+    buyers = purchases(service['url'], max(1, users // 4), stop, orders, problems) if args.exports else []
+    begun = time.monotonic()
+    visitors = await group(browser, pw, service, version, seeded, users, region, args)
+    span = time.monotonic() - begun
+    stop.set()
+    for thread in buyers:
+        await asyncio.to_thread(thread.join, 260)
+    cpu = (base_bench.tree_ticks(base_bench.process_snapshot(), [service['api'].pid]) - cpu) / base_bench.HZ
+    sampler.stop.set()
+    sampler.join()
+    created = Counter(p.suffix for p in (storage / 'previews' / 'api').glob('*'))
+    times = defaultdict(list)
+    for visitor in visitors:
+        for name, values in visitor.times.items():
+            times[name] += values
+    parts = {}
+    for part in ('normal', 'intenso'):
+        kinds = sorted({k for v in visitors for p, k in v.kinds if p == part})
+        parts[part] = {'bytes': sum(n for v in visitors for (p, _), n in v.bytes.items() if p == part),
+                       'requisicoes': sum(n for v in visitors for (p, _), n in v.kinds.items() if p == part),
+                       'por_tipo': {k: {'n': sum(v.kinds[part, k] for v in visitors), 'bytes': sum(v.bytes[part, k] for v in visitors)} for k in kinds},
+                       'duplicadas': {k: sum(n - 1 for v in visitors for (p, kind, *_), n in v.done.items() if p == part and kind == k) for k in ('bloco_pedido', 'miniaturas', 'quadro')}}
+    server = log_counts(log / 'api.log', offset)
+    return {'usuarios': users, 'duracao_s': round(span, 1), 'partes': parts,
+            'canceladas': dict(sum((v.cancelled for v in visitors), Counter())), 'falhas': dict(sum((v.failed for v in visitors), Counter())),
+            'tempos': {k: percentiles(v) for k, v in sorted(times.items())}, 'quadros_video_arraste': sum(v.frames for v in visitors), 'tarefas_longas': sum(v.long for v in visitors),
+            'exportacoes': {'pagamento_ate_pronto_s': percentiles(orders), 'render_s': percentiles(server.pop('render_s')), 'fila_s': percentiles(server.pop('fila_s'))},
+            'servidor': {**server, 'cpu_api_s': round(cpu, 1), 'arquivos_gerados': {k.lstrip('.'): created[k] - before[k] for k in ('.mp4', '.webp', '.jpg') if created[k] - before[k]}},
+            'host': sampler.summary(), 'temperatura_limite': sampler.hot, 'erros': problems + [e for v in visitors for e in v.errors],
+            'amostras': {k: [round(x, 1) for x in v] for k, v in times.items() if k != 'quadro_interface_ms'} | {'exportacao_s': [round(x, 2) for x in orders]}}
+
+
+async def endurance(browser, pw, service, version, seeded, args):
+    """One long session of cuts: memory after garbage collection must level off."""
+    context, page = await context_for(browser, pw, 30, args)
+    visitor = Visitor(page, service['url'], 0, version, seeded, args)
+    cdp = await context.new_cdp_session(page)
+    await cdp.send('Performance.enable')
+    rows = []
+    try:
+        await visitor.open()
+        deadline, turn = time.monotonic() + 60 * args.long_minutes, 0
+        while time.monotonic() < deadline:
+            await visitor.seek(60 + (turn * 137) % 3300)
+            await visitor.begin()
+            for which, offset in (('end', 90), ('start', 40), ('end', -30), ('end', 70)):
+                await visitor.drag(which, [(offset, 0)], pace=8)
+            turn += 1
+            if turn % 4 == 0:
+                await cdp.send('HeapProfiler.collectGarbage')
+                metrics = {m['name']: m['value'] for m in (await cdp.send('Performance.getMetrics'))['metrics']}
+                rows.append({'ciclos': turn, 'heap_mib': round(metrics['JSHeapUsedSize'] / 2**20, 2), 'nos': metrics['Nodes'], 'ouvintes': metrics['JSEventListeners'],
+                             'video_s': await page.evaluate("(() => {const b = document.querySelector('.replayPlayer video').buffered; let n = 0; for (let i = 0; i < b.length; i++) n += b.end(i) - b.start(i); return Math.round(n);})()")})
+    except Exception as error:
+        visitor.errors.append(f'sessão longa: {type(error).__name__}: {str(error).splitlines()[0]}')
+    await context.close()
+    return {'amostras': rows, 'erros': visitor.errors}
+
+
+# --- consolidation -------------------------------------------------------------------
+
+def merged(cells):
+    """Joins the rounds of one version, load and cache state from raw samples."""
+    total = lambda path: sum(_get(c, path) or 0 for c in cells) / len(cells)
+    samples = defaultdict(list)
+    for cell in cells:
+        for name, values in cell['amostras'].items():
+            samples[name] += values
+    host = [c['host'] for c in cells]
+    mean = lambda name, which='media': (lambda v: round(sum(v) / len(v), 2) if v else None)([h[name][which] for h in host if h.get(name)])
+    return {'bytes_normal': total(('partes', 'normal', 'bytes')), 'bytes_intenso': total(('partes', 'intenso', 'bytes')),
+            'requisicoes': total(('partes', 'normal', 'requisicoes')) + total(('partes', 'intenso', 'requisicoes')),
+            'blocos': sum(_get(c, ('partes', p, 'por_tipo', 'bloco_pedido', 'n')) or 0 for c in cells for p in ('normal', 'intenso')) / len(cells),
+            'duplicadas': {k: sum(c['partes'][p]['duplicadas'][k] for c in cells for p in ('normal', 'intenso')) for k in ('bloco_pedido', 'miniaturas', 'quadro')},
+            'canceladas': sum(sum(c['canceladas'].values()) for c in cells) / len(cells), 'falhas': dict(sum((Counter(c['falhas']) for c in cells), Counter())),
+            'tempos': {k: percentiles(v) for k, v in samples.items()}, 'cpu_api_s': total(('servidor', 'cpu_api_s')),
+            'gerados': {k: round(sum(c['servidor']['arquivos_gerados'].get(k, 0) for c in cells) / len(cells), 1) for k in ('mp4', 'webp')},
+            'interface_p95_ms': round(sum(c['tempos']['quadro_interface_ms']['p95'] for c in cells if c['tempos'].get('quadro_interface_ms')) / len(cells), 1),
+            'video_arraste': total(('quadros_video_arraste',)), 'host': {k: mean(k) for k in dict.fromkeys(k for h in host for k in h)},
+            'temperatura_max_c': max((h['temperatura_c']['max'] for h in host if h.get('temperatura_c')), default=None),
+            'cameras_min': min((h['cameras_gravando']['min'] for h in host if h.get('cameras_gravando')), default=None),
+            'uploads_r2': total(('servidor', 'uploads_r2')), 'erros': [e for c in cells for e in c['erros']]}
+
+
+def _get(value, path):
+    for key in path:
+        value = value.get(key) if isinstance(value, dict) else None
+    return value
+
+
+def change(new, old):
+    return None if not old or new is None else 100 * (new - old) / old
+
+
+def verdicts(baseline, version, rows):
+    """Targets agreed for this change, evaluated for every load."""
+    checks = []
+    def add(name, limit, values, unit='%', minimum=None):
+        known = [(label, v, enough) for label, v, enough in values if v is not None]
+        if not known:
+            checks.append((name, limit, 'não medido', 'SEM DADOS'))
+            return
+        label, worst, _ = max(known, key=lambda item: item[1])
+        solid = [v for _, v, enough in known if enough]
+        state = 'OK' if worst <= limit else 'FORA' if any(v > limit for v in solid) else 'INCONCLUSIVO'
+        checks.append((name, limit, f'{worst:+.1f}{unit} ({label})', state))
+    pairs = [(f'{u} usuário(s), cache {c}', rows[baseline][u, c], rows[version][u, c]) for u, c in rows[baseline] if (u, c) in rows[version]]
+    p95 = lambda row, name: _get(row, ('tempos', name, 'p95'))
+    p50 = lambda row, name: _get(row, ('tempos', name, 'p50'))
+    count = lambda row, name: _get(row, ('tempos', name, 'n')) or 0
+    add('Tráfego no fluxo normal', 2, [(n, change(b['bytes_normal'], a['bytes_normal']), True) for n, a, b in pairs])
+    add('Abertura do player (p50)', 5, [(n, change(p50(b, 'abertura_ms'), p50(a, 'abertura_ms')), count(b, 'abertura_ms') >= 8) for n, a, b in pairs])
+    add('Exportação (p95)', 5, [(n, change(p95(b, 'exportacao_s'), p95(a, 'exportacao_s')), count(b, 'exportacao_s') >= 20) for n, a, b in pairs])
+    add('CPU média do servidor', 5, [(n, b['host']['cpu_pct'] - a['host']['cpu_pct'], True) for n, a, b in pairs], ' p.p.')
+    add('Imagens pedidas em duplicidade', 0, [(n, b['duplicadas']['miniaturas'] + b['duplicadas']['quadro'], True) for n, _, b in pairs], '')
+    add('Blocos repetidos além da referência', 0, [(n, b['duplicadas']['bloco_pedido'] - a['duplicadas']['bloco_pedido'], True) for n, a, b in pairs], '')
+    cameras = [b['cameras_min'] for _, _, b in pairs if b['cameras_min'] is not None]
+    checks.append(('Câmeras gravando durante o teste', 4, str(min(cameras)) if cameras else 'não medido', 'SEM DADOS' if not cameras else 'OK' if min(cameras) >= 4 else 'FORA'))
+    errors = sum(len(b['erros']) for _, _, b in pairs)
+    checks.append(('Erros funcionais', 0, str(errors), 'OK' if not errors else 'FORA'))
+    return checks
+
+
+def markdown(result):
+    text = ['# Comparativo do editor', '', f"Executado em {result['inicio']} · {result['maquina']}", '',
+            '> Vídeo, câmeras e pagamentos sintéticos. ' + result['alcance'], '',
+            '| Versão | Commit | Ajustes |', '|---|---|---|']
+    text += [f"| {v['label']} | `{v['commit'][:12]}`{' + locais' if 'locais' in v['commit'] else ''} | {', '.join(f'{k}={x}' for k, x in v['settings'].items()) or '—'} |" for v in result['versoes']]
+    baseline, rows = result['versoes'][0]['label'], result['_linhas']
+    number = lambda v, digits=0: '—' if v is None else f'{v:,.{digits}f}'.replace(',', ' ').replace('.', ',')
+    quant = lambda row, name, digits=0: ' / '.join(number(_get(row, ('tempos', name, p)), digits) for p in ('p50', 'p95', 'p99'))
+    for version in [v['label'] for v in result['versoes'][1:]]:
+        text += ['', f'## Metas: {version} em relação a {baseline}', '', '| Meta | Limite | Pior resultado | Situação |', '|---|---|---|---|']
+        text += [f'| {a} | {b} | {c} | {d} |' for a, b, c, d in result['metas'][version]]
+    for load in sorted(rows[baseline]):
+        columns = [v['label'] for v in result['versoes'] if load in rows[v['label']]]
+        text += ['', f'## {load[0]} usuário(s), cache {load[1]}', '', '| Medida | ' + ' | '.join(columns) + ' |', '|---|' + '---:|' * len(columns)]
+        lines = [('Tráfego, fluxo normal (MB)', lambda r: number(r['bytes_normal'] / 1e6, 2)), ('Tráfego, arrastes intensos (MB)', lambda r: number(r['bytes_intenso'] / 1e6, 2)),
+                 ('Requisições HTTP', lambda r: number(r['requisicoes'])), ('Blocos de vídeo pedidos', lambda r: number(r['blocos'])),
+                 ('Duplicadas: blocos / miniaturas / quadros', lambda r: ' / '.join(str(r['duplicadas'][k]) for k in ('bloco_pedido', 'miniaturas', 'quadro'))),
+                 ('Canceladas', lambda r: number(r['canceladas'])), ('Falhas HTTP', lambda r: ', '.join(f'{k}: {n}' for k, n in r['falhas'].items()) or '0'),
+                 ('Abertura até o primeiro quadro, ms', lambda r: quant(r, 'abertura_ms')), ('Salto até o quadro, ms', lambda r: quant(r, 'salto_ms')),
+                 ('Alça solta → imagem próxima, ms', lambda r: quant(r, 'alca_imagem_ms')), ('Alça solta → ponto exato, ms', lambda r: quant(r, 'alca_exata_ms')),
+                 ('Arraste rápido → ponto exato, ms', lambda r: quant(r, 'rapida_exata_ms')), ('Play do recorte → vídeo, ms', lambda r: quant(r, 'play_recorte_ms')),
+                 ('Interface no arraste, intervalo p95 (ms)', lambda r: number(r['interface_p95_ms'], 1)), ('Exportação paga → pronta, s', lambda r: quant(r, 'exportacao_s', 1)),
+                 ('CPU da máquina, média (%)', lambda r: number(r['host'].get('cpu_pct'), 1)), ('CPU da API e FFmpeg (s)', lambda r: number(r['cpu_api_s'], 1)),
+                 ('Blocos / imagens gerados', lambda r: f"{number(r['gerados']['mp4'], 1)} / {number(r['gerados']['webp'], 1)}"),
+                 ('RAM em uso, média (MiB)', lambda r: number(r['host'].get('ram_mib'))), ('GPU ocupada, média (%)', lambda r: number(r['host'].get('gpu_ocupada_pct'), 1)),
+                 ('GPU vídeo, média (%)', lambda r: number(r['host'].get('gpu_video_pct'), 1)), ('Temperatura máxima (°C)', lambda r: number(r['temperatura_max_c'], 1)),
+                 ('Disco escrito (MiB/s)', lambda r: number(r['host'].get('disco_escrita_mib_s'), 2)), ('Envios ao R2', lambda r: number(r['uploads_r2'])),
+                 ('Mínimo de câmeras gravando', lambda r: number(r['cameras_min'])), ('Erros funcionais', lambda r: str(len(r['erros'])))]
+        text += [f'| {name} | ' + ' | '.join(value(rows[c][load]) for c in columns) + ' |' for name, value in lines]
+    if any(result['sessao_longa'].values()):
+        text += ['', '## Sessão longa', '', '| Versão | Ciclos | Heap inicial → final (MiB) | Nós DOM | Vídeo na memória (s, máx.) |', '|---|---:|---:|---:|---:|']
+        for label, run in result['sessao_longa'].items():
+            if run and run['amostras']:
+                a = run['amostras']
+                text.append(f"| {label} | {a[-1]['ciclos']} | {number(a[0]['heap_mib'], 1)} → {number(a[-1]['heap_mib'], 1)} | {number(a[0]['nos'])} → {number(a[-1]['nos'])} | {max(r['video_s'] for r in a)} |")
+    if result['cobertura']:
+        text += ['', '## Gravação durante as rodadas', '', '| Versão | Cobertura mínima entre as quadras |', '|---|---:|']
+        text += [f'| {label} | {number(min(values), 1)} % |' for label, values in result['cobertura'].items()]
+    text += ['', 'Três valores separados por barra são p50 / p95 / p99. “—”: não existe nesta versão ou não foi possível medir nesta máquina.',
+             'Situação INCONCLUSIVO: passou do limite com amostras insuficientes para afirmar; repita com mais rodadas.', '']
+    return '\n'.join(text)
+
+
+# --- run -------------------------------------------------------------------------------
+
+async def run(args, work):
+    result = {'inicio': datetime.now(UTC).isoformat(timespec='seconds'), 'maquina': f'{os.cpu_count()} núcleos, encoder {args.encoder}, rede {args.network}, CPU do celular ÷{args.cpu_slowdown:g}' + (f', entrega rápida simulada de {args.fast_delivery_mbps} Mbps' if args.fast_delivery_mbps else ''),
+              'alcance': args.scope, 'parametros': {k: v for k, v in vars(args).items() if k not in ('report', 'chromium')} , 'celulas': [], 'sessao_longa': {}, 'cobertura': defaultdict(list)}
+    result['parametros']['version'] = args.version
+    versions = [export(label, revision, settings, work) for label, revision, settings in args.version]
+    result['versoes'] = [{k: v for k, v in version.items() if k != 'tree'} for version in versions]
+    clip, minute = source_media(work, args)
+    async with async_playwright() as pw:
+        for turn in range(args.rounds):
+            # Alternate who goes first, so heat and page cache favour nobody.
+            for version in versions if turn % 2 == 0 else reversed(versions):
+                label = version['label']
+                log = args.report / 'logs' / label
+                log.mkdir(parents=True, exist_ok=True)
+                storage = work / f'dados-{label}-{turn}'
+                storage.mkdir()
+                seeded = seed(storage, minute)
+                with exclusive_bucket(test_environment(R2_ENV)) if args.r2_test else nullcontext(), services(version, storage, clip, args, log) as service:
+                    (storage / 'previews' / 'api').mkdir(parents=True, exist_ok=True)
+                    browser = await pw.chromium.launch(executable_path=args.chromium)
+                    try:
+                        for step, users in enumerate(args.users):
+                            for state in ('frio', 'quente'):
+                                cell = await measure(browser, pw, service, storage, version, seeded, users, 60 + step * 560, args, log)
+                                cell |= {'versao': label, 'cache': state, 'rodada': turn + 1}
+                                result['celulas'].append(cell)
+                                (args.report / 'parcial.json').write_text(json.dumps(result['celulas'], ensure_ascii=False))
+                                print(f"{label} rodada {turn + 1}: {users} usuário(s), {state}, {cell['duracao_s']} s, {len(cell['erros'])} erro(s)", flush=True)
+                                if cell['temperatura_limite']:
+                                    raise SystemExit('CPU chegou a 95 °C: teste interrompido; aguarde esfriar.')
+                        if args.long_minutes and turn == 0:
+                            result['sessao_longa'][label] = await endurance(browser, pw, service, version, seeded, args)
+                    finally:
+                        await browser.close()
+                    if args.recording:
+                        elapsed = time.monotonic() - service['started']
+                        recorded = {c: v[1] for c, v in base_bench.manifest_stats(storage).items()}
+                        # The open file is not in the manifest yet: up to one segment is expected.
+                        result['cobertura'][label] += [round(100 * min(1, (recorded[c] - 3600 + 60) / elapsed), 1) for c in COURTS]
+                shutil.rmtree(storage)  # synthetic, created above
+                await asyncio.sleep(args.pause)
+    rows = defaultdict(dict)
+    for version in versions:
+        for users in args.users:
+            for state in ('frio', 'quente'):
+                cells = [c for c in result['celulas'] if (c['versao'], c['usuarios'], c['cache']) == (version['label'], users, state)]
+                if cells:
+                    rows[version['label']][users, state] = merged(cells)
+    result['metas'] = {v['label']: verdicts(versions[0]['label'], v['label'], rows) for v in versions[1:]}
+    (args.report / 'resultado.json').write_text(json.dumps(result, ensure_ascii=False, indent=1))
+    result['_linhas'] = rows
+    (args.report / 'relatorio.md').write_text(markdown(result))
+    (args.report / 'parcial.json').unlink()
+    print((args.report / 'relatorio.md').read_text())
+    return any(state == 'FORA' for checks in result['metas'].values() for *_, state in checks)
+
+
+def version_argument(text):
+    label, _, rest = text.partition('=')
+    revision, *settings = rest.split(',')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,40}', label) or not revision or revision.startswith('-') or any('=' not in s for s in settings):
+        raise argparse.ArgumentTypeError('Use nome=commit[,CONSTANTE=valor]; "." é a pasta atual.')
+    return label, revision, dict(s.split('=', 1) for s in settings)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--version', type=version_argument, action='append', help='nome=commit[,HOLD_MS=300]; a primeira é a referência')
+    parser.add_argument('--users', type=int, nargs='+', default=[1, 4, 8, 16])
+    parser.add_argument('--rounds', type=int, default=2)
+    parser.add_argument('--encoder', choices=['cpu', 'vaapi', 'vaapi-strict'], default='vaapi')
+    parser.add_argument('--size', choices=['1920x1080', '1280x720'], default='1920x1080')
+    parser.add_argument('--bitrate-mbps', type=float, default=4)
+    parser.add_argument('--network', choices=['livre', '4g', '4g-lento'], default='livre')
+    parser.add_argument('--cpu-slowdown', type=float, default=1)
+    parser.add_argument('--no-recording', dest='recording', action='store_false', help='sem as quatro câmeras sintéticas (dispensa MediaMTX)')
+    parser.add_argument('--no-exports', dest='exports', action='store_false')
+    parser.add_argument('--long-minutes', type=float, default=0)
+    parser.add_argument('--pause', type=float, default=20, help='segundos de descanso entre versões')
+    parser.add_argument('--r2-test', action='store_true', help='R2 real, somente o bucket exclusivo de homologação')
+    parser.add_argument('--fast-delivery-mbps', type=int, default=0, help='simula a entrega sem o limite por fluxo da origem (como no R2); não mede o R2')
+    parser.add_argument('--scope', default='Resultado válido somente para a máquina em que foi executado.')
+    parser.add_argument('--chromium')
+    parser.add_argument('--report', type=Path, required=True)
+    args = parser.parse_args()
+    args.version = args.version or [('referencia', '12f6a5e', {}), ('atual', 'HEAD', {})]
+    if len({v[0] for v in args.version}) != len(args.version) or not all(1 <= u <= 16 for u in args.users) or len(args.users) > 5 or not 1 <= args.rounds <= 10:
+        parser.error('Nomes repetidos ou parâmetros fora dos limites (1 a 16 usuários).')
+    args.report.mkdir(parents=True)
+    args.report = args.report.resolve()
+    free = shutil.disk_usage(tempfile.gettempdir()).free / 2**30
+    if free < 15:
+        parser.error(f'Espaço livre insuficiente na pasta temporária: {free:.1f} GiB (mínimo 15).')
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    with tempfile.TemporaryDirectory(prefix='rejogada-comparativo-') as folder:
+        return asyncio.run(run(args, Path(folder)))
+
+
+# Read once and removed from the inherited environment, like the other suites.
+R2_ENV = {k: os.environ[k] for k in tuple(os.environ) if k.startswith('ARENA_R2_')} if '--r2-test' in sys.argv else {}
+for name in tuple(os.environ):
+    if name.startswith(('ARENA_', 'MERCADO_PAGO_', 'MERCADOPAGO_', 'MP_')):
+        del os.environ[name]
+
+if __name__ == '__main__':
+    if R2_ENV:
+        os.environ.update(test_environment(R2_ENV))
+    sys.exit(main())
