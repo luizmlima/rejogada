@@ -71,6 +71,8 @@ inteiramente o modo de produção se existirem pagamentos reais pendentes.
 - Solicitações pendentes sem confirmação, respostas incompatíveis, estornos parciais e disputas
   exigem análise manual; não forçar estado `paid`, não alterar IDs ou apagar banco.
 
+Estados, erros e pontos em aberto: [pix-estados-e-erros.md](pix-estados-e-erros.md).
+
 ## Recuperação manual (somente consulta ao provedor)
 
 Com `arena-api` parado e sem trabalho real em andamento, usar `python -m backend.pix_live_recover`
