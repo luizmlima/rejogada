@@ -191,6 +191,11 @@ def services(version, storage, clip, args, log):
                     break
                 except OSError:
                     time.sleep(.2)
+            # The measurement starts with the four cameras recording, not while they connect.
+            for _ in range(60):
+                if recorder is None or all(v == 'recording' for v in read_health(storage, datetime.now(UTC)).values()):
+                    break
+                time.sleep(.5)
             yield {'url': url, 'api': api, 'recorder': recorder, 'started': time.monotonic()}
         finally:
             sock.close()
