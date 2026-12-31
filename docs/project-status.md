@@ -62,7 +62,7 @@ Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmen
 - `cf07a7f` contra `12f6a5e` no servidor da arena: exportação, abertura, CPU e gravação dentro das metas. Análise, auditoria da GPU e correções em [benchmarks/fisico-2026-12-31](benchmarks/fisico-2026-12-31/README.md).
 - Correção no player: pausar não descarta mais o bloco que já está chegando.
 - Correção de regressão do `cf07a7f`: ajustar a alça pelo teclado pedia um bloco a cada toque. Agora só quando os toques param por 0,3 s.
-- Falta executar as etapas A, B e C de [homologacao-fisica.md](homologacao-fisica.md) com esta versão.
+- Etapa A aprovada no servidor físico, conforme o operador. Falta a bateria condensada de [homologacao-fisica.md](homologacao-fisica.md), que reúne as etapas B e C.
 
 ## Pendências
 

@@ -49,7 +49,7 @@ def arena(tmp_path):
     for unit in UNITS:
         (state / 'ativos' / unit).touch()
     python = root / '.venv' / 'bin' / 'python'
-    python.write_text('#!/bin/bash\ncase $1 in infrastructure/*) ;; *) exit 0;; esac\necho "$*" >>"$STATE/comandos"\ntouch "$STATE/etapa"\n'
+    python.write_text('#!/bin/bash\ncase $1 in *ocioso.py) echo ocioso >>"$STATE/chamadas"; [ -e "$STATE/ocupada" ] && exit 3; [ -e "$STATE/pedido-chega" ] && [ ! -e "$STATE/ativos/arena-api" ] && exit 3; echo 17:00; exit 0;; infrastructure/*) ;; *) exit 0;; esac\necho "$*" >>"$STATE/comandos"\ntouch "$STATE/etapa"\n'
                       'echo $$ >"$STATE/pid"\n[ -e "$STATE/etapa-surda" ] && trap "" TERM INT HUP\n[ -e "$STATE/etapa-falha" ] && exit 1\n[ -e "$STATE/etapa-longa" ] && exec /bin/sleep 30\nexit 0\n')
     python.chmod(0o755)
     for name, text in STUBS.items():
@@ -184,4 +184,61 @@ def test_an_unknown_step_stops_nothing(arena, mode):
     state, start = arena
     process = start(mode=mode)
     assert process.communicate(timeout=30)[0].startswith('Uso:') and process.returncode == 2
+    assert active(state) == UNITS
+
+
+TODAY = ('--manutencao-excepcional', '2026-12-31')
+
+
+def exceptional(arena, moment, *mode, flags=()):
+    state, start = arena
+    (state / 'agora').write_text(moment + ' 4 2026-12-31\n')
+    process = start(*flags, mode=('--condensado', *mode))
+    return state, process, process.communicate(timeout=60)[0]
+
+
+def test_the_exceptional_maintenance_runs_in_the_afternoon_and_returns_the_services(arena):
+    state, process, output = exceptional(arena, '14 45', *TODAY, '--devolver-ate', '16:45')
+    assert process.returncode == 0, output
+    commands = (state / 'comandos').read_text().splitlines()
+    assert [text for text in ('cf07a7f', '--scenario equivalente', '--users 8 16 --skip 8:quente', 'relatorio-condensado.py') if not any(text in c for c in commands)] == []
+    assert active(state) == UNITS and 'somente para esta execução' in output
+
+
+def test_it_may_only_cross_the_opening_when_the_arena_is_closed(arena):
+    state, process, output = exceptional(arena, '15 30', *TODAY, '--devolver-ate', '19:00', '--arena-fechada')
+    assert process.returncode == 0 and 'Nada será gravado entre 17:00' in output, output
+    assert active(state) == UNITS
+
+
+@pytest.mark.parametrize('moment, mode, flags, reason', [
+    ('14 45', (*TODAY, '--devolver-ate', '16:46'), (), 'use no máximo 16:45'),
+    ('14 45', ('--manutencao-excepcional', '2026-12-30', '--devolver-ate', '16:45'), (), 'hoje é 2026-12-31'),
+    ('14 45', (*TODAY, '--devolver-ate', '16:45'), ('ocupada',), 'em uso'),
+    ('15 40', (*TODAY, '--devolver-ate', '16:45'), (), 'pelo menos 75 minutos'),
+    ('14 45', (), (), 'faltam menos de 30'),
+    ('14 45', TODAY, (), 'Uso:'), ('14 45', ('--arena-fechada',), (), 'Uso:')])
+def test_the_exceptional_maintenance_refuses_without_stopping_anything(arena, moment, mode, flags, reason):
+    state, process, output = exceptional(arena, moment, *mode, flags=flags)
+    assert process.returncode in (1, 2) and reason in output, output
+    calls = state / 'chamadas'
+    assert active(state) == UNITS and (not calls.exists() or 'stop' not in calls.read_text())
+
+
+def test_an_order_that_arrives_while_stopping_brings_the_services_back(arena):
+    state, process, output = exceptional(arena, '14 45', *TODAY, '--devolver-ate', '16:45', flags=('pedido-chega',))
+    assert process.returncode == 1 and 'um pedido chegou' in output, output
+    assert active(state) == UNITS and '--users' not in (state / 'comandos').read_text()
+
+
+def test_sudo_is_never_used_after_the_first_measurement(arena):
+    state, start = arena
+    (state / 'agora').write_text('14 45 4 2026-12-31\n')
+    process = start('etapa-longa', mode=('--condensado', *TODAY, '--devolver-ate', '16:45'))
+    assert until((state / 'etapa').exists)
+    (state / 'sudo-vencido').touch()
+    (state / 'etapa-longa').unlink()
+    os.kill(int((state / 'pid').read_text()), signal.SIGKILL)
+    output = process.communicate(timeout=60)[0]
+    assert 'password is required' not in output and len((state / 'comandos').read_text().splitlines()) == 4, output
     assert active(state) == UNITS

@@ -15,6 +15,14 @@ Uso: bash infrastructure/scripts/benchmark-comparativo.sh [opções]
                       a: alças, compra, aceleração por operação e câmeras (25 min)
                       b: 4 pessoas, cache frio, cenários original e equivalente (1 h 15)
                       c: 4, 8 e 16 pessoas, cache frio e quente, gravações antigas (2 h 30)
+  --condensado        pendências de b e c em uma rodada, repetindo só o que ficar fora das
+                      metas ou inconclusivo (estimativa: 60 a 75 min; no máximo 2 h)
+  --manutencao-excepcional AAAA-MM-DD
+                      permite rodar fora da janela habitual somente na data informada, que
+                      precisa ser hoje. Exige --devolver-ate e recusa se houver gravação
+                      ou pedido em andamento. Não muda nenhum horário da arena
+  --arena-fechada     com a opção anterior: a arena não abre hoje, então o prazo pode
+                      passar da abertura. NADA É GRAVADO enquanto o teste durar
   --allow-interrupt   para e depois religa os serviços arena-* desta máquina;
                       sem esta opção o teste recusa rodar com eles ativos
   --devolver-ate HH:MM
@@ -25,18 +33,24 @@ Uso: bash infrastructure/scripts/benchmark-comparativo.sh [opções]
 T
     exit 2
 }
-quick=0 cold=0 step= interrupt=0 r2=0 encoder=vaapi limit=14:00
+quick=0 cold=0 condensed=0 step= interrupt=0 r2=0 encoder=vaapi limit= exceptional= closed=0 storage=
 while (($#)); do
     case $1 in
         --devolver-ate) shift; limit=${1:-} ;;
         --etapa) shift; step=${1:-}; [[ $step == [abc] ]] || usage ;;
+        --manutencao-excepcional) shift; exceptional=${1:-}; [[ $exceptional =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || usage ;;
+        --condensado) condensed=1 ;; --arena-fechada) closed=1 ;;
         --rapido) quick=1 ;; --cache-frio) cold=1 ;; --allow-interrupt) interrupt=1 ;; --r2-test) r2=1 ;; --cpu) encoder=cpu ;; *) usage ;;
     esac
     shift || usage
 done
+# The exceptional deadline is always chosen by the operator, never assumed.
+[[ -z $exceptional || $limit ]] || usage
+[[ $exceptional ]] || ((closed == 0)) || usage
+limit=${limit:-14:00}
 [[ $limit =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || usage
-((quick + cold < 2 && cold + r2 < 2)) || usage
-[[ -z $step ]] || ((quick + cold + r2 == 0)) || usage
+((quick + cold + condensed < 2 && cold + condensed + r2 < 2)) || usage
+[[ -z $step ]] || ((quick + cold + condensed + r2 == 0)) || usage
 fail() { echo "ERRO: $*" >&2; exit 1; }
 [[ $EUID != 0 ]] || fail 'execute com a conta normal; sudo só é pedido se for preciso parar serviços.'
 [[ $(uname -s) == Linux ]] || fail 'somente Linux.'
@@ -46,7 +60,7 @@ encoders=$(ffmpeg -hide_banner -encoders 2>/dev/null)
 [[ $encoders == *libwebp* ]] || fail 'este FFmpeg não tem libwebp, necessário para as miniaturas.'
 [[ $encoder == cpu || -r /dev/dri/renderD128 && -w /dev/dri/renderD128 ]] || fail 'sem acesso a /dev/dri/renderD128 (grupo render); corrija ou use --cpu.'
 [[ ! -L storage ]] || fail 'storage não pode ser um link.'
-for commit in 12f6a5e 61915a3 cf07a7f; do
+for commit in 12f6a5e 61915a3 cf07a7f 1abb05f; do
     git rev-parse --verify -q "$commit^{commit}" >/dev/null || fail "commit $commit ausente; use um clone completo do repositório."
 done
 [[ -z $(git status --porcelain) ]] || fail 'há alterações locais; use um clone limpo para o resultado ser reproduzível.'
@@ -58,11 +72,6 @@ if [[ ! -x .venv/bin/python ]]; then
     command -v uv >/dev/null || fail 'falta o uv para criar o ambiente deste clone.'
     uv sync --frozen
 fi
-.venv/bin/python -c 'import playwright' 2>/dev/null || uv pip install --python .venv/bin/python playwright==1.57.0
-.venv/bin/python -m playwright install chromium
-[[ -d frontend/node_modules ]] || (cd frontend && npm ci)
-(cd frontend && npm run build)  # dist/ is not versioned; the comparison builds its own copies
-
 units=()
 for unit in arena-api arena-admin arena-recorder arena-maintenance; do
     if systemctl is-active --quiet "$unit" 2>/dev/null; then units+=("$unit"); fi
@@ -71,19 +80,40 @@ if ((${#units[@]})) && ! ((interrupt)); then
     fail "serviços ativos: ${units[*]}. Faça o teste sem partidas nem pedidos e acrescente --allow-interrupt (eles são religados ao final)."
 fi
 
+# Read-only. Prints the opening time of today; fails if anything is in progress.
+idle() { .venv/bin/python infrastructure/scripts/verificar-ocioso.py --storage "$storage"; }
 # The services must be back before the arena opens (17h on weekdays, 15h on weekends).
 # The daily maintenance also needs them: it accepts to run until 15 minutes before.
 deadline=0
 if ((${#units[@]})); then
-    read -r hour minute weekday <<<"$(TZ=America/Fortaleza date '+%H %M %u')"
+    read -r hour minute weekday today <<<"$(TZ=America/Fortaleza date '+%H %M %u %F')"
     now=$((10#$hour * 60 + 10#$minute)) until=$((10#${limit%:*} * 60 + 10#${limit#*:}))
     latest=$((weekday >= 6 ? 14 * 60 + 30 : 16 * 60 + 30))
-    ((until <= latest)) || fail "--devolver-ate $limit é tarde demais para hoje; use no máximo $((latest / 60)):30."
+    if [[ $exceptional ]]; then
+        [[ $exceptional == "$today" ]] || fail "a autorização excepcional é de $exceptional e hoje é $today; nada foi parado."
+        storage=$(systemctl show -p WorkingDirectory --value arena-api)/storage
+        opening=$(idle) || fail 'a arena está em uso ou não foi possível conferir; nada foi parado.'
+        opens=$((10#${opening%:*} * 60 + 10#${opening#*:}))
+        latest=$((opens - 15))
+        if ((closed || now >= opens)); then latest=$((23 * 60 + 30)); fi
+        echo "Manutenção excepcional, somente para esta execução ($today)."
+        if ((until > opens && now < opens)); then echo "ATENÇÃO: a abertura configurada é $opening. Nada será gravado entre $opening e a volta dos serviços."; fi
+    fi
+    ((until <= latest)) || fail "--devolver-ate $limit é tarde demais para hoje; use no máximo $(printf '%02d:%02d' $((latest / 60)) $((latest % 60)))."
     ((now >= 15)) || fail 'aguarde 00:15, para a gravação da noite terminar.'
     ((until - now >= 30)) || fail "faltam menos de 30 minutos para $limit, quando os serviços precisam voltar. Execute depois de 00:15."
+    ((!condensed || until - now >= 75)) || fail "a bateria condensada precisa de pelo menos 75 minutos até $limit; nada foi parado."
     deadline=$((EPOCHSECONDS + (until - now) * 60))
     echo "Serviços parados no máximo até $limit (horário da arena); às $limit o teste é encerrado, mesmo incompleto."
 fi
+
+# One password, now. Every use of sudo happens before the first measurement; after
+# that the guardian, which is already root, brings the services back.
+if ((${#units[@]})); then sudo -v || fail 'sudo não autorizado; nada foi parado.'; fi
+.venv/bin/python -c 'import playwright' 2>/dev/null || uv pip install --python .venv/bin/python playwright==1.57.0
+.venv/bin/python -m playwright install chromium
+[[ -d frontend/node_modules ]] || (cd frontend && npm ci)
+(cd frontend && npm run build)  # dist/ is not versioned; the comparison builds its own copies
 
 mkdir -p storage/benchmarks
 out=$(mktemp -d "$PWD/storage/benchmarks/comparativo-XXXXXXXX")
@@ -138,6 +168,16 @@ finish() {
             systemctl is-active --quiet "$unit" || { echo "ATENÇÃO: $unit não voltou; execute: sudo systemctl start $unit" >&2; rc=1; }
         done
     fi
+    if ((condensed)); then
+        {
+            printf 'serviço\tantes\tdepois\n'
+            for unit in arena-api arena-admin arena-recorder arena-maintenance; do
+                printf '%s\t%s\t%s\n' "$unit" "$([[ " ${units[*]} " == *" $unit "* ]] && echo ativo || echo inativo)" "$(systemctl is-active --quiet "$unit" && echo ativo || echo inativo)"
+            done
+        } >"$out/servicos.tsv"
+        # The services are already back: the report never delays them.
+        .venv/bin/python infrastructure/scripts/relatorio-condensado.py "$out" || ((rc)) || rc=1
+    fi
     # Curated reports only: no video, no raw logs.
     (cd "$out" && find . -type f \( -name '*.md' -o -name '*.json' -o -name '*.tsv' -o -name '*.txt' \) ! -path './tmp/*' ! -path '*/logs/*' -print0 | tar --null -czf "$report" -T -)
     rm -rf -- "$out/tmp"
@@ -168,6 +208,8 @@ if ((${#units[@]})); then
     [[ -e $out/vigia ]] || fail 'o vigia dos serviços não respondeu; nada foi parado.'
     stopped=1
     sudo systemctl stop "${units[@]}"
+    # An order may have arrived since the first check.
+    if [[ $exceptional ]]; then idle >/dev/null || fail 'um pedido chegou durante a preparação; os serviços serão religados.'; fi
 fi
 
 {
@@ -188,7 +230,7 @@ stage() {
     if ((rc == 130 || rc == 143)); then exit "$rc"; fi
     if ((rc)); then failures=1; fi
     printf '%s\t%s\t%s\n' "$name" "$([[ $rc == 0 ]] && echo OK || echo "REVISAR ($rc)")" "$((SECONDS - begun))" >>"$status"
-    sleep $((quick || ${#step} ? 5 : 60))
+    sleep $((quick || condensed || ${#step} ? 5 : 60))
 }
 compare=infrastructure/playwright/comparativo.py
 ages=infrastructure/playwright/idades.py
@@ -201,6 +243,24 @@ pair=(--version "$base" --version atual=HEAD)
 if ((cold)); then
     stage 3-cache-frio "$compare" "${scope[@]}" --version "$base" --version anterior=61915a3 --version atual=HEAD --users 4 8 16 --cache frio --rounds 2 --pause 20
     exit "$failures"
+fi
+if ((condensed)); then
+    # Fixed commits: the scripts may change after 1abb05f, the product did not.
+    fixed=(--version "$base" --version atual=1abb05f)
+    first=("$compare" "${scope[@]}" --version "$base" --version anterior=cf07a7f --version atual=1abb05f --users 4 --cache frio --rounds 1 --pause 10)
+    same=("$compare" "${scope[@]}" "${fixed[@]}" --scenario equivalente --users 4 --cache frio --rounds 1 --pause 10)
+    load=("$compare" "${scope[@]}" "${fixed[@]}" --users 8 16 --skip 8:quente --rounds 1 --pause 20)
+    finish_by=$((EPOCHSECONDS + 7200))
+    if ((deadline && deadline - 300 < finish_by)); then finish_by=$((deadline - 300)); fi
+    # Everything once first; only then, with the time left, what needs confirming.
+    stage 1-quatro-original "${first[@]}"
+    stage 2-quatro-equivalente "${same[@]}"
+    stage 3-carga "${load[@]}"
+    again() { if [[ -e $out/$1/resultado.json ]]; then stage "$1-repeticao" "${@:2}" --repeat-of "$out/$1" --finish-by "$finish_by"; fi; }
+    again 2-quatro-equivalente "${same[@]}"
+    again 1-quatro-original "${first[@]}"
+    again 3-carga "${load[@]}"
+    exit 0  # the final report decides
 fi
 case $step in
 a)

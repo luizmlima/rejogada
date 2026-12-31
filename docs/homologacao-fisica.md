@@ -1,6 +1,6 @@
 # Homologação no servidor físico
 
-Roteiro para a versão da branch `claude/determined-bohr-l7ivx1`. Referências: `12f6a5e` (versão homologada em 29/12), `61915a3` (encerramento do desenvolvimento) e `cf07a7f` (benchmark rápido já executado no servidor, em [benchmarks/fisico-2026-12-31](benchmarks/fisico-2026-12-31/README.md)). Siga a ordem A, B, C; o benchmark completo só depois da aprovação delas.
+Roteiro para a versão da branch `claude/determined-bohr-l7ivx1`. Referências: `12f6a5e` (versão homologada em 29/12), `61915a3` (encerramento do desenvolvimento) e `cf07a7f` (benchmark rápido já executado no servidor, em [benchmarks/fisico-2026-12-31](benchmarks/fisico-2026-12-31/README.md)). A etapa A foi aprovada no servidor em 31/12/2026, conforme o operador; as pendências de B e C foram reunidas na [bateria condensada](#30-bateria-condensada).
 
 Tudo roda em um clone separado, com dados sintéticos próprios. Não lê credenciais, banco nem gravações da instalação em `/home/arena/Documents/arena-replay`. Use a conta normal, não root.
 
@@ -10,6 +10,7 @@ Tudo roda em um clone separado, com dados sintéticos próprios. Não lê creden
 |---|---|---|
 | Testes automatizados | minutos | não, mas disputa processamento: fora do horário de jogos |
 | Etapa A: alças, compra, aceleração e câmeras | 25 min | sim |
+| Bateria condensada (substitui B e C) | 60 a 75 min; até 2 h com repetições | sim |
 | Etapa B: 4 pessoas, cache frio | 1 h 15 | sim |
 | Etapa C: 4, 8 e 16 pessoas | 2 h 30 | sim |
 | Benchmark rápido (já executado) | 45 min, medido | sim |
@@ -95,6 +96,30 @@ cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.s
 ```
 
 A etapa B compara `12f6a5e`, `cf07a7f` e a versão atual, nos cenários original e equivalente. `61915a3` só precisa entrar se aparecer uma diferença que essas três não expliquem.
+
+## 3.0 Bateria condensada
+
+Uma rodada de cada cenário: 4 pessoas com cache frio (`12f6a5e`, `cf07a7f`, `1abb05f`), o mesmo no cenário equivalente (`12f6a5e`, `1abb05f`), 8 e 16 com cache frio e 16 com cache quente (`12f6a5e`, `1abb05f`), sempre com quatro câmeras e exportações simultâneas. Depois repete só as cargas fora das metas, inconclusivas ou com mais falhas que a referência, se couber no prazo. O tráfego a mais do cenário original já está explicado e não provoca repetição; continua no relatório como fora da meta.
+
+Dentro da janela habitual:
+
+```bash
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --condensado --allow-interrupt
+```
+
+Fora dela, somente na data informada e com prazo escolhido pelo operador (horário de Fortaleza):
+
+```bash
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --condensado --allow-interrupt --manutencao-excepcional AAAA-MM-DD --devolver-ate HH:MM
+```
+
+- Em outra data a opção é recusada; nenhum horário da arena é alterado.
+- Nada é parado se houver câmera gravando, horário de gravação, pedido a pagar, na fila, em processamento ou com download no prazo de 2 horas. A consulta ao banco é somente leitura e mostra apenas quantidades.
+- O prazo vai até 15 minutos antes da abertura configurada. `--arena-fechada` permite passar dela, e então **nada é gravado até os serviços voltarem**.
+- A senha do sudo é pedida uma vez, no início. O vigia que religa os serviços já nasce como root.
+- O relatório é `relatorio-final.md`, dentro do pacote; também é gerado se o teste for interrompido.
+
+Fica pendente: repetibilidade do que passou com uma só rodada, cenário equivalente com 8 e 16 pessoas, sessão longa, celular lento, 16 pessoas no mesmo Wi-Fi e gravações antigas com 16 pessoas.
 
 ## 3.1 Benchmark rápido
 

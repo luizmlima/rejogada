@@ -71,3 +71,15 @@ def test_a_heartbeat_written_during_the_reading_is_not_an_outage(tmp_path):
     assert comparativo.camera_states(tmp_path) == everyone
     publish(tmp_path, everyone, datetime.now(UTC) - timedelta(seconds=60))  # really stopped
     assert set(comparativo.camera_states(tmp_path).values()) == {'offline'}
+
+
+def test_only_loads_past_a_target_or_inconclusive_are_repeated():
+    cells = [{'versao': v, 'usuarios': u, 'cache': 'frio', 'falhas': {}, 'servidor': {'vaapi_fallbacks': 0}} for v in 'ab' for u in (8, 16)]
+    rows = {'a': {(8, 'frio'): row(), (16, 'frio'): row()}, 'b': {(8, 'frio'): row(), (16, 'frio'): row(opening=(1200,))}}
+    assert comparativo.unsettled('a', 'b', rows, cells, 'original') == {(16, 'frio'): ['Abertura do player (p50)']}
+    cells[2]['falhas'] = {'503': 1}
+    assert set(comparativo.unsettled('a', 'b', rows, cells, 'original')) == {(8, 'frio'), (16, 'frio')}
+    # The traffic explained by the handle is reported, but only repeated when the work is the same.
+    rows = {'a': {(4, 'frio'): row()}, 'b': {(4, 'frio'): row(traffic=(1200,))}}
+    assert comparativo.unsettled('a', 'b', rows, [], 'original') == {}
+    assert len(comparativo.unsettled('a', 'b', rows, [], 'equivalente')[4, 'frio']) == 2

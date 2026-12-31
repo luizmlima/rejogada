@@ -969,14 +969,71 @@ def markdown(result):
 
 # --- run -------------------------------------------------------------------------------
 
+def tabulate(cells, labels):
+    """One row per version and load, joining the rounds."""
+    groups = defaultdict(list)
+    for cell in cells:
+        groups[cell['versao'], cell['usuarios'], cell['cache']].append(cell)
+    return {label: {(users, state): merged(found) for (name, users, state), found in groups.items() if name == label} for label in labels}
+
+
+def unsettled(baseline, version, rows, cells, scenario):
+    """Loads worth another round, with the reasons: past a target, inconclusive or
+    with more HTTP failures than the reference.
+
+    In the original scenario the extra traffic is already explained by the block of
+    the handle and is the same in every round, so it is reported but not repeated."""
+    found = {}
+    for load in rows[version]:
+        if load not in rows[baseline]:
+            continue
+        reasons = [name for name, _, _, state in verdicts(baseline, version, {k: {load: rows[k][load]} for k in (baseline, version)})
+                   if state in ('FORA', 'INCONCLUSIVO') and not (scenario == 'original' and name.startswith('Tráfego'))]
+        failures = {k: sum(sum(c['falhas'].values()) + c['servidor']['vaapi_fallbacks'] for c in cells if (c['versao'], c['usuarios'], c['cache']) == (k, *load)) for k in (baseline, version)}
+        if failures[version] > failures[baseline]:
+            reasons.append('Falhas HTTP ou da GPU')
+        if reasons:
+            found[load] = reasons
+    return found
+
+
+def repetition(args):
+    """What an earlier report leaves to confirm: (report, loads to run, note)."""
+    before = json.loads((args.repeat_of / 'resultado.json').read_text())
+    labels = [v['label'] for v in before['versoes']]
+    pair, cells = (labels[0], labels[-1]), before['celulas']
+    reasons = unsettled(*pair, tabulate(cells, labels), cells, before['parametros']['scenario'])
+    if not reasons:
+        return before, set(), {'repetir': {}, 'motivo': 'nada a repetir'}
+    named = {f'{users} pessoas, cache {state}': why for (users, state), why in sorted(reasons.items())}
+    # The cache is only warm after the cold pass of the same session.
+    loads = set(reasons) | {(users, 'frio') for users, state in reasons if state == 'quente'}
+    seconds = 1.15 * sum(c['duracao_s'] for c in cells if c['versao'] in pair and (c['usuarios'], c['cache']) in loads) + 2 * (100 + args.pause) + 60
+    if args.finish_by and time.time() + seconds > args.finish_by:
+        return before, set(), {'repetir': named, 'motivo': f'sem tempo antes do prazo (precisaria de cerca de {seconds / 60:.0f} min)'}
+    return before, loads, {'repetir': named, 'motivo': 'repetido'}
+
+
 async def run(args, work):
+    before, loads = None, {(users, state) for users in args.users for state in args.cache} - set(args.skip)
+    if args.repeat_of:
+        before, loads, note = repetition(args)
+        (args.report / 'repeticao.json').write_text(json.dumps(note, ensure_ascii=False, indent=1))
+        print('Repetição:', note['motivo'], json.dumps(note['repetir'], ensure_ascii=False), flush=True)
+        if not loads:
+            return False
+        args.version = [args.version[0], args.version[-1]]
     result = {'inicio': datetime.now(UTC).isoformat(timespec='seconds'), 'maquina': f'{os.cpu_count()} núcleos, encoder {args.encoder}, rede {args.network}, CPU do celular ÷{args.cpu_slowdown:g}' + (', um só endereço público' if args.shared_ip else '') + (f', entrega rápida simulada de {args.fast_delivery_mbps} Mbps' if args.fast_delivery_mbps else ''),
-              'alcance': args.scope, 'parametros': {k: v for k, v in vars(args).items() if k not in ('report', 'chromium')} , 'celulas': [], 'sessao_longa': {}, 'cobertura': defaultdict(list)}
+              'alcance': args.scope, 'parametros': {k: v for k, v in vars(args).items() if k not in ('report', 'chromium', 'repeat_of')} , 'celulas': [], 'sessao_longa': {}, 'cobertura': defaultdict(list)}
     versions = [export(label, revision, settings, work) for label, revision, settings in args.version]
     result['versoes'] = [{k: v for k, v in version.items() if k != 'tree'} for version in versions]
+    first = 0
+    if before:
+        first = max(c['rodada'] for c in before['celulas'])
+        result |= {'celulas': before['celulas'], 'versoes': before['versoes'], 'cobertura': defaultdict(list, before['cobertura'])}
     clip, minute = source_media(work, args)
     async with async_playwright() as pw:
-        for turn in range(args.rounds):
+        for turn in range(first, first + args.rounds):
             # Alternate who goes first, so heat and page cache favour nobody.
             for version in versions if turn % 2 == 0 else reversed(versions):
                 label = version['label']
@@ -990,7 +1047,7 @@ async def run(args, work):
                     browser = await pw.chromium.launch(executable_path=args.chromium)
                     try:
                         for step, users in enumerate(args.users):
-                            for state in args.cache:
+                            for state in (s for s in args.cache if (users, s) in loads):
                                 cell = await measure(browser, pw, service, storage, version, seeded, users, 60 + step * 560, args, log)
                                 cell |= {'versao': label, 'cache': state, 'rodada': turn + 1}
                                 result['celulas'].append(cell)
@@ -1009,14 +1066,9 @@ async def run(args, work):
                         result['cobertura'][label] += [round(100 * min(1, (recorded[c] - 3600 + 60) / elapsed), 1) for c in COURTS]
                 shutil.rmtree(storage)  # synthetic, created above
                 await asyncio.sleep(args.pause)
-    rows = defaultdict(dict)
-    for version in versions:
-        for users in args.users:
-            for state in args.cache:
-                cells = [c for c in result['celulas'] if (c['versao'], c['usuarios'], c['cache']) == (version['label'], users, state)]
-                if cells:
-                    rows[version['label']][users, state] = merged(cells)
-    result['metas'] = {v['label']: verdicts(versions[0]['label'], v['label'], rows) for v in versions[1:]}
+    labels = [v['label'] for v in result['versoes']]
+    rows = tabulate(result['celulas'], labels)
+    result['metas'] = {label: verdicts(labels[0], label, rows) for label in labels[1:]}
     (args.report / 'resultado.json').write_text(json.dumps(result, ensure_ascii=False, indent=1))
     result['_linhas'] = rows
     (args.report / 'relatorio.md').write_text(markdown(result))
@@ -1033,12 +1085,22 @@ def version_argument(text):
     return label, revision, dict(s.split('=', 1) for s in settings)
 
 
+def load_argument(text):
+    users, _, state = text.partition(':')
+    if not users.isdigit() or state not in ('frio', 'quente'):
+        raise argparse.ArgumentTypeError('Use pessoas:cache, por exemplo 8:quente.')
+    return int(users), state
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', type=version_argument, action='append', help='nome=commit[,SEEK_INTERVAL_MS=100]; a primeira é a referência')
     parser.add_argument('--users', type=int, nargs='+', default=[1, 4, 8, 16])
     parser.add_argument('--rounds', type=int, default=2)
     parser.add_argument('--cache', choices=['frio', 'quente'], nargs='+', default=['frio', 'quente'], help='"frio": só trechos que ninguém preparou')
+    parser.add_argument('--skip', type=load_argument, nargs='+', default=[], help='cargas a pular, por exemplo 8:quente')
+    parser.add_argument('--repeat-of', type=Path, help='relatório anterior com os mesmos parâmetros: mede de novo só o que ficou fora ou inconclusivo e junta as rodadas')
+    parser.add_argument('--finish-by', type=int, default=0, help='instante (epoch) depois do qual uma repetição não deve começar')
     parser.add_argument('--scenario', choices=['original', 'equivalente'], default='original', help='"equivalente": mesmo resultado para a pessoa em todas as versões')
     parser.add_argument('--encoder', choices=['cpu', 'vaapi', 'vaapi-strict'], default='vaapi')
     parser.add_argument('--size', choices=['1920x1080', '1280x720'], default='1920x1080')
@@ -1061,6 +1123,8 @@ def main():
         parser.error('Use --cache frio, ou frio quente nesta ordem: o cache só fica quente depois da primeira passagem.')
     if len({v[0] for v in args.version}) != len(args.version) or not all(1 <= u <= 16 for u in args.users) or len(args.users) > 5 or not 1 <= args.rounds <= 10:
         parser.error('Nomes repetidos ou parâmetros fora dos limites (1 a 16 usuários).')
+    if args.repeat_of and not (args.repeat_of / 'resultado.json').is_file():
+        parser.error('A medição anterior não terminou; não há o que repetir.')
     args.report.mkdir(parents=True)
     args.report = args.report.resolve()
     free = shutil.disk_usage(tempfile.gettempdir()).free / 2**30
