@@ -108,6 +108,12 @@ class R2Cache:
                 'order_limit_bytes': self.config.order_limit, 'upload_mbps': self.config.upload_mbps,
                 'uploads': self.uploads, 'deletes': self.deletes, 'errors': self.errors}
 
+    def idle_mbps(self):
+        """What the upload lanes are not using now. No lock: one reading a little late
+        only delays by one chunk the return of the bandwidth."""
+        rates, busy = self.config.bandwidth_bytes, tuple(self.inflight.copy())
+        return sum(rate for group, rate in rates.items() if not any(key.startswith(f'{PREFIX}{group}/') for key in busy)) * 8 / 1_000_000
+
     def _used(self, group):
         # A remote listing may already contain a just-completed in-flight PUT.
         # Count each key once, including its reservation, until it is committed.

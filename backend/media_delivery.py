@@ -58,7 +58,7 @@ async def wait_until(deadline, disconnected):
 
 
 class MediaDelivery:
-    def __init__(self, usage=None):
+    def __init__(self, usage=None, idle_mbps=None):
         self.usage = usage
         self.rates = {'preview': positive_env('ARENA_MEDIA_PREVIEW_MBPS', 24),
                       'download': positive_env('ARENA_MEDIA_DOWNLOAD_MBPS', 50)}
@@ -69,6 +69,11 @@ class MediaDelivery:
         # Unset, only the two limits above apply.
         total = os.getenv('ARENA_MEDIA_TOTAL_MBPS')
         self.total = Pacer(positive_env('ARENA_MEDIA_TOTAL_MBPS', 0)) if total else None
+        # With ARENA_MEDIA_BORROW_R2=1, what the R2 uploads are not using at this moment is
+        # added to that ceiling, and returned as soon as an upload begins. The sum of both,
+        # and so the reserve for payments and pages, stays the same.
+        self.total_mbps = positive_env('ARENA_MEDIA_TOTAL_MBPS', 0) if total else None
+        self.idle_mbps = idle_mbps if total and os.getenv('ARENA_MEDIA_BORROW_R2') == '1' else None
         self.bytes = dict.fromkeys(self.rates, 0)
         self.active = dict.fromkeys(self.rates, 0)
         self.completed = dict.fromkeys(self.rates, 0)
@@ -119,6 +124,8 @@ class MediaDelivery:
                 await wait_until(stream.reserve(len(part)), disconnected)
                 await wait_until(self.pacers[kind].reserve(len(part)), disconnected)
                 if self.total is not None:
+                    if self.idle_mbps is not None:
+                        self.total.rate = (self.total_mbps + self.idle_mbps()) * 1_000_000 / 8
                     await wait_until(self.total.reserve(len(part)), disconnected)
                 await send({'type': 'http.response.body', 'body': part, 'more_body': True})
                 self.bytes[kind] += len(part)

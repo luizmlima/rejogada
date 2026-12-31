@@ -140,7 +140,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
     usage = Usage(storage)
     if isinstance(cloud, R2Cache):
         cloud.usage = usage
-    media = MediaDelivery(usage)
+    media = MediaDelivery(usage, cloud.idle_mbps if isinstance(cloud, R2Cache) else None)
     # Previews prepared before anybody asked, since this process started.
     preparation = {'pairs': 0, 'recent': 0, 'last_delay_s': None, 'backlog': 0, 'backlog_left': None}
 

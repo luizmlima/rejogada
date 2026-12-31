@@ -205,3 +205,30 @@ def test_optional_total_ceiling_covers_previews_and_downloads_together(monkeypat
         assert .45 < time.monotonic() - begun < 1.5
         assert media.completed == {'preview': 1, 'download': 1}
     asyncio.run(run())
+
+
+def test_bandwidth_idle_in_r2_uploads_is_lent_and_returned(tmp_path, monkeypatch):
+    from backend.r2_cache import PREFIX, Config, R2Cache
+    cloud = R2Cache(tmp_path, Config('a' * 32, 'rejogada-homologacao'), None)
+    assert cloud.idle_mbps() == 8
+    cloud.inflight[PREFIX + 'previews/x'] = 1
+    assert cloud.idle_mbps() == 5
+    cloud.inflight[PREFIX + 'orders/x'] = 1
+    assert cloud.idle_mbps() == 0
+    cloud.inflight.clear()
+    monkeypatch.setenv('ARENA_MEDIA_BORROW_R2', '1')
+    assert MediaDelivery(idle_mbps=cloud.idle_mbps).idle_mbps is None  # only with a total
+    monkeypatch.setenv('ARENA_MEDIA_TOTAL_MBPS', '28')
+
+    async def rate():
+        media = MediaDelivery(idle_mbps=cloud.idle_mbps)
+        async def send(message): pass
+        async def app(scope, receive, send):
+            await Response(b'x' * 1000, media_type='video/mp4')(scope, receive, send)
+        await media.serve(app, {'type': 'http', 'method': 'GET'}, asyncio.Queue().get, send, 'preview')
+        return media.total.rate * 8 / 1e6
+    assert asyncio.run(rate()) == 36
+    cloud.inflight[PREFIX + 'orders/x'] = 1
+    assert asyncio.run(rate()) == 31
+    monkeypatch.delenv('ARENA_MEDIA_BORROW_R2')
+    assert asyncio.run(rate()) == 28
