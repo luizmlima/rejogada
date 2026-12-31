@@ -8,6 +8,7 @@ from threading import Event, Lock, Thread
 from typing import Literal
 from uuid import UUID, uuid4
 import logging
+from math import ceil
 import os
 import time
 
@@ -292,6 +293,11 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         segments = catalog(court, listing=True)
         intervals = []
         earliest = cutoff()
+        if earliest is not None:
+            # List the oldest hour from a whole 30-second mark still valid for a
+            # minute: every visitor shares the same blocks, and the first one can
+            # still be opened. Requests keep the exact 48-hour limit.
+            earliest = datetime.fromtimestamp(ceil((earliest.timestamp() + 60) / 30) * 30, UTC)
         # Preserve the legacy response by default. For the mobile timeline,
         # coalesce only exactly touching intervals, never bridge recording gaps.
         for segment in segments:

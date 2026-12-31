@@ -45,7 +45,7 @@ Cenários adicionais, com o mesmo isolamento e build prévio:
 - `checkout_pix.py --report <novo>`: Pix em um toque com provedor sintético,
   cópia do código, cobrança única e resultado incerto.
 - `interface.py --report <novo>`: alvos de toque, etapas e voltar do sistema,
-  arraste sem prévia extra, atalhos do desktop, renovação automática de links e
+  um só bloco quando a alça sai do trecho carregado, atalhos do desktop, renovação automática de links e
   alertas do painel (estado das câmeras simulado na resposta). Também confere
   que um toque reproduz vários blocos de 30 s seguidos, sem novo toque.
 - `painel.py --report <novo>`: painel com vendas, câmeras, serviços e R2
@@ -58,6 +58,16 @@ Cenários adicionais, com o mesmo isolamento e build prévio:
   formatos juntos cobrem as seis combinações. Leva alguns minutos em CPU;
   `--delivery combined|individual|both` separa as partes.
   `--previews-only --dist <build>` compara as prévias com outra versão do site.
+- `alcas.py --report <novo>`: vídeo com quadros numerados; confere, em celular e
+  desktop, que o player pausado mostra o quadro exato de cada alça, sem pedido
+  dentro do trecho carregado, sem pedido durante o arraste contínuo e com um
+  bloco por vez fora dele; play do início ao fim, travamento em busca, memória
+  limitada e editor funcionando sem miniaturas.
+- `requisicoes.py --report <novo>`: conta o que cada operação pede ao servidor,
+  em duas versões do site. Não depende da velocidade da máquina.
+- `comparativo.py --report <novo>`: desempenho de versões do site sob a mesma
+  carga (visitantes, compras simuladas e quatro câmeras sintéticas). Ver
+  [docs/benchmarks/editor-alcas](../../docs/benchmarks/editor-alcas/README.md).
 
 A execução retorna código 1 em caso de falha e continua os casos independentes,
 sempre que o ambiente inicia. O diretório temporário da API é removido ao final.

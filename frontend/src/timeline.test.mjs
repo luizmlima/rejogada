@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {windows,clock,overlaps,lengthSeconds,requestRanges,dayLabel,hourLabel} from './timeline.mjs';
+import test from 'node:test';import assert from 'node:assert/strict';import {ageNotices,windows,clock,overlaps,lengthSeconds,requestRanges,dayLabel,hourLabel} from './timeline.mjs';
 test('midnight split and fractional boundaries',()=>{const w=windows([{start:'2026-11-25T23:59:47.359900-03:00',end:'2026-11-26T00:00:07.359900-03:00'}]);assert.deepEqual(w.map(x=>[x.day,clock(x.start),clock(x.end)]),[['2026-11-25','23:59:48','00:00:00'],['2026-11-26','00:00:00','00:00:07']]);});
 test('merge adjacent intervals, preserve real gaps',()=>{let w=windows([{start:'2026-11-26T00:00:00-03:00',end:'2026-11-26T00:00:10-03:00'},{start:'2026-11-26T00:00:10-03:00',end:'2026-11-26T00:00:20-03:00'},{start:'2026-11-26T00:00:25-03:00',end:'2026-11-26T00:00:30-03:00'}]);assert.equal(w.length,2);assert.equal(lengthSeconds(w),25);});
 test('adjacent selections do not overlap',()=>{assert.equal(overlaps({start:0,end:1000},{start:1000,end:2000}),false);assert.equal(overlaps({start:0,end:1000},{start:999,end:2000}),true);});
@@ -19,4 +19,11 @@ test('day and hour labels follow the arena calendar, not the device one',()=>{
  const start=Date.parse('2026-12-29T22:00:00Z');
  assert.deepEqual(hourLabel({start,end:start+3600000,hour:'19:00'}),{title:'19h',detail:''});
  assert.deepEqual(hourLabel({start,end:start+600000,hour:'19:00'}),{title:'19h',detail:'19:00–19:10'});
+});
+test('older recordings get quiet notices, and the last two hours say when they leave',()=>{
+  const start=Date.UTC(2026,11,29,23),hour=3600000,window={start,end:start+hour},at=h=>ageNotices(window,start+h*hour);
+  assert.deepEqual(at(2),[]);assert.deepEqual(at(23.9),[]);
+  for(const h of [24.1,36,45.9]){assert.equal(at(h).length,1);assert.match(at(h)[0],/^Gravação anterior a 24 horas\. O carregamento/);}
+  assert.match(at(46.5)[1],/sair do site às 20:00\./);
+  assert.match(at(47.95)[1],/está saindo do site/);
 });

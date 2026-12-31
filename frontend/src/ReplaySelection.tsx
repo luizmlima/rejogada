@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
-import {clock} from './timeline.mjs';
+import {ageNotices,clock} from './timeline.mjs';
 import EditorTimeline from './EditorTimeline';
 import {Icon} from './icons';
 import {trimMarker} from './selection.mjs';
@@ -207,6 +207,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
   <EditorTimeline duration={duration} range={range} saved={saved} position={position} buffered={loadedRanges} visible={visible} cutting={cutting} time={time} onDragging={setDragging} onSeek={navigate} onDragStart={()=>controls.current.hold()} onRange={change} onRelease={(r,which)=>controls.current.edit(r,which,true)}
    pictures={(scroller,rail)=><Filmstrip court={court} start={recording.start/1000} duration={duration} ready={opened} scroller={scroller} rail={rail}/>}/>
   <p className="hint trimHint">{cutting?'Arraste as pontas para ajustar a jogada.':'Encontre o momento na barra e comece o recorte.'}<span className="keyHint">{cutting?<><kbd>I</kbd> início <kbd>O</kbd> fim <kbd>Espaço</kbd> reproduz</>:<><kbd>←</kbd><kbd>→</kbd> navegar <kbd>I</kbd> recortar <kbd>Espaço</kbd> reproduz</>}</span></p>
+  {ageNotices(recording).map(text=><p className="hint ageNotice" key={text}>{text}</p>)}
   {actions(begin)}
  </div>;
 }

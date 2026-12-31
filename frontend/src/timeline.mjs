@@ -19,6 +19,15 @@ export const requestRanges=(ranges)=>ranges.map(r=>({start:iso(r.start),end:iso(
 export const isFullHour=(range)=>range.end-range.start===3600000 && range.start%3600000===0;
 export const conflictingRange=(ranges,range)=>ranges.find(r=>overlaps(r,range));
 
+const HOUR=3600000;
+/** Quiet notices for an older recording, from its own times: no request, no timer. */
+export function ageNotices(window,now=Date.now()){
+  const leaves=window.start+48*HOUR,left=leaves-now;
+  if(now-window.start<=24*HOUR)return [];
+  const notices=['Gravação anterior a 24 horas. O carregamento de alguns trechos poderá demorar um pouco mais. Você pode selecionar e comprar suas jogadas normalmente.'];
+  if(left<=2*HOUR)notices.push(left>5*60000?`Ela começa a sair do site às ${clock(leaves).slice(0,5)}. Faça seu pedido antes desse horário.`:'Ela está saindo do site. Faça seu pedido o quanto antes.');
+  return notices;
+}
 const shortDay=new Intl.DateTimeFormat('pt-BR',{timeZone:'UTC',weekday:'short'});
 /** "Hoje", "Ontem" or "sáb. 26/12", always in the arena's calendar. */
 export function dayLabel(day,now=Date.now()){
