@@ -1,4 +1,5 @@
-"""One preview encode at a time, in order of arrival, skipping who gave up.
+"""Preview encodes in order of arrival, one at a time unless `lanes` allows two.
+Who gave up is skipped.
 
 What waits is the block of video, not each visitor: everybody asking for the block
 that has just been prepared is served at once, and who waited too long or found the
@@ -21,10 +22,40 @@ class Waiter:
 
 
 class PreviewTurn:
-    def __init__(self, clock=time.monotonic):
-        self.lock, self.busy, self.queue, self.clock = Lock(), False, [], clock
+    def __init__(self, clock=time.monotonic, lanes=lambda: 1):
+        self.lock, self.queue, self.clock, self.lanes = Lock(), [], clock, lanes
+        self.running = []  # blocks of each encode under way
+        self.optional = False  # the one under way is work in advance
         self.asked = float('-inf')  # last time a visitor needed an encode
         self.kept = {}  # block: (arrival, until when the place is kept)
+
+    @property
+    def busy(self):
+        return bool(self.running)
+
+    def _advance(self):
+        """Called with the lock held. Hand the free places to who may use them now."""
+        while self.queue:
+            if self.running and (self.optional or len(self.running) >= self.lanes()):
+                return
+            # Nobody encodes a block that is already being encoded.
+            under_way = {key for keys in self.running for key in keys if key is not None}
+            following = next((w for w in self.queue if w.key not in under_way), None)
+            if following is None:
+                return
+            self.queue.remove(following)
+            self.kept.pop(following.key, None)
+            self.running.append({following.key})
+            following.event.set()
+
+    def together(self):
+        with self.lock:
+            return len(self.running) > 1
+
+    def also(self, key):
+        """The work in advance under way prepares this block too."""
+        with self.lock:
+            self.running[0].add(key)
 
     def _arrival(self, key, delay=0):
         """Called with the lock held. The oldest claim still valid for this block."""
@@ -57,12 +88,13 @@ class PreviewTurn:
             mine = any(w.key in keys for w in self.queue)
             return mine, any(w.key not in keys for w in self.queue)
 
-    def try_acquire(self):
+    def try_acquire(self, key=None):
         """For optional work: never while somebody is being served or waiting."""
         with self.lock:
             if self.busy or self.queue:
                 return False
-            self.busy = True
+            self.running.append({key})
+            self.optional = True
             return True
 
     def acquire(self, timeout, abandoned=None, key=None, delay=0):
@@ -74,13 +106,10 @@ class PreviewTurn:
                 if key is not None and other.key == key:
                     other.arrival = min(other.arrival, arrival)
             self.asked = self.clock()
-            if not self.busy and not self.queue:
-                self.busy = True
-                self.kept.pop(key, None)
-                return True
             mine = Waiter(key, arrival)
             self.queue.append(mine)
             self.queue.sort(key=lambda w: w.arrival)  # stable: ties keep their order
+            self._advance()
         gone = lambda: abandoned is not None and abandoned.is_set()
         deadline = time.monotonic() + timeout
         while not mine.event.wait(max(0, min(.5, deadline - time.monotonic()))):
@@ -92,15 +121,18 @@ class PreviewTurn:
                             self._keep(key, arrival)
                         return False
                 break  # the turn arrived at the same time: it must be used or released
+            with self.lock:
+                self._advance()  # a second place may have opened meanwhile
         if mine.prepared:
             return None
         if gone():
-            self.release()
+            self.release(held=key)
             return False
         return True
 
-    def release(self, *prepared):
-        """`prepared` are the blocks now ready: nobody else needs a turn for them."""
+    def release(self, *prepared, held=None):
+        """`prepared` are the blocks now ready: nobody else needs a turn for them.
+        `held` is the block of the turn being returned."""
         with self.lock:
             for key in prepared:
                 self.kept.pop(key, None)
@@ -108,9 +140,7 @@ class PreviewTurn:
                     self.queue.remove(waiter)
                     waiter.prepared = True
                     waiter.event.set()
-            if self.queue:
-                following = self.queue.pop(0)
-                self.kept.pop(following.key, None)
-                following.event.set()  # handed over, still busy
-            else:
-                self.busy = False
+            if self.running:
+                self.running.pop(next((i for i, keys in enumerate(self.running) if held in keys), 0))
+            self.optional = False
+            self._advance()

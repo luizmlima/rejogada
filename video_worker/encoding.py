@@ -17,6 +17,7 @@ _slots_lock = Lock()
 _slots = None
 _running = 0
 _waiting = 0
+_purchases = 0
 _background = ContextVar('background_video', default=False)
 _give_way = ContextVar('give_way', default=None)
 
@@ -107,6 +108,30 @@ def video_idle() -> bool:
     """No encode of any kind running in this process now."""
     with _slots_lock:
         return _running == 0
+
+
+@contextmanager
+def purchase():
+    """A paid export under way, also between its operations."""
+    global _purchases
+    with _slots_lock:
+        _purchases += 1
+    try:
+        yield
+    finally:
+        with _slots_lock:
+            _purchases -= 1
+
+
+def exporting() -> bool:
+    with _slots_lock:
+        return _purchases > 0
+
+
+def video_free() -> bool:
+    """A slot to spare, and no purchase that could need it."""
+    with _slots_lock:
+        return not _purchases and not _waiting and _running < int(os.environ.get('ARENA_VIDEO_CONCURRENCY', '2'))
 
 
 def video_wanted() -> bool:

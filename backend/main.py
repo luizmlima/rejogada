@@ -26,6 +26,7 @@ from backend.public_security import (PublicGuard, private_file, safe_validation_
 from backend.edit_pass import EditPasses, GRACE_SECONDS, HEADER as EDIT_PASS
 from backend.filmstrips import FILMSTRIP_SECONDS, Filmstrips
 from backend.preview_cache import PreviewCache
+from backend.preview_capacity import SecondLane
 from backend.preview_turn import AHEAD_DELAY, PreviewTurn
 from backend.preview_warm import BACKLOG_SECONDS, QUIET_SECONDS, Backlog, PairTimes, pair_of, warm_ranges
 from backend.preview_upload import PreviewUploads
@@ -42,7 +43,7 @@ from recorder.continuous import ARENA_ZONE, COURTS
 from video_worker import ClipRange, generate_preview
 from video_worker.exceptions import VideoError
 from video_worker.processor import generate_preview_pair, generate_preview_pieces
-from video_worker.encoding import background_video, encoder_status, give_way, video_idle, video_wanted, VideoBusy
+from video_worker.encoding import background_video, encoder_status, exporting, give_way, video_free, video_idle, video_wanted, VideoBusy
 from recorder.substreams import alternate_pieces
 from video_worker.thumbnail import generate_thumbnail
 from recorder.storage_lock import StorageBusy, storage_lock
@@ -148,7 +149,8 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         r2 = cloud.status() if isinstance(cloud, R2Cache) else None
         if r2 is not None and r2['synced']:
             usage.peak('r2_peak_bytes', r2['preview_bytes'] + r2['order_bytes'])
-        return {'encoder': encoder_status(), 'r2': r2, 'preparation': dict(preparation) if warm_enabled else None}
+        return {'encoder': encoder_status(), 'r2': r2, 'preparation': dict(preparation) if warm_enabled else None,
+                'preview_lanes': second_lane.status()}
 
     def served(group, remote, local):
         # Local answers include those the browser asked for after R2 failed.
@@ -230,7 +232,8 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
     app.add_middleware(StorageMiddleware)
     app.add_middleware(PublicGuard, public_mode=public_mode, media=media, trust_cloudflare=trust_cloudflare)
     previews = storage / 'previews' / 'api'
-    preview_turn = PreviewTurn()
+    second_lane = SecondLane(int(os.environ.get('ARENA_PREVIEW_LANES', '1')), video_free)
+    preview_turn = PreviewTurn(lanes=second_lane.lanes)
     parallel_hits = os.environ.get('ARENA_PREVIEW_PARALLEL_HITS') == '1'
     reuse_previews = os.environ.get("ARENA_PREVIEW_REUSE", "1") == "1"
     warm_enabled = reuse_previews and os.environ.get('ARENA_PREVIEW_WARM', '0') == '1'
@@ -574,6 +577,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         keys = first_key, preview_cache.key(court, pieces[1])
         if None in keys or preview_cache.lookup(keys[1], touch=False) is not None:
             return None
+        preview_turn.also(keys[1])
         names, begun = (uuid4(), uuid4()), time.monotonic()
         outputs = [previews / f'{name}.mp4' for name in names]
         try:
@@ -609,7 +613,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             preview_turn.keep(key, delay)
             raise HTTPException(503, BUSY_DETAIL, headers={'Retry-After': '5'})
         if background:
-            acquired = preview_turn.try_acquire()
+            acquired = preview_turn.try_acquire(key)
         elif parallel_hits:
             # The ASGI guard still bounds admitted requests to ten. Only cache
             # misses wait in workers; warmed hits can complete independently.
@@ -653,7 +657,8 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                     if both[0][0] not in prepared:
                         raise HTTPException(503, 'Recording changed')
                     return both[0][1], True
-            identifier, begun = uuid4(), time.monotonic()
+            identifier, begun, together = uuid4(), time.monotonic(), preview_turn.together()
+            comparable = not background and not exporting()  # a purchase would slow it down
             output = previews / f'{identifier}.{extension}'
             block = court, ranges[0][0]
             if background and priority and block not in stopped:
@@ -668,7 +673,10 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             else:
                 encode_preview(court, segments, ranges, pieces, output, still)
             if not still:
-                pair_times.add(1, time.monotonic() - begun)
+                seconds = time.monotonic() - begun
+                pair_times.add(1, seconds)
+                if comparable and not exporting() and together == preview_turn.together():
+                    second_lane.record(seconds, together)
             if not preview_room(background, evict):
                 output.unlink(missing_ok=True)
                 raise HTTPException(503, 'Preview storage temporarily unavailable')
@@ -684,7 +692,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 output.unlink(missing_ok=True)
             raise
         finally:
-            preview_turn.release(*(k for k in prepared if k is not None))
+            preview_turn.release(*(k for k in prepared if k is not None), held=key)
 
     def cloud_loop(store, stop):
         upload_loop(storage, store, cloud, stop)

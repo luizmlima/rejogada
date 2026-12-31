@@ -18,7 +18,7 @@ from uuid import UUID
 from backend.orders import OrderStore
 from recorder.catalog import export_ranges, load_catalog
 from recorder.storage_lock import StorageBusy, storage_lock
-from video_worker.encoding import VideoBusy, VideoPreempted, background_video, give_way, video_wanted
+from video_worker.encoding import VideoBusy, VideoPreempted, background_video, give_way, purchase, video_wanted
 
 log = logging.getLogger(__name__)
 
@@ -109,7 +109,8 @@ def worker(storage: Path, store: OrderStore, stop: Event, speculative=None, clou
                             if paid:
                                 reused = speculative is not None and speculative.reusable(storage, order, filenames(order))
                                 if not reused:
-                                    fulfill(storage, order)
+                                    with purchase():
+                                        fulfill(storage, order)
                                 store.finish(identifier, True)
                                 if speculative is not None:
                                     speculative.forget(identifier)
