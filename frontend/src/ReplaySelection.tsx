@@ -37,7 +37,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
   const v=video.current!;
   let disposed=false,active=false,restart=true,initial=true,position=0,pending:AbortController|null=null;
   let source:MediaSource|null=null,buffer:SourceBuffer|null=null,mime='',url='',native=false,nativePage:Range|null=null;
-  let frame=0,evicting=false,scheduled=false,loadMs=0;
+  let frame=0,evicting=false,scheduled=false,loadMs=0,waitMs=0;
   // Moment a handle asked for, and the block being loaded.
   let aim:number|null=null,loading:Range|null=null,forHandle=false,receiving=false;
   // Repeated distant jumps: the first loads at once, the next ones only when they stop.
@@ -82,7 +82,8 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     // Native fallback loads only when the previous block finishes; MSE prefetches while playing.
     if(native&&active&&nativePage&&current<nativePage.end-.08&&current>=nativePage.start&&!restart)return;
     // Whole clock blocks for a handle: they are the ones already prepared and shared.
-    const part=handle!==null?(inMemory(handle)?null:seekBlock({start:0,end:duration},handle)):nextEditorBlock(bounds,current,loaded,active,initial,editorBufferTarget(loadMs,saveData()));
+    // The same for a jump: clipped at the cut, it would be encoded for this visitor alone.
+    const part=handle!==null?(inMemory(handle)?null:seekBlock({start:0,end:duration},handle)):nextEditorBlock(initial?{start:0,end:duration}:bounds,current,loaded,active,initial,editorBufferTarget(loadMs,saveData(),waitMs));
     if(!part){initial=false;return;}
     const controller=new AbortController();pending=controller;receiving=false;loading=part;forHandle=handle!==null;
     const limit=setTimeout(()=>{if(pending===controller)fail(new Error('Tempo esgotado.'));},BLOCK_TIMEOUT_MS);
@@ -92,7 +93,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     try{
       const result=await requestRef.current(court,recording.start+part.start*1000,recording.start+part.end*1000,controller.signal,undefined,onBusy);
       async function read(path:string){const response=await fetchPreviewWithRetry(path,{signal:controller.signal,referrerPolicy:'no-referrer'},undefined,undefined,undefined,onBusy);if(!response.ok)throw new Error(`HTTP ${response.status}`);return response.arrayBuffer();}
-      receiving=true;
+      receiving=true;waitMs=performance.now()-started;
       let data:ArrayBuffer;
       try{data=await read(result.url);}catch(e){if(!result.local_url||controller.signal.aborted)throw e;data=await read(result.local_url);}
       if(controller.signal.aborted||disposed)return;

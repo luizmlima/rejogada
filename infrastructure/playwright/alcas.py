@@ -324,6 +324,10 @@ def distant(page, base, report):
     expect(page.locator('.cutter [role=alert]')).to_have_count(0)
     page.get_by_role('button', name='Reproduzir', exact=True).click()
     suite.wait_media_property(page, video, '(v) => !v.paused && v.currentTime > .1 && v.currentTime < 8')
+    # A jump outside the cut asks for the whole clock block, the one everybody shares.
+    seek.fill('1011')
+    suite.wait_media_property(page, video, '(v) => v.readyState >= 2 && Math.abs(v.currentTime - 1011) < .2', timeout=60000)
+    assert seen['blocks'][-1] == 990, seen['blocks']
     assert not seen['errors'], seen['errors']
 
 

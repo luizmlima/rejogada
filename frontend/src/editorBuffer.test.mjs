@@ -48,6 +48,9 @@ test('adaptive buffer grows only when needed and respects data saver',()=>{
  assert.equal(editorBufferTarget(3999),60);
  assert.equal(editorBufferTarget(4000),90);
  assert.equal(editorBufferTarget(9000,true),60);
+ // The third block ahead waits while other visitors queue for their first one.
+ assert.equal(editorBufferTarget(9000,false,14999),90);
+ assert.equal(editorBufferTarget(40000,false,15000),60);
  const r={start:0,end:3600};
  assert.deepEqual(nextEditorBlock(r,0,[[0,60]],true,false,90),{start:60,end:90});
  assert.equal(nextEditorBlock(r,1,[[0,90]],true,false,90),null);

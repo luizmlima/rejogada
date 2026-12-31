@@ -6,8 +6,12 @@ export const MAX_AHEAD_SECONDS=90;
 export const BEHIND_SECONDS=30;
 // A slow preparation/download benefits from another block of headroom.
 // Save-Data keeps the smaller target; neither setting prefetches while paused.
-export function editorBufferTarget(loadMs,saveData=false){
-  return !saveData&&Number.isFinite(loadMs)&&loadMs>=4000?MAX_AHEAD_SECONDS:AHEAD_SECONDS;
+// A long wait on the server is a queue of visitors, not a slow connection: a third
+// block ahead would only make somebody's first block wait longer.
+export const QUEUED_MS=15000;
+/** @param {number} loadMs request until appended @param {boolean} saveData @param {number} waitMs request until prepared */
+export function editorBufferTarget(loadMs,saveData=false,waitMs=0){
+  return !saveData&&waitMs<QUEUED_MS&&Number.isFinite(loadMs)&&loadMs>=4000?MAX_AHEAD_SECONDS:AHEAD_SECONDS;
 }
 export function editorEvictBefore(position){
   return Math.max(0,Math.floor((position-BEHIND_SECONDS)/BLOCK_SECONDS)*BLOCK_SECONDS);
