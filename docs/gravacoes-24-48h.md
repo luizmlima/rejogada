@@ -1,6 +1,6 @@
 # Gravações entre 24 e 48 horas
 
-Levantamento de 31/12/2026. A primeira parte descreve o que o sistema faz hoje; a última traz propostas que **ainda não foram implementadas** e dependem de decisão.
+Levantamento de 31/12/2026. A última seção traz uma proposta que **ainda não foi implementada** e depende de decisão.
 
 ## Como funciona hoje
 
@@ -40,31 +40,40 @@ Nas duas últimas horas, uma segunda frase informa a saída: "Ela começa a sair
 
 ## O que acontece quando a gravação completa 48 horas durante o uso
 
-| Situação do cliente | O que ocorre hoje |
+Tolerância de 15 minutos aprovada pelo responsável em 31/12/2026.
+
+| Situação do cliente | O que ocorre |
 |---|---|
-| Assistindo | O que já carregou continua tocando. Novos blocos daquele trecho são recusados e o player mostra erro. O corte é por segundo: o restante da hora continua disponível. |
-| Com jogada no carrinho, sem pedido | Preço e pedido são recusados: "Este horário ou trecho não está disponível". Não há cobrança. A tela ainda oferece "Tentar envio", que não vai funcionar. |
-| Pedido criado, sem pagar | **Não é afetado.** Continua valendo pelos 30 minutos normais para pagar. |
-| Aguardando confirmação do Pix | **Não é afetado.** O pedido guarda o trecho, e a limpeza protege o original enquanto o pedido estiver aberto. |
-| Pago, exportando ou pronto | **Não é afetado.** A exportação lê o original e o download vale 2 h. |
+| Chega depois das 48 h | Não vê o trecho na lista. Prévia, preço e pedido são recusados: "Esta gravação já saiu do site. Escolha outro horário." |
+| Já editava aquela hora antes das 48 h | Continua vendo, cortando, calculando preço e criando o pedido por mais 15 minutos, com o tempo restante na tela. |
+| Recarrega a página ou reabre a aba durante a tolerância | O carrinho continua valendo até o mesmo horário. O prazo não recomeça. |
+| Passaram os 15 minutos | Tudo é recusado, como para um visitante novo. |
+| Pedido já criado, inclusive na tolerância | Segue a própria validade: 30 minutos para pagar. |
+| Pago, exportando ou pronto | **Não é afetado.** A limpeza protege o original, a exportação o lê e o download vale 2 h. |
 
-Conferido em `test_leaving_the_window_blocks_new_access_but_not_an_existing_purchase` e, no navegador, em `antigas.py`. O único prejudicado é quem está editando e ainda não criou o pedido.
+### Como a autorização funciona
 
-## Propostas para decisão
+Cada prévia entregue traz um passe assinado pelo servidor (HMAC) com quadra, hora de relógio e momento da emissão. A página guarda o primeiro passe de cada hora na sessão da aba e o envia no cabeçalho `X-Edit-Pass`. Para um trecho que já completou 48 h, o servidor exige:
 
-### 1. Tolerância de 15 minutos para quem já estava editando
+1. assinatura válida, para a mesma quadra e a mesma hora;
+2. passe emitido **antes** de aquele ponto da gravação completar 48 h;
+3. no máximo 15 minutos depois desse limite.
 
-- **Regra atual:** 48 horas exatas para ver, calcular preço e criar pedido.
-- **Proposta:** quem abriu a hora antes do limite pode terminar a edição e criar o pedido até 48 h 15 min depois da gravação.
-- **Como:** ao listar uma hora que ainda está no prazo, o servidor entrega junto um código assinado, com quadra, hora e vencimento fixo. Prévia, preço e pedido aceitariam o código somente para aquela hora.
-- **Sem renovação:** o vencimento é calculado pelo horário da gravação, não pelo do acesso. Recarregar a página não o estende, e após 48 h nenhum código novo é emitido.
-- **Sem novo acesso público:** a lista continua cortada em 48 h. Quem repassar o próprio código dá, no máximo, os mesmos 15 minutos daquela hora.
-- **O que muda:** o limite comercial passa, na prática, a 48 h 15 min para quem já estava na página. Não exige guardar sessão, banco ou cadastro. Reiniciar a API invalida os códigos em uso, como já acontece com os links de prévia.
-- **Junto:** trocar a mensagem do carrinho vencido para "Esta gravação saiu do site" e retirar "Tentar envio" nesse caso.
+Os dois prazos são calculados pelo horário da gravação. Por isso não há o que renovar: um passe mais novo cobre menos, nunca mais. O limite é por ponto do vídeo, então numa hora que está saindo cada trecho tem o seu.
 
-Recomendo aprovar: o ganho aparece justamente para quem está prestes a comprar, e o código a acrescentar é pequeno.
+Nada é guardado no banco, não há cadastro e o passe não contém dado pessoal. A lista de horários e o R2 não mudam: trecho expirado não volta a ser listado nem enviado ao R2, sai do servidor local.
 
-### 2. Guardar as prévias locais por 48 horas
+Limites conhecidos:
+- quem copiar o próprio passe para outra pessoa dá a ela, no máximo, o que resta dos mesmos 15 minutos daquela hora;
+- reiniciar a API invalida os passes, e volta a valer o limite de 48 h;
+- miniaturas ainda não carregadas não aparecem durante a tolerância; o vídeo e o corte funcionam;
+- o corte precisa começar dentro do prazo. Como o vídeo é entregue em blocos de 30 s, a imagem de um trecho pode deixar de abrir até 30 s antes do prazo do corte.
+
+Testes: `tests/test_old_recordings.py` (expiração, renovação, outra quadra, outra hora, passe falsificado ou danificado, passe de outro servidor), `editPass.test.mjs`, `antigas.py` (navegador) e `idades.py`.
+
+## Proposta para decisão
+
+### Guardar as prévias locais por 48 horas
 
 Hoje toda gravação que passa de 24 h precisa ser gerada de novo no primeiro acesso, embora o arquivo tenha existido até pouco antes. Guardar a prévia local até a gravação completar 48 h eliminaria essa espera e esse processamento. No pior fim de semana seriam cerca de 17 GB, contra os 19,3 GB já configurados para esse cache (`ARENA_PREVIEW_CACHE_MAX_MIB=18432`); se faltar espaço, as menos usadas já são descartadas. O R2 não mudaria.
 

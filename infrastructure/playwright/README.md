@@ -64,9 +64,11 @@ Cenários adicionais, com o mesmo isolamento e build prévio:
   bloco por vez fora dele; play do início ao fim, travamento em busca, memória
   limitada e editor funcionando sem miniaturas.
 - `antigas.py --report <novo>`: gravações de 24 a 48 h. Aviso sem requisições e
-  sem confirmação, em celular e desktop; e a virada das 48 h com a página aberta:
-  pedido feito antes é pago e baixado, carrinho sem pedido é recusado sem cobrança.
-  `--part aviso|virada` separa as partes.
+  sem confirmação, em celular e desktop; a virada das 48 h com a página aberta:
+  pedido feito antes é pago e baixado, quem editava usa os 15 minutos extras
+  mesmo recarregando, visitante novo é recusado; e servidor cheio (respostas
+  simuladas): a página avisa, espera e abre sozinha.
+  `--part aviso|virada|cheio` separa as partes.
 - `idades.py --report <novo>`: carga em gravações de 6, 23, 25, 36 e 47 h e na
   virada das 48 h, com clientes HTTP e R2 simulado que conta cada operação.
   Leva cerca de 15 min em CPU; `--users` e `--ages` reduzem. `--r2-test` usa o

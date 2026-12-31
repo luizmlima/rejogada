@@ -358,26 +358,23 @@ class Visitor:
         self.times[name].append(1000 * (time.monotonic() - begun))
 
     async def open(self):
+        """From the QR code of the court to the first picture of the seeded hour."""
         court = COURTS[self.index % 4]
+
         async def first():
             await self.page.goto(f'{self.url}/?court={court}', wait_until='commit')
+            await self.page.locator('.hours button').first.wait_for(state='attached')
+            # A single hour opens by itself. With cameras recording there is another
+            # one, and on a phone no video is requested before the choice.
+            await self.page.wait_for_timeout(100)
+            if await self.page.locator('.app').get_attribute('data-step') == 'find':
+                # The page shows arena time, whatever the clock of this machine is.
+                seeded = self.seeded.astimezone(ARENA_ZONE)
+                if seeded.date() != datetime.now(ARENA_ZONE).date() and await self.page.locator('.days button').count() > 1:
+                    await self.page.locator('.days button').nth(1).click()
+                await self.page.get_by_role('button', name=re.compile(rf'^Das {seeded:%H}:00')).first.click()
             await self.ready()
         await self.timed('abertura_ms', first())
-        if self.args.recording:  # the newest hour opened; the comparison uses the seeded one
-            # The page shows arena time, whatever the clock of this machine is.
-            seeded = self.seeded.astimezone(ARENA_ZONE)
-            hours = self.page.get_by_role('button', name=re.compile(rf'^Das {seeded:%H}:00'))
-            step = self.page.locator('.steps').get_by_role('button', name='Encontrar', exact=True)
-            if await step.count() and await step.is_visible():
-                await step.click()
-            if seeded.date() != datetime.now(ARENA_ZONE).date():  # just after midnight
-                await self.page.locator('.days button').nth(1).click()
-            await hours.first.click()
-            await self.page.wait_for_timeout(300)
-            step = self.page.locator('.steps').get_by_role('button', name='Cortar', exact=True)
-            if await step.count() and await step.is_visible():
-                await step.click()
-            await self.ready()
         await self.page.wait_for_timeout(700)
 
     async def seek(self, second):

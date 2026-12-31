@@ -8,7 +8,7 @@ cd "$(dirname "$0")/../.."
 usage() {
     cat >&2 <<'T'
 Uso: bash infrastructure/scripts/benchmark-comparativo.sh [opções]
-  --rapido            cerca de 25 min, para conferir a instalação (padrão: cerca de 3 h)
+  --rapido            cerca de 1 hora, para conferir a instalação (padrão: de 6 a 8 horas)
   --allow-interrupt   para e depois religa os serviços arena-* desta máquina;
                       sem esta opção o teste recusa rodar com eles ativos
   --r2-test           acrescenta o R2 real, somente bucket rejogada-homologacao vazio

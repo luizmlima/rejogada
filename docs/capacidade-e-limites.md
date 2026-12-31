@@ -26,7 +26,7 @@ Levantamento de 31/12/2026, feito no código desta versão. Nenhum limite foi al
 
 Os limites de requisição ficam em memória e recomeçam a cada minuto. A gravação é outro processo, com prioridade maior no systemd, e não passa por nenhuma dessas filas.
 
-No navegador, cada pessoa tem no máximo um bloco e uma tira de miniaturas em andamento. Só prévias são repetidas automaticamente, até cinco vezes, sempre depois do prazo pedido pelo servidor mais um sorteio de até 1 s, e nunca por mais de 90 s. Pagamento nunca é repetido sozinho. Miniatura que falha descansa 30 s.
+No navegador, cada pessoa tem no máximo um bloco e uma tira de miniaturas em andamento. Só prévias são repetidas automaticamente, sempre depois do prazo pedido pelo servidor, com intervalos que crescem de 5 a 12 s, um sorteio de até 2 s e no máximo 2 minutos de espera somada. Pagamento nunca é repetido sozinho. Miniatura que falha descansa 30 s.
 
 ## Requisições por operação
 
@@ -85,9 +85,26 @@ _Medição em andamento; resultado ainda não registrado._
 
 ### Erros da versão de referência no ambiente de nuvem
 
-Com 8 pessoas e nada preparado, a própria `12f6a5e` teve três respostas 503 e três esperas acima de 90 s. A máquina tinha 4 núcleos, sem GPU, e rodava também os oito navegadores: CPU média de 94%. As oito pessoas precisaram de 20 blocos novos, codificados um por vez. A fila passou de um minuto e as dez vagas se esgotaram. Há um agravante que já existia: quando alguém salta para outro ponto, o pedido abandonado continua ocupando a vaga até terminar (o resultado fica no cache e serve ao próximo). É limitação de processamento dessa máquina, e não prova o que ocorre no servidor da arena com VAAPI.
+Com 8 pessoas e nada preparado, a própria `12f6a5e` teve três respostas 503 e três esperas acima de 90 s. A máquina tinha 4 núcleos, sem GPU, e rodava também os oito navegadores: CPU média de 94%. As oito pessoas precisaram de 20 blocos novos, codificados um por vez. A fila passou de um minuto e as dez vagas se esgotaram. Havia um agravante: quando alguém saltava para outro ponto, o pedido abandonado continuava ocupando a vaga até terminar. É limitação de processamento dessa máquina, e não prova o que ocorre no servidor da arena com VAAPI.
 
-Possível melhoria futura, não feita porque muda a fila: descartar pedidos cujo visitante já saiu antes de começarem a codificar.
+### Sobrecarga: o que mudou
+
+Causa das desistências com 16 pessoas em 16 trechos que ninguém preparou: a fila leva mais de um minuto (um bloco por vez), só cabem dez pedidos nela, e a página desistia depois de cinco tentativas, cerca de 25 s. O erro aparecia embora o servidor estivesse funcionando.
+
+Sem aumentar vaga, processamento ou banda:
+
+- **A página espera o tempo da fila**, por até 2 minutos, com intervalos crescentes e sorteados, e avisa: "Muita gente assistindo agora. Seu vídeo abre em instantes, sem precisar tocar."
+- **Quem chegou antes é atendido antes.** A ordem não era garantida.
+- **Quem saiu libera o lugar** e o servidor não processa vídeo para ele. Um bloco que já começou é concluído, porque serve ao próximo.
+- A preparação antecipada continua cedendo a vez a quem está esperando.
+
+| 16 pessoas, 16 trechos de 36 h, nada preparado (nuvem) | Antes | Depois |
+|---|---:|---:|
+| Desistiram com erro | 2 | 0 |
+| Blocos entregues | 14 | 16 |
+| Primeiro bloco, p50 / p95 (s) | 37,1 / 57,7 | @@OVER@@ |
+
+Os tempos de "antes" excluem quem desistiu, por isso parecem melhores. A espera continua longa: a mudança evita o erro, não acelera o processamento. Quem resolve a demora é ter o bloco pronto, pela preparação antecipada ou pela GPU do servidor da arena.
 
 ## R2
 

@@ -50,7 +50,9 @@ Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmen
 - **Correção de defeito anterior:** a hora que completava 48 h tinha divisão de blocos própria para cada visitante e podia abrir com erro. Ver gravacoes-24-48h.md.
 - Aviso discreto em gravações com mais de 24 h e nas duas últimas horas antes das 48 h.
 - Preços, Pix, retenção, limites de concorrência, 3 Mbps por fluxo e CSP não mudaram.
-- **Aguardam decisão:** tolerância de 15 minutos para quem já editava e prévias locais guardadas por 48 h (gravacoes-24-48h.md).
+- Tolerância de 15 minutos após as 48 h para quem já editava, validada no servidor e não renovável (gravacoes-24-48h.md).
+- Sobrecarga: fila de prévias por ordem de chegada, desistência libera o lugar, e a página espera até 2 minutos avisando o cliente (capacidade-e-limites.md).
+- **Aguarda decisão:** prévias locais guardadas por 48 h (gravacoes-24-48h.md).
 - Medições e roteiro para o servidor físico em benchmarks/editor-alcas/README.md. Resultados de nuvem são preliminares.
 <!-- pendente:TESTS -->
 _Medição em andamento; resultado ainda não registrado._

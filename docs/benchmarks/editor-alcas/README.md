@@ -29,8 +29,18 @@ _Medição em andamento; resultado ainda não registrado._
 
 `idades.py`, R2 simulado com os limites de envio reais (3 Mbps para prévias, 5 Mbps para pedidos). Relatório completo em [idades.md](idades.md).
 
-<!-- pendente:AGES -->
-_Medição em andamento; resultado ainda não registrado._
+| Primeiro bloco, p50 (s) | 1 pessoa | 4, trechos diferentes | 8, trechos diferentes | 16, trechos diferentes |
+|---|---:|---:|---:|---:|
+| Nada preparado, 25 h | 10,1 | 18,1 | 28,7 | 39,5 |
+| Nada preparado, 36 h | 9,9 | 17,3 | 26,9 | 37,1 |
+| Nada preparado, 47 h | 10,3 | 17,7 | 25,7 | 42,1 |
+| Já preparado, 25 a 47 h | 0,0 a 6,8 | 0,1 | 0,2 | 0,3 a 5,5 |
+
+- A idade não muda o custo. O que pesa é o bloco já existir ou não.
+- **Várias pessoas no mesmo trecho custam uma geração e um envio**, com 4, 8 ou 16 pessoas. Nenhum objeto foi enviado duas vezes ao R2.
+- Miniaturas: 0,5 s para gerar uma tira, reutilizada por todos. Com 16 pessoas, até uma recebeu 503 na miniatura em algumas rodadas; o editor funciona sem ela.
+- Exportação de 30 s: 9,7 s sozinha e de 11,1 a 15,4 s com 16 pessoas pedindo trechos novos.
+- **Resultado negativo:** com 16 trechos novos ao mesmo tempo, de 2 a 4 pessoas desistiram com erro 503 em cada idade. Corrigido depois desta medição, ver [capacidade-e-limites.md](../../capacidade-e-limites.md#sobrecarga-o-que-mudou).
 
 ## Repetir no servidor da arena
 
@@ -42,13 +52,13 @@ Leia antes: o teste usa um clone separado e dados temporários próprios. Não l
 git clone --branch claude/determined-bohr-l7ivx1 https://github.com/luizmlima/rejogada.git ~/rejogada-comparativo
 ```
 
-2. Conferência curta (cerca de 40 minutos). Sem `--allow-interrupt`, o script se recusa a rodar com serviços ativos:
+2. Conferência curta (cerca de 1 hora, estimada). Sem `--allow-interrupt`, o script se recusa a rodar com serviços ativos:
 
 ```bash
 cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --rapido --allow-interrupt
 ```
 
-3. Comparação completa (reserve de 5 a 6 horas; estimativa, não medida):
+3. Comparação completa (reserve de 6 a 8 horas; estimativa, não medida):
 
 ```bash
 cd ~/rejogada-comparativo && systemd-inhibit --what=sleep:idle bash infrastructure/scripts/benchmark-comparativo.sh --allow-interrupt
