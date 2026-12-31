@@ -7,6 +7,7 @@ import {tick} from './steps';
 import {friendlyError} from './feedback.mjs';
 import {fetchPreviewWithRetry} from './previewRetry.mjs';
 import Filmstrip from './Filmstrip';
+import ExtraTime from './ExtraTime';
 import {scrubSchedule,scrubTarget} from './scrub.mjs';
 import {previewSession,releaseVideo} from './previewSession.mjs';
 import {nextEditorBlock,selectedPosition,editorPriceCents,bufferedIntervals,avcCodec,seekSelection,startCut,playbackBounds,editorBufferTarget,editorEvictBefore,editorPrune,finishedCut,seekBlock} from './editorBuffer.mjs';
@@ -14,7 +15,7 @@ type Range={start:number;end:number};
 type Which='start'|'end';
 // Longer than every wait the server admits; then the visitor may try again.
 const BLOCK_TIMEOUT_MS=150000;
-type Props={court:string;window:Range;range:Range;cart:Range[];place:string;visible:boolean;cutting:boolean;onPlace:()=>void;onMove:(range:Range)=>void;onRange:(range:Range)=>void;actions:(begin:()=>void)=>ReactNode;requestPreview:(court:string,start:number,end:number,signal:AbortSignal,kind?:'still')=>Promise<{url:string;local_url?:string}>};
+type Props={court:string;window:Range;range:Range;cart:Range[];place:string;visible:boolean;cutting:boolean;onPlace:()=>void;onMove:(range:Range)=>void;onRange:(range:Range)=>void;actions:(begin:()=>void)=>ReactNode;requestPreview:(court:string,start:number,end:number,signal:AbortSignal,kind?:'still',onBusy?:(waiting:boolean)=>void)=>Promise<{url:string;local_url?:string}>};
 const elapsed=(s:number)=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 const money=(cents:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
 function eventDone(target:EventTarget,success:string,failure:string,signal:AbortSignal){return new Promise<void>((resolve,reject)=>{
@@ -29,7 +30,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
  const bounds=playbackBounds(range,cutting,duration);
  const rangeRef=useRef(bounds),cuttingRef=useRef(cutting),requestRef=useRef(requestPreview);rangeRef.current=bounds;cuttingRef.current=cutting;requestRef.current=requestPreview;
  const [position,setPosition]=useState(0),[playing,setPlaying]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[loadedRanges,setLoadedRanges]=useState<number[][]>([]);
- const [dragging,setDragging]=useState<Which|null>(null),[opened,setOpened]=useState(false);
+ const [dragging,setDragging]=useState<Which|null>(null),[crowded,setCrowded]=useState(false),[opened,setOpened]=useState(false);
  const controls=useRef<{toggle:()=>void;pause:()=>void;hold:()=>void;edit:(r:Range,which:Which,final:boolean)=>void;seek:(r:Range,n:number)=>void}>({toggle:()=>{},pause:()=>{},hold:()=>{},edit:()=>{},seek:()=>{}});
  useEffect(()=>{
   const v=video.current!;
@@ -80,11 +81,11 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     const controller=new AbortController();pending=controller;loading=part;forHandle=handle!==null;
     const limit=setTimeout(()=>{if(pending===controller)fail(new Error('Tempo esgotado.'));},BLOCK_TIMEOUT_MS);
     const wasInitial=initial;initial=false;
-    const started=performance.now();
+    const started=performance.now(),onBusy=()=>{if(pending===controller)setCrowded(true);};
     if(handle!==null||!loaded.some(([a,b])=>a<=current+.1&&b>current+.1))setBusy(true);
     try{
-      const result=await requestRef.current(court,recording.start+part.start*1000,recording.start+part.end*1000,controller.signal);
-      async function read(path:string){const response=await fetchPreviewWithRetry(path,{signal:controller.signal,referrerPolicy:'no-referrer'});if(!response.ok)throw new Error(`HTTP ${response.status}`);return response.arrayBuffer();}
+      const result=await requestRef.current(court,recording.start+part.start*1000,recording.start+part.end*1000,controller.signal,undefined,onBusy);
+      async function read(path:string){const response=await fetchPreviewWithRetry(path,{signal:controller.signal,referrerPolicy:'no-referrer'},undefined,undefined,undefined,onBusy);if(!response.ok)throw new Error(`HTTP ${response.status}`);return response.arrayBuffer();}
       let data:ArrayBuffer;
       try{data=await read(result.url);}catch(e){if(!result.local_url||controller.signal.aborted)throw e;data=await read(result.local_url);}
       if(controller.signal.aborted||disposed)return;
@@ -102,7 +103,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
       if(native&&v.readyState===0){nativePage=null;replaceUrl('');}
       if(!controller.signal.aborted&&!disposed)fail(e);
     }
-    finally{clearTimeout(limit);if(pending===controller){pending=null;loading=null;forHandle=false;if(!disposed){setBusy(false);if(active||initial)schedule();}}}
+    finally{clearTimeout(limit);if(pending===controller){pending=null;loading=null;forHandle=false;if(!disposed){setBusy(false);setCrowded(false);if(active||initial)schedule();}}}
   }
   function tick(){
     if(disposed)return;
@@ -199,7 +200,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
    <video ref={video} playsInline muted preload="none" disableRemotePlayback aria-label="Vídeo da jogada"/>
    {!playing&&!busy&&!dragging&&!error&&<span className="playGlyph" aria-hidden="true"><Icon name="play"/></span>}
    {dragging&&<span className="dragTime" aria-hidden="true"><small>{dragging==='start'?'Início':'Fim'}</small>{time(range[dragging])}</span>}
-   {busy&&<div className="playerOverlay" role="status"><span className="replaySpinner" aria-hidden="true"/><span>Carregando vídeo</span></div>}
+   {busy&&<div className="playerOverlay" role="status"><span className="replaySpinner" aria-hidden="true"/><span>{crowded?'Muita gente assistindo agora. Seu vídeo abre em instantes, sem precisar tocar.':'Carregando vídeo'}</span></div>}
   </div>
   {error&&<p className="error" role="alert">{error} Toque em reproduzir para tentar novamente.</p>}
   <div className="editorTransport"><button type="button" className="editorPlay" aria-label={playing?'Pausar':'Reproduzir'} onClick={()=>controls.current.toggle()}><Icon name={playing?'pause':'play'}/></button><strong>{time(position)}</strong>
@@ -207,7 +208,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
   <EditorTimeline duration={duration} range={range} saved={saved} position={position} buffered={loadedRanges} visible={visible} cutting={cutting} time={time} onDragging={setDragging} onSeek={navigate} onDragStart={()=>controls.current.hold()} onRange={change} onRelease={(r,which)=>controls.current.edit(r,which,true)}
    pictures={(scroller,rail)=><Filmstrip court={court} start={recording.start/1000} duration={duration} ready={opened} scroller={scroller} rail={rail}/>}/>
   <p className="hint trimHint">{cutting?'Arraste as pontas para ajustar a jogada.':'Encontre o momento na barra e comece o recorte.'}<span className="keyHint">{cutting?<><kbd>I</kbd> início <kbd>O</kbd> fim <kbd>Espaço</kbd> reproduz</>:<><kbd>←</kbd><kbd>→</kbd> navegar <kbd>I</kbd> recortar <kbd>Espaço</kbd> reproduz</>}</span></p>
-  {ageNotices(recording).map(text=><p className="hint ageNotice" key={text}>{text}</p>)}
+  <ExtraTime starts={error?[]:[recording.start+(cutting?range.start:position)*1000]}>{ageNotices(recording).map(text=><p className="hint ageNotice" key={text}>{text}</p>)}</ExtraTime>
   {actions(begin)}
  </div>;
 }

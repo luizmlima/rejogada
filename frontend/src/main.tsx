@@ -10,6 +10,8 @@ import {Icon,Mark,Wordmark} from './icons';
 import {Notice,Skeleton} from './Feedback';
 import {contentState,friendlyError} from './feedback.mjs';
 import {cartMode,forgetPermanentCarts,fullHourOffer,readCart,saveCart} from './cart.mjs';
+import {passHeader,rememberPass} from './editPass.mjs';
+import ExtraTime from './ExtraTime';
 import {fetchPreviewWithRetry} from './previewRetry.mjs';
 import {checkoutConfig,paymentNotice,type PaymentConfig} from './checkout.mjs';
 import {recordingSelection} from './selection.mjs';
@@ -23,13 +25,18 @@ const money=(cents:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',curr
 const elapsed=(s:number)=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 const stepNames:Record<Step,string>={find:'Encontrar',cut:'Cortar',pay:'Pagar'};
 
-async function api<T>(path:string,body?:unknown,signal?:AbortSignal):Promise<T>{
- const fetcher=body!==undefined&&/^\/api\/courts\/court0[1-4]\/preview$/.test(path)?fetchPreviewWithRetry:fetch;
- const r=await fetcher(path,{signal,...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})});
+async function api<T>(path:string,body?:unknown,signal?:AbortSignal,headers:Record<string,string>={},send:(path:string,init:RequestInit)=>Promise<Response>=fetch):Promise<T>{
+ const r=await send(path,{signal,...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)})});
  if(!r.ok){let detail='Falha na comunicação com o servidor.';try{const e=await r.json();if(typeof e.detail==='string')detail=e.detail;}catch{}throw new Error(`${r.status}: ${detail}`);}
  return r.json() as Promise<T>;
 }
-const requestPreview=(id:string,start:number,end:number,signal:AbortSignal,kind?:'still')=>api<{url:string;local_url?:string}>(`/api/courts/${id}/preview`,{start:new Date(start).toISOString(),end:new Date(end).toISOString(),...(kind?{kind}:{})},signal);
+const editing48=(court:string,starts:number[])=>{try{return passHeader(sessionStorage,court,starts);}catch{return {};}};
+async function requestPreview(id:string,start:number,end:number,signal:AbortSignal,kind?:'still',onBusy?:(waiting:boolean)=>void){
+ const result=await api<{url:string;local_url?:string;edit_pass?:string}>(`/api/courts/${id}/preview`,{start:new Date(start).toISOString(),end:new Date(end).toISOString(),...(kind?{kind}:{})},signal,editing48(id,[start]),
+  (path,init)=>fetchPreviewWithRetry(path,init,undefined,undefined,undefined,onBusy));
+ try{rememberPass(sessionStorage,id,start,result.edit_pass);}catch{/* storage blocked */}
+ return result;
+}
 
 function App(){
  const wide=useWide();
@@ -109,7 +116,7 @@ function App(){
  useEffect(()=>{
   setQuoted(null);setQuoteError('');if(!cart.length||!court)return;
   const c=new AbortController();
-  api<Quote>(`/api/courts/${court}/quote`,{mode,ranges:requestRanges(cart)},c.signal).then(value=>{if(!c.signal.aborted)setQuoted({key:quoteKey,value});}).catch(e=>{if(!c.signal.aborted)setQuoteError(friendlyError(e,'quote'));});
+  api<Quote>(`/api/courts/${court}/quote`,{mode,ranges:requestRanges(cart)},c.signal,editing48(court,cart.map(r=>r.start))).then(value=>{if(!c.signal.aborted)setQuoted({key:quoteKey,value});}).catch(e=>{if(!c.signal.aborted)setQuoteError(friendlyError(e,'quote'));});
   return()=>c.abort();
  },[cart,court,mode,quoteRetry]);
 
@@ -184,6 +191,7 @@ function App(){
      <Cart court={court} cart={cart} mode={mode} recordings={all} onChange={changeCart} onAddMore={()=>{stopCut();go(selected?'cut':'find');}} requestPreview={requestPreview}/>
      {offer&&<div className="offer"><p>A hora completa custa <strong>R$ 50,00</strong> e inclui todas estas jogadas.</p><button type="button" onClick={()=>takeHour(offer)}>Trocar pela hora</button></div>}
      {cart.length>0&&<div className="total"><span>Total <small>{elapsed(lengthSeconds(cart))} de vídeo</small></span><strong className="price">{quote?money(quote.price_cents):quoteError?'—':<span className="lightSpinner" role="status" aria-label="Calculando preço"/>}</strong></div>}
+     {!quoteError&&<ExtraTime starts={cart.map(r=>r.start)}/>}
      {quoteError&&<Notice kind="error" onRetry={()=>setQuoteRetry(n=>n+1)} retryLabel="Calcular novamente">{quoteError}</Notice>}
     </Checkout>
    </aside>

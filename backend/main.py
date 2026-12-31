@@ -22,9 +22,11 @@ from backend.pix_live import MercadoPagoProduction, LivePixService
 from backend.orders import OrderCapacity, OrderConflict, OrderStore
 from backend.pix_sandbox import PixService, PixError, require_sandbox, MARKER, AMOUNT_CENTS
 from backend.public_security import (PublicGuard, private_file, safe_validation_error,
-                                     preview_budget, preview_capacity, OrderQuota, PREVIEW_TTL_SECONDS)
+                                     preview_budget, preview_capacity, ABANDONED, OrderQuota, PREVIEW_TTL_SECONDS)
+from backend.edit_pass import EditPasses, GRACE_SECONDS, HEADER as EDIT_PASS
 from backend.filmstrips import FILMSTRIP_SECONDS, Filmstrips
 from backend.preview_cache import PreviewCache
+from backend.preview_turn import PreviewTurn
 from backend.preview_warm import warm_ranges
 from backend.preview_upload import PreviewUploads
 from backend.r2_cache import R2Cache, make_cache
@@ -114,13 +116,18 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         raise ValueError("Recording window must be positive")
     public_window = timedelta(hours=recording_window_hours) if recording_window_hours is not None else None
 
+    edit_passes = EditPasses(public_window.total_seconds()) if public_window is not None else None
+
     def cutoff():
         return datetime.now(UTC) - public_window if public_window is not None else None
 
     def preview_result(identifier, start):
         url = f"/api/previews/{identifier}"
         if public_window is not None:
-            expires = min(int((start + public_window).timestamp()), int(time.time()) + PREVIEW_TTL_SECONDS)
+            left = int((start + public_window).timestamp())
+            if left <= time.time():  # admitted by an edit pass
+                left += GRACE_SECONDS
+            expires = min(left, int(time.time()) + PREVIEW_TTL_SECONDS)
             signature = preview_tickets.signature(identifier, "preview", expires)
             url += f"?expires={expires}&signature={signature}"
         result = {"id": str(identifier), "url": url, "watermarked": True}
@@ -219,9 +226,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
     app.add_middleware(StorageMiddleware)
     app.add_middleware(PublicGuard, public_mode=public_mode, media=media, trust_cloudflare=trust_cloudflare)
     previews = storage / 'previews' / 'api'
-    preview_lock = Lock()
-    preview_waiter_lock = Lock()
-    preview_waiters = 0
+    preview_turn = PreviewTurn()
     parallel_hits = os.environ.get('ARENA_PREVIEW_PARALLEL_HITS') == '1'
     reuse_previews = os.environ.get("ARENA_PREVIEW_REUSE", "1") == "1"
     warm_enabled = reuse_previews and os.environ.get('ARENA_PREVIEW_WARM', '0') == '1'
@@ -253,12 +258,13 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             log.exception('Catalog unavailable')
             raise HTTPException(503, 'Recording catalog unavailable') from None
 
-    def validate(segments, ranges):
+    def validate(court, segments, ranges, passes=None):
         try:
             ordered = sorted((utc(r.start), utc(r.end)) for r in ranges)
             earliest = cutoff()
             for index, (start, end) in enumerate(ordered):
-                if earliest is not None and start < earliest:
+                if (earliest is not None and start < earliest
+                        and not edit_passes.allows(court, start.timestamp(), time.time(), passes)):
                     raise CatalogError("Gravações disponíveis para consulta por até 48 horas.")
                 if end - start < timedelta(seconds=1):
                     raise CatalogError('Each range must be at least one second.')
@@ -320,8 +326,11 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         return {'court': court, 'estimated_timestamps': True, 'segments': intervals}
 
     @app.post('/api/courts/{court}/quote')
-    def quote(court: str, request: QuoteRequest):
-        ordered = validate(catalog(court), request.ranges)
+    def quote(court: str, request: QuoteRequest, passes: str | None = Header(None, alias=EDIT_PASS, max_length=512)):
+        return price(court, request, passes)
+
+    def price(court, request, passes):
+        ordered = validate(court, catalog(court), request.ranges, passes)
         elapsed = sum((end - start for start, end in ordered), timedelta())
         micros = elapsed // timedelta(microseconds=1)
         mode = effective_mode(request.mode, ordered)
@@ -337,7 +346,8 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         return {'mode': mode, 'duration_seconds': micros / 1_000_000, 'price_cents': cents, 'currency': 'BRL'}
 
     @app.post('/api/courts/{court}/orders', status_code=201)
-    def create_order(court: str, request: OrderRequest, connection: Request, x_order_token: UUID4 = Header()):
+    def create_order(court: str, request: OrderRequest, connection: Request, x_order_token: UUID4 = Header(),
+                     passes: str | None = Header(None, alias=EDIT_PASS, max_length=512)):
         if court not in COURTS:
             raise HTTPException(404, 'Unknown court')
         if request.mode == 'full_hour' and request.delivery != 'combined':
@@ -366,7 +376,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             existing = store.existing(x_order_token, selection)
             if existing is not None:
                 return existing
-            priced = quote(court, request)
+            priced = price(court, request, passes)
             create = lambda: store.create(x_order_token, selection, priced)
             # Repeating a known token opens no new order, so it needs no free slot.
             order = create() if store.known(x_order_token) else order_quota.create(
@@ -537,8 +547,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             return False
         return preview_capacity(previews, reserve_bytes=reserve)
 
-    def prepare_preview(court, segments, ranges, *, still=False, background=False):
-        nonlocal preview_waiters
+    def prepare_preview(court, segments, ranges, *, still=False, background=False, abandoned=None):
         if previews.is_symlink() or previews.parent.is_symlink():
             raise HTTPException(503, 'Preview storage unavailable')
         pieces = select_range(segments, *ranges[0])
@@ -553,20 +562,14 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         if cached is not None:
             return cached, False
         if background:
-            with preview_waiter_lock:
-                acquired = preview_waiters == 0 and preview_lock.acquire(blocking=False)
+            acquired = preview_turn.try_acquire()
         elif parallel_hits:
             # The ASGI guard still bounds admitted requests to ten. Only cache
             # misses wait in workers; warmed hits can complete independently.
-            with preview_waiter_lock:
-                preview_waiters += 1
-            try:
-                acquired = preview_lock.acquire(timeout=60)
-            finally:
-                with preview_waiter_lock:
-                    preview_waiters -= 1
+            # Who closed the page leaves the queue instead of being encoded for.
+            acquired = preview_turn.acquire(60, abandoned)
         else:
-            acquired = preview_lock.acquire(blocking=False)
+            acquired = preview_turn.acquire(0)
         if not acquired:
             raise HTTPException(429, 'Another preview is being generated.', headers={'Retry-After': '5'})
         output = None
@@ -598,7 +601,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 output.unlink(missing_ok=True)
             raise
         finally:
-            preview_lock.release()
+            preview_turn.release()
 
     def cloud_loop(store, stop):
         upload_loop(storage, store, cloud, stop)
@@ -633,23 +636,29 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 stop.wait(5)
 
     @app.post('/api/courts/{court}/preview')
-    def preview(court: str, request: PreviewRequest):
+    def preview(court: str, request: PreviewRequest, connection: Request,
+                passes: str | None = Header(None, alias=EDIT_PASS, max_length=512)):
         segments = catalog(court)
-        ranges = validate(segments, [request])
+        ranges = validate(court, segments, [request], passes)
+        asked = time.time()
         still = request.kind == 'still'
         if still and ranges[0][1] - ranges[0][0] != timedelta(seconds=1):
             raise HTTPException(422, 'Still preview requires a one-second interval.')
         if ranges[0][1] - ranges[0][0] > timedelta(seconds=60):
             raise HTTPException(422, 'Preview is limited to 60 seconds in this prototype.')
         try:
-            identifier, generated = prepare_preview(court, segments, ranges, still=still)
+            identifier, generated = prepare_preview(court, segments, ranges, still=still,
+                                                    abandoned=connection.scope.get(ABANDONED))
             if not still:
                 usage.add('preview_misses' if generated else 'preview_hits')
-            if cloud is not None and not still:
+            # What already left the public window never goes to R2 again.
+            if cloud is not None and not still and ranges[0][0] >= cutoff():
                 path = previews/f"{identifier}.mp4"
                 if not cloud.publish_preview(identifier, path, ranges[0][0], demand=True):
                     preview_uploads.offer(identifier, path, ranges[0][0], demand=True)
             result = preview_result(identifier, ranges[0][0])
+            if edit_passes is not None:
+                result['edit_pass'] = edit_passes.issue(court, ranges[0][0].timestamp(), asked)
             if os.environ.get('ARENA_PREVIEW_DIAGNOSTICS') == '1':
                 result['cache_hit'] = not generated
             return result

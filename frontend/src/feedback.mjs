@@ -15,6 +15,9 @@ export function friendlyError(error, context) {
   const message = error instanceof Error ? error.message : '';
   const status = Number(message.match(/^(\d{3}):/)?.[1]);
   if (status === 429) return 'O sistema está preparando outra solicitação. Aguarde um instante e tente novamente.';
+  // Known admission answers only: a failed encode keeps its own message.
+  if (status === 503 && message.includes('retry')) return 'Muita gente está usando o site agora. Aguarde um instante e tente novamente.';
+  if (status === 422 && message.includes('48 horas')) return 'Esta gravação já saiu do site. Escolha outro horário.';
   if (status === 410 || (context === 'files' && message === 'Prazo de download encerrado.')) return 'O prazo para baixar este vídeo terminou.';
   if (status === 404 && context === 'order') return 'Pedido não encontrado ou acesso indisponível neste navegador.';
   if (status === 404 && context === 'recordings') return 'Esta quadra não está disponível. Escolha outra quadra ou tente novamente.';

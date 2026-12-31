@@ -4,6 +4,7 @@ import {Notice,Skeleton} from './Feedback';
 import {friendlyError} from './feedback.mjs';
 import {readSaved,saveEntry,requestOrder,startPix,simulatePayment,requestFiles,reserveEntry,openOrder,paymentNotice,pixBlock,STORAGE_KEY,type PaymentConfig} from './checkout.mjs';
 import PixFields from './PixFields';
+import ExtraTime from './ExtraTime';
 import {Icon} from './icons';
 import {tick} from './steps';
 import {codeFromHash,recoveryLink,recoverOrder} from './orderRecovery.mjs';
@@ -165,7 +166,7 @@ export default function Checkout({court,mode,ranges,quote,revision,libraryReques
   </section>}
   {active?<section className="orderSummary" aria-label="Pedido" hidden={showHistory}>
    <div className="orderHead">{order?.status==='ready'&&<span className="readyBadge"><Icon name="check"/></span>}<h2>{title}</h2>{order&&<p><strong>{money(order.price_cents)}</strong> · {order.court.replace('court0','Quadra ')} · pedido {order.id.slice(0,8)}</p>}</div>
-   {!order&&(busy?<Skeleton kind="order" label="Consultando pedido…"/>:<><p>A seleção original foi guardada neste aparelho. Você pode tentar novamente sem duplicar o pedido.</p><button type="button" className="primary" onClick={()=>void load(active)}>{active.id?'Consultar novamente':'Tentar envio'}</button></>)}
+   {!order&&(busy?<Skeleton kind="order" label="Consultando pedido…"/>:<>{!active.id&&!error&&<ExtraTime starts={active.body.ranges.map(r=>Date.parse(r.start))}/>}<p>A seleção original foi guardada neste aparelho. Você pode tentar novamente sem duplicar o pedido.</p><button type="button" className="primary" onClick={()=>void load(active)}>{active.id?'Consultar novamente':'Tentar envio'}</button></>)}
    {order?.status==='pending_payment'&&pixEnabled&&<>
     {!pixLive&&<Notice kind="info">Homologação Mercado Pago. Não pague o QR Code. A aprovação de teste é automática. Apenas pedidos de R$ 50,00 são aceitos nesta etapa.</Notice>}
     {!pix?<>{pixLive&&payment&&<PixFields payment={payment} cents={order.price_cents} email={email} onEmail={setEmail} disabled={busy}/>}<button type="button" className="primary" disabled={busy||!!pixBlock(payment,order.price_cents,email)} onClick={()=>void payPix(active)}>{busy?'Gerando Pix…':pixLive?'Pagar com Pix':'Gerar Pix de teste'}</button></>

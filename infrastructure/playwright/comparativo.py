@@ -27,6 +27,7 @@ import time
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -36,6 +37,8 @@ from recorder.benchmark_cloud import exclusive_bucket, test_environment
 from recorder.health import COURTS, read_health
 from recorder.host import cpu_temperature_c, host_stats
 from recorder.intel_gpu import GpuSampler
+
+ARENA_ZONE = ZoneInfo('America/Fortaleza')
 
 PLAY = 'Reproduzir'
 R2_PORT = 8765  # the only origin allowed by the CORS rule of the test bucket
@@ -361,10 +364,14 @@ class Visitor:
             await self.ready()
         await self.timed('abertura_ms', first())
         if self.args.recording:  # the newest hour opened; the comparison uses the seeded one
-            hours = self.page.get_by_role('button', name=re.compile(rf'^Das {self.seeded.astimezone():%H}:00'))
+            # The page shows arena time, whatever the clock of this machine is.
+            seeded = self.seeded.astimezone(ARENA_ZONE)
+            hours = self.page.get_by_role('button', name=re.compile(rf'^Das {seeded:%H}:00'))
             step = self.page.locator('.steps').get_by_role('button', name='Encontrar', exact=True)
             if await step.count() and await step.is_visible():
                 await step.click()
+            if seeded.date() != datetime.now(ARENA_ZONE).date():  # just after midnight
+                await self.page.locator('.days button').nth(1).click()
             await hours.first.click()
             await self.page.wait_for_timeout(300)
             step = self.page.locator('.steps').get_by_role('button', name='Cortar', exact=True)

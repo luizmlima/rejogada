@@ -6,7 +6,7 @@ import re
 import shutil
 import time
 from pathlib import Path
-from threading import BoundedSemaphore, Lock
+from threading import BoundedSemaphore, Event, Lock
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
@@ -84,6 +84,7 @@ def client_identity(scope, trust_cloudflare=False):
 CATALOG_ADMISSION_SLOTS = 12
 PREVIEW_ADMISSION_SLOTS = 10
 PREVIEW_WAIT_SECONDS = 60
+ABANDONED = 'arena.abandoned'  # scope key: set when the visitor disconnects
 # Optional editor pictures: they only ever wait for each other.
 IMAGE_ADMISSION_SLOTS = 8
 IMAGE = re.compile(r'/api/courts/[^/]+/filmstrip/[^/]+')
@@ -327,11 +328,6 @@ class PublicGuard:
                 return await self.media.serve(self.app, scope, receive, secured_send, kind, slots=slots)
             return await self.app(scope, receive, secured_send)
 
-        if self.parallel_hits:
-            # Endpoint serializes actual cache misses. The outer preview slot
-            # limit still bounds both hits and waiters.
-            return await self.app(scope, receive, secured_send)
-
         # Queue only after body validation and peer/global rate admission. Waiting
         # is async, before the storage lock and before Starlette's worker thread.
         # The lock is FIFO on the single ASGI event loop; the outer semaphore
@@ -341,6 +337,28 @@ class PublicGuard:
                 if (await disconnect_receive())['type'] == 'http.disconnect':
                     return
                 await asyncio.sleep(0.05)
+
+        if self.parallel_hits:
+            # Endpoint serializes actual cache misses. The outer preview slot
+            # limit still bounds both hits and waiters. A visitor who leaves
+            # gives the place in that queue back.
+            abandoned = Event()
+
+            async def watch():
+                await wait_disconnect()
+                abandoned.set()
+            watcher = asyncio.create_task(watch())
+
+            async def watched_receive():
+                if not delivered:
+                    return await replay_receive()
+                await asyncio.shield(watcher)
+                return {'type': 'http.disconnect'}
+            try:
+                return await self.app(scope | {ABANDONED: abandoned}, watched_receive, secured_send)
+            finally:
+                watcher.cancel()
+                await asyncio.gather(watcher, return_exceptions=True)
 
         turn = asyncio.create_task(self.preview_turn.acquire())
         disconnected = asyncio.create_task(wait_disconnect())

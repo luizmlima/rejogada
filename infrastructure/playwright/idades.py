@@ -120,12 +120,14 @@ class NoRedirect(HTTPRedirectHandler):
 OPENER = build_opener(NoRedirect)
 
 
-def call(url, *, client=0, data=None, token=None):
+def call(url, *, client=0, data=None, token=None, edit=None):
     headers = {'CF-Connecting-IP': f'10.7.0.{client + 1}'} if url.startswith(call.site) else {}
     if data is not None:
         headers['Content-Type'] = 'application/json'
     if token:
         headers['X-Order-Token'] = token
+    if edit:
+        headers['X-Edit-Pass'] = edit
     try:
         with OPENER.open(Request(url, headers=headers, data=json.dumps(data).encode() if data is not None else None), timeout=150) as response:
             return response.status, response.read(), response.headers
@@ -138,13 +140,18 @@ def body(start, seconds=30):
 
 
 def patient(seen, *args, **kwargs):
-    """The same patience as the page: only after a requested pause, five tries."""
-    for attempt in range(5):
+    """The same patience as previewRetry.mjs: only after a requested pause."""
+    budget = 120
+    for attempt in range(1, 13):
         status, data, headers = call(*args, **kwargs)
-        if status not in (429, 503) or 'Retry-After' not in headers or attempt == 4:
+        if status not in (429, 503) or 'Retry-After' not in headers or attempt == 12:
             return status, data, headers
+        delay = max(int(headers['Retry-After']), min(12, 3 + 2 * attempt)) + 2 * random.random()
+        if delay > budget:
+            return status, data, headers
+        budget -= delay
         seen[f'HTTP {status} repetido'] += 1
-        time.sleep(int(headers['Retry-After']) + random.random())
+        time.sleep(delay)
 
 
 def visit(client, start, seen, times):
@@ -234,6 +241,11 @@ def crossing(edge):
     checks['depois: preço recusado'] = post('quote', {'ranges': [body(edge)]}) == 422
     checks['depois: pedido novo recusado'] = post('orders', {'ranges': [body(edge)]}) == 422
     checks['depois: link antigo recusado'] = call(call.site + preview['url'])[0] == 404
+    late = lambda path, value: call(f'{call.site}/api/courts/{COURT}/{path}', data=value, token=str(uuid4()), edit=preview['edit_pass'])
+    status, data, _ = late('preview', body(edge))
+    checks['tempo extra: quem editava ainda vê o trecho'] = status == 200 and call(call.site + json.loads(data)['url'])[0] in (200, 307)
+    checks['tempo extra: quem editava ainda cria o pedido'] = late('orders', {'ranges': [body(edge)]})[0] == 201
+    checks['tempo extra: não vale para outro trecho já vencido'] = late('quote', {'ranges': [body(edge - timedelta(hours=1))]})[0] == 422
     path = f"{call.site}/api/orders/{order['id']}"
     call(path + '/simulate-payment', data={}, token=token)
     deadline = time.monotonic() + 120

@@ -1,3 +1,4 @@
+import {passHeader} from './editPass.mjs';
 export const STORAGE_KEY = 'arena-replay.checkout.v1';
 /** @param {Storage} storage */
 export function readSaved(storage) {
@@ -13,10 +14,14 @@ export function saveEntry(storage, entries, entry) {
   storage.setItem(STORAGE_KEY, JSON.stringify(next));
   return next;
 }
+// Creating an order with cuts that just left the site needs this tab's proof.
+function editing(entry) {
+  try { return passHeader(sessionStorage, entry.court, entry.body.ranges.map(r => Date.parse(r.start))); } catch { return {}; }
+}
 /** @param {any} entry @param {typeof fetch} fetcher */
 export async function requestOrder(entry, fetcher = fetch) {
   const headers = {'X-Order-Token': entry.token};
-  const response = await fetcher(entry.id ? `/api/orders/${encodeURIComponent(entry.id)}` : `/api/courts/${encodeURIComponent(entry.court)}/orders`, entry.id ? {headers, cache:'no-store'} : {method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(entry.body),cache:'no-store'});
+  const response = await fetcher(entry.id ? `/api/orders/${encodeURIComponent(entry.id)}` : `/api/courts/${encodeURIComponent(entry.court)}/orders`, entry.id ? {headers, cache:'no-store'} : {method:'POST',headers:{...headers,...editing(entry),'Content-Type':'application/json'},body:JSON.stringify(entry.body),cache:'no-store'});
   if (!response.ok) {
     let detail = 'Não foi possível consultar ou criar o pedido.';
     try { const data = await response.json(); if (typeof data.detail === 'string') detail = data.detail; } catch {}

@@ -9,13 +9,21 @@ const run=async (responses,init={})=>{
   return {status:result.status,waits,calls};
 };
 test('preview retries explicit busy responses, then succeeds',async()=>{
-  assert.deepEqual(await run([res(429,'5'),res(503,'5'),res(200)]),{status:200,waits:[5500,5500],calls:3});
+  assert.deepEqual(await run([res(429,'5'),res(503,'5'),res(200)]),{status:200,waits:[6000,8000],calls:3});
 });
 test('preview honors long rate limit and bounded wait budget',async()=>{
-  assert.deepEqual(await run([res(429,'60'),res(429,'60')]),{status:429,waits:[60500],calls:2});
+  assert.deepEqual(await run([res(429,'60'),res(429,'60')]),{status:429,waits:[61000],calls:2});
 });
 test('preview retry count is bounded',async()=>{
-  assert.deepEqual(await run(Array.from({length:5},()=>res(503,'5'))),{status:503,waits:[5500,5500,5500,5500],calls:5});
+  const {status,waits,calls}=await run(Array.from({length:20},()=>res(503,'5')));
+  assert.equal(status,503);assert.deepEqual(waits.slice(0,6),[6000,8000,10000,12000,13000,13000]);
+  assert.ok(calls<=12&&waits.reduce((a,b)=>a+b,0)<=120000);
+});
+test('the page is told when the server asks to wait, never for a direct answer',async()=>{
+  const told=[];const answers=[res(503,'5'),res(200)];
+  await fetchPreviewWithRetry(path,{},async()=>answers.shift(),async()=>{},()=>0,b=>told.push(b));
+  await fetchPreviewWithRetry(path,{},async()=>res(200),async()=>{},()=>0,b=>told.push(b));
+  assert.deepEqual(told,[true]);
 });
 test('processing failures, invalid selections and invalid retry headers are not retried',async()=>{
   for(const response of [res(503),res(422,'5'),res(429,'invalid'),res(503,'120')]){

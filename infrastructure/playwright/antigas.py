@@ -3,6 +3,7 @@
 
 aviso: the quiet notice, on phone and desktop, without blocking or extra requests.
 virada: the page stays open while the recording completes 48 hours.
+cheio: a crowded server asks to wait; the page explains and opens by itself.
 """
 import argparse
 from datetime import UTC, datetime, timedelta
@@ -79,6 +80,25 @@ def notice(page, base, report, name):
     assert 'dialog' not in asked
 
 
+def crowded(page, base, report, name):
+    refused = []
+
+    def busy(route):
+        if len(refused) < 2:
+            refused.append(time.monotonic())
+            route.fulfill(status=503, headers={'Retry-After': '1'}, json={'detail': 'Server busy. Please retry.'})
+        else:
+            route.continue_()
+    page.route('**/api/courts/court01/preview', busy)
+    page.goto(base + '/?court=court01')  # one hour only: it opens by itself
+    expect(page.get_by_text('Muita gente assistindo agora')).to_be_visible()
+    page.wait_for_timeout(500)  # the overlay fades in
+    page.screenshot(path=report / f'{name}-cheio.png')
+    ready(page)  # nobody touched the page again
+    expect(page.get_by_text('Muita gente assistindo agora')).to_have_count(0)
+    assert len(refused) == 2 and refused[1] - refused[0] >= 4.9, 'As novas tentativas não esperaram'
+
+
 def turn(page, other, base, report):
     """`page` ordered in time; `other` only had the cut in its cart."""
     for tab in (page, other):
@@ -105,27 +125,51 @@ def turn(page, other, base, report):
         page.locator('a.nativeDownload').first.click()
     assert Path(download.value.path()).stat().st_size > 10000
     page.screenshot(path=report / 'virada-pedido-anterior.png')
-    # Cart without an order: refused with a plain explanation, no charge.
+    # Who arrives now, even with the same cart, has no proof of an earlier edit.
+    cart = other.evaluate("sessionStorage.getItem('arena-replay.cart.v1:court01')")
+    late = other.context.browser.new_context(viewport=other.viewport_size, locale='pt-BR')
+    suite.no_external_requests(late, base)
+    visitor = late.new_page()
+    visitor.goto(base + '/')
+    visitor.evaluate("cart => sessionStorage.setItem('arena-replay.cart.v1:court01', cart)", cart)
+    visitor.reload()
+    visitor.locator('.mobileCartBar').get_by_role('button', name='Continuar').click()
+    expect(visitor.locator('.purchase').get_by_text('Esta gravação já saiu do site. Escolha outro horário.')).to_be_visible()
+    expect(visitor.locator('#arena-checkout-form button[type=submit]')).to_be_disabled()
+    expect(visitor.locator('.extraTime')).to_have_count(0)
+    visitor.screenshot(path=report / 'virada-visitante-novo.png')
+    late.close()
+    # Who was editing sees the time left; reloading neither loses nor extends it.
+    extra = other.locator('.purchase .extraTime')
+    expect(extra).to_have_text(re.compile(r'Você ainda tem 1[1-5] minutos para fazer seu pedido, até \d\d:\d\d\.'))
+    until = extra.inner_text()[-6:]
+    other.screenshot(path=report / 'virada-tempo-extra-compra.png')
+    other.locator('.steps').get_by_role('button', name='Cortar', exact=True).click()
+    expect(other.locator('.replaySelection .extraTime')).to_have_text(re.compile(re.escape(until) + '$'))
+    other.screenshot(path=report / 'virada-tempo-extra-editor.png')
+    other.reload()
+    other.locator('.mobileCartBar').get_by_role('button', name='Continuar').click()
+    expect(extra).to_have_text(re.compile(re.escape(until) + '$'))
+    expect(other.locator('.price')).to_have_text(re.compile(r'R\$\s*2,50'))
     other.locator('#arena-checkout-form button[type=submit]').click()
-    expect(other.locator('.purchase [role=alert]').first).to_contain_text('não está disponível')
-    expect(other.get_by_role('button', name='Simular pagamento')).to_have_count(0)
-    other.screenshot(path=report / 'virada-carrinho-sem-pedido.png')
+    expect(other.get_by_role('button', name='Simular pagamento')).to_be_visible()
+    other.screenshot(path=report / 'virada-pedido-no-tempo-extra.png')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--part', choices=('aviso', 'virada'), help='Só uma parte, para rodar lado a lado')
+    parser.add_argument('--part', choices=('aviso', 'virada', 'cheio'), help='Só uma parte, para rodar lado a lado')
     parser.add_argument('--chromium')
     parser.add_argument('--dist', type=Path, default=suite.ROOT / 'frontend' / 'dist')
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
     args.report.mkdir(parents=True)
     failed = False
-    for part in [args.part] if args.part else ('aviso', 'virada'):
+    for part in [args.part] if args.part else ('aviso', 'virada', 'cheio'):
         with tempfile.TemporaryDirectory(prefix='rejogada-antigas-') as tmp, sync_playwright() as p:
             storage = Path(tmp) / 'storage'
             # 48 hours ago is inside this hour, so its beginning is leaving right now.
-            fixture(storage, (2, 30) if part == 'aviso' else (2, 48), 60)
+            fixture(storage, {'aviso': (2, 30), 'virada': (2, 48), 'cheio': (2,)}[part], 60)
             browser = p.chromium.launch(executable_path=args.chromium) if args.chromium else p.chromium.launch()
             phone = {**p.devices['Pixel 7'], 'locale': 'pt-BR'}
             desktop = {'viewport': {'width': 1440, 'height': 900}, 'device_scale_factor': 2, 'locale': 'pt-BR'}
@@ -137,7 +181,7 @@ def main():
                         suite.no_external_requests(context, base)
                         pages.append(context.new_page())
                     try:
-                        notice(pages[0], base, args.report, name) if part == 'aviso' else turn(*pages, base, args.report)
+                        turn(*pages, base, args.report) if part == 'virada' else {'aviso': notice, 'cheio': crowded}[part](pages[0], base, args.report, name)
                         print(f'OK {part}-{name}', flush=True)
                     except Exception:
                         failed = True

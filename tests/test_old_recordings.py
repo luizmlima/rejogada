@@ -133,3 +133,116 @@ def test_local_preview_is_reused_for_a_day_after_it_was_made(old):
     os.utime(made, (past, past))
     client.post(PREFIX + '/preview', json=body(start))
     assert len(encoded) == 2
+
+
+# --- fifteen more minutes for who was already editing --------------------------
+
+class Clock:
+    """Moves the 48-hour limit without waiting: the recordings stay where they are."""
+
+    def __init__(self, monkeypatch):
+        import backend.main as main
+        self.now = time.time()
+        clock = self
+
+        class Moved(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime.fromtimestamp(clock.now, tz)
+        monkeypatch.setattr(main, 'datetime', Moved)
+        monkeypatch.setattr(main.time, 'time', lambda: clock.now)
+
+
+@pytest.fixture
+def editing(old, monkeypatch):
+    root, now, encoded, sdk, cloud = old
+    clock = Clock(monkeypatch)
+    cloud.clock = lambda: clock.now
+    client = TestClient(create_app(root, test_payments=True, recording_window_hours=48, cloud=cloud), follow_redirects=False)
+    # A cut in the middle of a clock hour, five minutes before leaving the site.
+    start = now.replace(minute=30, second=0) - timedelta(hours=60)
+    limit = (start + timedelta(hours=48)).timestamp()
+    clock.now = limit - 300
+    return client, clock, start, limit, sdk
+
+
+def ask(client, path, data, *passes, court='court01'):
+    headers = {'X-Order-Token': str(uuid4())} | ({'X-Edit-Pass': ','.join(passes)} if passes else {})
+    return client.post(f'/api/courts/{court}/{path}', json=data, headers=headers)
+
+
+def everything(client, start, *passes, **kwargs):
+    return {ask(client, 'preview', body(start), *passes, **kwargs).status_code,
+            ask(client, 'quote', {'ranges': [body(start)]}, *passes, **kwargs).status_code,
+            ask(client, 'orders', {'ranges': [body(start)]}, *passes, **kwargs).status_code}
+
+
+def test_editing_that_began_in_time_has_fifteen_more_minutes(editing):
+    client, clock, start, limit, sdk = editing
+    mine = ask(client, 'preview', body(start)).json()['edit_pass']
+    clock.now = limit + 899
+    assert everything(client, start) == {422}  # a new visitor
+    answer = ask(client, 'preview', body(start), mine)
+    assert answer.status_code == 200 and client.get(answer.json()['url']).status_code == 200
+    assert ask(client, 'quote', {'ranges': [body(start)]}, mine).json()['price_cents'] == 250
+    order = ask(client, 'orders', {'ranges': [body(start)]}, mine)
+    assert order.status_code == 201
+    # The listing does not open again, and nothing expired returns to R2.
+    listed = client.get(PREFIX + '/recordings').json()['segments']
+    assert min(datetime.fromisoformat(s['start']).timestamp() for s in listed) > clock.now - 48 * 3600
+    assert sdk.writes == 1
+    clock.now = limit + 901
+    assert everything(client, start, mine) == {422}
+    assert client.get(answer.json()['url']).status_code == 404
+    # The order keeps its own validity.
+    path = '/api/orders/' + order.json()['id']
+    token = {'X-Order-Token': order.request.headers['X-Order-Token']}
+    assert client.post(path + '/simulate-payment', headers=token).json()['status'] == 'paid'
+
+
+def test_the_extra_time_cannot_be_renewed(editing):
+    client, clock, start, limit, _ = editing
+    passes = [ask(client, 'preview', body(start)).json()['edit_pass']]
+    # Reopening again and again, also during the extra time itself.
+    for moment in (limit - 60, limit + 60, limit + 600, limit + 890):
+        clock.now = moment
+        passes.append(ask(client, 'preview', body(start), *passes[:1]).json()['edit_pass'])
+    # What was obtained after the limit does not even work alone…
+    clock.now = limit + 895
+    assert [ask(client, 'quote', {'ranges': [body(start)]}, p).status_code for p in passes] == [200, 200, 422, 422, 422]
+    # …and nothing works later.
+    clock.now = limit + 901
+    for attempt in (passes[:4], passes[1:], passes[-1:]):
+        assert everything(client, start, *attempt) == {422}
+
+
+def test_an_edit_pass_only_covers_its_court_hour_and_moment(editing):
+    client, clock, start, limit, _ = editing
+    mine = ask(client, 'preview', body(start)).json()['edit_pass']
+    clock.now = limit + 60
+    assert everything(client, start, mine) == {200, 201}
+    assert everything(client, start, mine, court='court02') == {422}
+    assert everything(client, start - timedelta(hours=1), mine) == {422}
+    # Same hour, but that moment had already left the site when the editing began.
+    assert everything(client, start - timedelta(minutes=6), mine) == {422}
+    # One expired cut without proof refuses the whole purchase.
+    both = {'ranges': [body(start - timedelta(hours=1)), body(start)]}
+    assert ask(client, 'orders', both, mine).status_code == 422
+
+
+def test_forged_and_damaged_passes_are_refused(editing, tmp_path):
+    client, clock, start, limit, _ = editing
+    mine = ask(client, 'preview', body(start)).json()['edit_pass']
+    hour, issued, signature = mine.split('.')
+    clock.now = limit + 60
+    forged = [f'{hour}.{int(issued) - 1}.{signature}', f'{int(hour) + 1}.{issued}.{signature}', f'{hour}.{issued}.{"0" * 64}', f'{hour}.{issued}', mine + '0',
+              mine.upper(), '', '..', ',,,,', 'a' * 500, f'-{mine}', f'{hour}.{issued}.' + 'é'.encode().decode('latin-1') * 64]
+    for value in forged:
+        headers = {'X-Edit-Pass': value.encode('latin-1'), 'X-Order-Token': str(uuid4())}
+        assert client.post(PREFIX + '/quote', json={'ranges': [body(start)]}, headers=headers).status_code == 422, value
+    assert everything(client, start, 'x' * 600) == {422}
+    # No long list of guesses: only the first four are read.
+    assert ask(client, 'quote', {'ranges': [body(start)]}, 'a', 'b', 'c', 'd', mine).status_code == 422
+    # Another server (or this one restarted) does not recognize it.
+    other = TestClient(create_app(tmp_path / 'other', recording_window_hours=48))
+    assert ask(other, 'quote', {'ranges': [body(start)]}, mine).status_code == 422
