@@ -26,7 +26,7 @@ from backend.public_security import (PublicGuard, private_file, safe_validation_
 from backend.edit_pass import EditPasses, GRACE_SECONDS, HEADER as EDIT_PASS
 from backend.filmstrips import FILMSTRIP_SECONDS, Filmstrips
 from backend.preview_cache import PreviewCache
-from backend.preview_capacity import SecondLane
+from backend.preview_capacity import SecondLane, calm
 from backend.preview_turn import AHEAD_DELAY, PreviewTurn
 from backend.preview_warm import BACKLOG_SECONDS, QUIET_SECONDS, Backlog, PairTimes, pair_of, warm_ranges
 from backend.preview_upload import PreviewUploads
@@ -565,7 +565,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             return False
         return preview_capacity(previews, reserve_bytes=reserve)
 
-    def prepare_pair(court, segments, first, first_key, second):
+    def prepare_pair(court, segments, first, first_key, second, urgent):
         """Two blocks in advance; the caller holds the turn and has checked the first one.
         None when alone is better or possible only alone. Returns ((key, identifier), ...)."""
         try:
@@ -581,7 +581,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         names, begun = (uuid4(), uuid4()), time.monotonic()
         outputs = [previews / f'{name}.mp4' for name in names]
         try:
-            with give_way(lambda: video_wanted() or pair_times.stop(time.monotonic() - begun, *preview_turn.wanted(keys))):
+            with give_way(lambda: urgent() or pair_times.stop(time.monotonic() - begun, *preview_turn.wanted(keys))):
                 generate_preview_pair(pieces, outputs)
         except VideoBusy:
             raise
@@ -628,6 +628,9 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             acquired = preview_turn.acquire(0)
         if not acquired:
             raise HTTPException(429, 'Another preview is being generated.', headers={'Retry-After': '5'})
+        # `evict` is off only for the older blocks: they stop for any purchase or visitor.
+        older = background and not evict
+        urgent = lambda: video_wanted() or older and exporting()
         output, prepared = None, []
         try:
             previews.mkdir(parents=True, exist_ok=True)
@@ -642,7 +645,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             if not preview_room(background, evict):
                 raise HTTPException(503, 'Preview storage temporarily unavailable')
             if partner is not None and background and not still and key is not None:
-                both = prepare_pair(court, segments, ranges[0], key, partner)
+                both = prepare_pair(court, segments, ranges[0], key, partner, urgent)
                 if both is not None:
                     if not preview_room(background, evict):
                         for _, name, _ in both:
@@ -661,9 +664,9 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             comparable = not background and not exporting()  # a purchase would slow it down
             output = previews / f'{identifier}.{extension}'
             block = court, ranges[0][0]
-            if background and priority and block not in stopped:
+            if older or background and priority and block not in stopped:
                 try:
-                    with give_way(lambda: video_wanted() or preview_turn.wanted((key,))[1]):
+                    with give_way(lambda: urgent() or preview_turn.wanted((key,))[1]):
                         encode_preview(court, segments, ranges, pieces, output, still)
                 except VideoBusy:
                     if len(stopped) >= 1024:
@@ -716,7 +719,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         while time.monotonic() < limit:  # then recent blocks get their turn again
             found = backlog.next()
             preparation['backlog_left'] = backlog.left()
-            if found is None or stop.is_set() or not (preview_turn.quiet(QUIET_SECONDS) and video_idle()):
+            if found is None or stop.is_set() or not (preview_turn.quiet(QUIET_SECONDS) and video_idle() and calm()):
                 return
             court, block = found
             with storage_lock(storage), background_video():

@@ -10,6 +10,8 @@ import time
 from recorder.host import cpu_temperature_c
 
 HOT_C = 88  # the processor slows itself down at about 100
+# Work for later has no hurry: it waits for a cooler machine.
+CALM_C = 80
 MIN_AVAILABLE_KB = 1024**2
 HOST_SECONDS = 2
 SAMPLES = 4
@@ -26,6 +28,12 @@ def available_kb(path=Path('/proc/meminfo')):
     except (OSError, ValueError, IndexError):
         pass
     return None
+
+
+def calm(temperature=cpu_temperature_c, memory=available_kb):
+    """May the older blocks of the 48 h be prepared now?"""
+    heat, free = temperature(), memory()
+    return (heat is None or heat < CALM_C) and (free is None or free >= MIN_AVAILABLE_KB)
 
 
 class SecondLane:

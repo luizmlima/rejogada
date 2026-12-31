@@ -1,4 +1,5 @@
 """With ARENA_PREVIEW_PRIORITY=1, people first: over optional work and over filling memory."""
+from datetime import UTC, datetime, timedelta
 from threading import Event, Thread
 import time
 
@@ -43,7 +44,11 @@ def test_who_needs_the_block_now_goes_before_who_fills_the_memory_but_not_foreve
 
 def test_optional_block_stops_for_a_visitor_once_and_is_finished_the_next_time(tmp_path, monkeypatch):
     monkeypatch.setenv('ARENA_PREVIEW_PRIORITY', '1')
-    start, alone, _, app = application(tmp_path, monkeypatch)
+    # Recent blocks: the older ones stop always, as nobody is around when they run.
+    recent = (datetime.now(UTC) - timedelta(minutes=4)).replace(second=0, microsecond=0)
+    if recent.minute >= 58:
+        recent -= timedelta(minutes=2)  # both minutes inside one clock hour
+    start, alone, _, app = application(tmp_path, monkeypatch, option='0', start=recent)
     begun, runs = Event(), []
 
     def generate(source, output, clip):
@@ -59,7 +64,6 @@ def test_optional_block_stops_for_a_visitor_once_and_is_finished_the_next_time(t
                 time.sleep(.01)
         output.write_bytes(b'watermarked')
     monkeypatch.setattr('backend.main.generate_preview', generate)
-    monkeypatch.setattr('backend.main.QUIET_SECONDS', 0)
     with TestClient(app) as client:
         assert begun.wait(15)
         asked = time.monotonic()
