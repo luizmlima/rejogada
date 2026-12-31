@@ -32,7 +32,30 @@ No navegador, cada pessoa tem no máximo um bloco e uma tira de miniaturas em an
 
 Um visitante com celular emulado, servidor sem nada preparado (`infrastructure/playwright/requisicoes.py`). Entre parênteses, a referência `12f6a5e` quando difere.
 
-@@OPS@@
+| Operação | Pedidos leves e outros | Blocos de vídeo | Miniaturas |
+|---|---:|---:|---:|
+| Abrir o site e o editor | 3 | 1 | 1 (0) |
+| Trocar de quadra e horário | 1 | 1 | 1 (0) |
+| Saltar para um ponto distante | 0 | 1 | 2 (0) |
+| Avançar 10 s no trecho carregado | 0 | 0 | 0 |
+| Reproduzir 40 s seguidos | 0 | 3 | 0 |
+| Pausar por 5 s | 0 | 0 | 0 |
+| Saltar e começar um recorte | 0 | 1 | 2 (0) |
+| Arrastar o início dentro do trecho carregado | 0 | 0 | 0 |
+| Arrastar o fim dentro do trecho carregado | 0 | 0 | 0 |
+| Arrastar o fim sem parar e soltar fora do trecho | 0 | 1 (0) | 0 |
+| Trazer o início para perto do fim | 0 | 0 | 0 |
+| Levar o recorte para outro ponto | 0 | 1 | 2 (0) |
+| Arrastar o fim com três paradas fora do trecho | 0 | 1 (0) | 0 |
+| Adicionar a jogada | 1 | 0 | 0 |
+| Editar a jogada | 1 | 0 | 0 |
+| Remover a jogada | 0 | 0 | 0 |
+| Adicionar de novo | 1 | 0 | 0 |
+| Comprar (pagamento simulado) até ficar pronto | 8 (9) | 0 | 0 |
+| Baixar o vídeo | 1 | 0 | 0 |
+| **Sessão inteira** | **16 (17)** | **10 (8)** | **8 (0)** |
+
+A abertura do site baixa ainda 4 arquivos estáticos, guardados pelo navegador por um ano. A diferença em "Comprar" é só o número de consultas enquanto o vídeo era exportado.
 
 "Blocos" são pares: um pedido leve, que lê o cache ou codifica, e uma transferência de cerca de 1,9 MB. Nenhum bloco foi pedido duas vezes. Enquanto espera o pagamento ou o arquivo, a página consulta o pedido a cada 5 s.
 
@@ -50,7 +73,8 @@ A sessão medida leva cerca de 3 minutos e pede 10 blocos e 36 requisições sem
 - **16 pessoas no mesmo Wi-Fi cabem**, com folga pequena no limite geral (192 de 240). O primeiro limite por endereço a apertar é esse, perto de 20 pessoas ativas no mesmo minuto; o de blocos aperta perto de 22.
 - Isso só vale com `ARENA_TRUST_CLOUDFLARE=1`, que faz o servidor enxergar o endereço de cada visitante. Sem essa opção, todos contam como um só, com 24 blocos por minuto: seis pessoas já chegam perto do limite. O arquivo `30-cloudflare-tunnel.conf` precisa estar ativo na arena; confira antes de abrir.
 - Quem salta de um ponto a outro sem parar pode pedir 15 a 20 blocos por minuto. Cinco pessoas assim no mesmo Wi-Fi atingem o limite de blocos, e o site espera e tenta de novo.
-@@SHARED@@
+<!-- pendente:SHARED -->
+_Medição em andamento; resultado ainda não registrado._
 
 ## Primeiros gargalos, em ordem
 
@@ -76,7 +100,43 @@ Consulta à documentação oficial em 31/12/2026: o plano Standard inclui por m�
 
 Contas em `infrastructure/scripts/projecao_r2.py`, com quatro quadras e a agenda atual (227 horas por mês). **As premissas de público são suposições**, não medições: no cenário realista, 12 blocos por pessoa, 10% de trechos com mais de 24 h, 20% compram 60 s; no conservador, 40 blocos, 30% antigos, 50% compram 120 s. O tamanho do bloco vem das medições (1,88 MB) e o da compra supõe câmera de 4 ou 6 Mbps.
 
-@@R2@@
+#### Cenário realista
+
+| Clientes por hora | 20 | 40 | 80 | 160 |
+|---|---:|---:|---:|---:|
+| sessões por mês | 4 543 | 9 086 | 18 171 | 36 343 |
+| pedidos por mês | 909 | 1 817 | 3 634 | 7 269 |
+| armazenamento quente, média dos picos (GB) | 7,09 | 7,09 | 7,09 | 7,09 |
+| maior pico diário de prévias (GB) | 8,12 | 8,12 | 8,12 | 8,12 |
+| pedidos pagos guardados por 2 h, desejado (GB) | 0,24 | 0,48 | 0,96 | 1,92 |
+| GB-mês total | 7,33 | 7,57 | 8,05 | 8,09 |
+| Classe A | 163 131 | 174 034 | 195 840 | 239 451 |
+| Classe B | 55 877 | 111 754 | 223 509 | 447 017 |
+| envio de prévias (Mbps, durante o jogo) | 2,11 | 2,21 | 2,41 | 2,81 |
+| envio de pedidos (Mbps) | 0,27 | 0,53 | 1,07 | 2,13 |
+| entregue direto pelo R2 (GB/mês) | 143 | 287 | 573 | 1 147 |
+| miniaturas pelo servidor local (GB/mês) | 0,23 | 0,45 | 0,91 | 1,82 |
+| miniaturas pelo servidor local (Mbps) | 0,00 | 0,00 | 0,01 | 0,02 |
+| pessoas ao mesmo tempo, se cada uma ficar 6 min | 2,00 | 4,00 | 8,00 | 16,00 |
+
+#### Cenário conservador
+
+| Clientes por hora | 20 | 40 | 80 | 160 |
+|---|---:|---:|---:|---:|
+| sessões por mês | 4 543 | 9 086 | 18 171 | 36 343 |
+| pedidos por mês | 2 271 | 4 543 | 9 086 | 18 171 |
+| armazenamento quente, média dos picos (GB) | 7,54 | 7,54 | 7,54 | 7,54 |
+| maior pico diário de prévias (GB) | 8,64 | 8,64 | 8,64 | 8,64 |
+| pedidos pagos guardados por 2 h, desejado (GB) | 1,80 | 3,60 | 7,20 | 14,40 |
+| GB-mês total | 8,54 | 8,54 | 8,54 | 8,54 |
+| Classe A | 236 271 | 320 314 | 488 400 | 824 571 |
+| Classe B | 188 529 | 377 057 | 754 114 | 1 508 229 |
+| envio de prévias (Mbps, durante o jogo) | 3,20 | 4,27 | 6,40 | 10,67 |
+| envio de pedidos (Mbps) | 2,00 | 4,00 | 8,00 | 16,00 |
+| entregue direto pelo R2 (GB/mês) | 977 | 1 953 | 3 907 | 7 814 |
+| miniaturas pelo servidor local (GB/mês) | 0,68 | 1,36 | 2,73 | 5,45 |
+| miniaturas pelo servidor local (Mbps) | 0,01 | 0,01 | 0,03 | 0,05 |
+| pessoas ao mesmo tempo, se cada uma ficar 6 min | 2,00 | 4,00 | 8,00 | 16,00 |
 
 Clientes por hora não são pessoas ao mesmo tempo: 160 por hora, ficando 6 minutos cada, são cerca de 16 simultâneas.
 

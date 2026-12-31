@@ -12,6 +12,7 @@ Dados sintéticos dos relatórios enviados pelo operador em 28–29/12/2026. Os 
 | 06-r2-16-regressao | r2-cargas | Falhas de admissão antes da correção |
 | 07-r2-16-corrigido | r2-16 | 16/4 sem falhas definitivas |
 | 08-filas-paralelas | r2-export-final | Ganho de espera após Pix e regressão de distribuição |
+| [editor-alcas](editor-alcas/README.md) | medido em nuvem, 31/12/2026 | Alças, miniaturas e gravações antigas contra `12f6a5e`; preliminar, com roteiro para o servidor físico |
 | 09-upload-equilibrado | r2-equilibrado | Último perfil de carga; três 503 e nenhum primeiro download de compra via R2 |
 
 `cache-r2.json`: 34 verificações com R2 real e relógio injetado, do relatório `r2-completo`. `playwright-r2/`: resultados funcionais e tempos da rodada equilibrada (4/4 cenários), sem capturas nem logs de rede.

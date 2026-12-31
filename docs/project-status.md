@@ -43,6 +43,18 @@ Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmen
 - Não disponíveis, e assim indicados no painel: tarifas e receita líquida, recusas como estado próprio, volume baixado diretamente do R2.
 - Resultados em ambiente isolado, com dados sintéticos e codificação por CPU: 541 testes Python, 125 testes JavaScript, build, Playwright 4/4, `checkout_pix.py`, `interface.py` (um toque cruza quatro limites de 30 s), `painel.py` e `multiplas.py` em celular e desktop. Temperatura, VAAPI, câmeras e R2 reais precisam ser conferidos no servidor da arena.
 
+## Alças, miniaturas e gravações antigas (31/12/2026)
+
+- Mover uma alça mostra o ponto no próprio player, pausado. Dentro do trecho carregado nada é pedido; fora dele, um bloco de 30 s depois que o dedo para ou solta. A extração de quadros individuais, testada antes, foi removida.
+- Miniaturas estáticas na faixa de corte: uma tira WebP de 5 a 11 KB para cada 2 minutos, gerada uma vez com prioridade mínima, guardada no servidor por 24 h e fora do R2. O editor funciona sem elas.
+- **Correção de defeito anterior:** a hora que completava 48 h tinha divisão de blocos própria para cada visitante e podia abrir com erro. Ver gravacoes-24-48h.md.
+- Aviso discreto em gravações com mais de 24 h e nas duas últimas horas antes das 48 h.
+- Preços, Pix, retenção, limites de concorrência, 3 Mbps por fluxo e CSP não mudaram.
+- **Aguardam decisão:** tolerância de 15 minutos para quem já editava e prévias locais guardadas por 48 h (gravacoes-24-48h.md).
+- Medições e roteiro para o servidor físico em benchmarks/editor-alcas/README.md. Resultados de nuvem são preliminares.
+<!-- pendente:TESTS -->
+_Medição em andamento; resultado ainda não registrado._
+
 ## Pendências
 
 - Confirmar bloqueio HTTP de novos downloads do pedido estornado, e configuração efetiva de duas lanes. Gate de novas cobranças e conciliação local confirmados. Intenções de Pix falhas/ambíguas em revisão não devem ser apagadas nem liberadas sem confirmação do provedor.

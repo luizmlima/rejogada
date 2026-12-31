@@ -63,6 +63,14 @@ Cenários adicionais, com o mesmo isolamento e build prévio:
   dentro do trecho carregado, sem pedido durante o arraste contínuo e com um
   bloco por vez fora dele; play do início ao fim, travamento em busca, memória
   limitada e editor funcionando sem miniaturas.
+- `antigas.py --report <novo>`: gravações de 24 a 48 h. Aviso sem requisições e
+  sem confirmação, em celular e desktop; e a virada das 48 h com a página aberta:
+  pedido feito antes é pago e baixado, carrinho sem pedido é recusado sem cobrança.
+  `--part aviso|virada` separa as partes.
+- `idades.py --report <novo>`: carga em gravações de 6, 23, 25, 36 e 47 h e na
+  virada das 48 h, com clientes HTTP e R2 simulado que conta cada operação.
+  Leva cerca de 15 min em CPU; `--users` e `--ages` reduzem. `--r2-test` usa o
+  bucket exclusivo de homologação.
 - `requisicoes.py --report <novo>`: conta o que cada operação pede ao servidor,
   em duas versões do site. Não depende da velocidade da máquina.
 - `comparativo.py --report <novo>`: desempenho de versões do site sob a mesma

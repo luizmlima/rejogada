@@ -109,6 +109,7 @@ stage() {
     sleep $((quick ? 5 : 60))
 }
 compare=infrastructure/playwright/comparativo.py
+ages=infrastructure/playwright/idades.py
 base=referencia=12f6a5e
 scope=(--encoder "$encoder" --scope 'Medido no servidor físico, com câmeras, vídeo e pagamentos sintéticos.')
 rates=(--version "$base" --version atual=HEAD --version t50=HEAD,SEEK_INTERVAL_MS=50 --version t200=HEAD,SEEK_INTERVAL_MS=200 --version d150=HEAD,HOLD_MS=150 --version d500=HEAD,HOLD_MS=500)
@@ -116,16 +117,21 @@ rates=(--version "$base" --version atual=HEAD --version t50=HEAD,SEEK_INTERVAL_M
 pair=(--version "$base" --version atual=HEAD)
 
 stage 1-funcional infrastructure/playwright/alcas.py
+stage 1-antigas infrastructure/playwright/antigas.py
 stage 2-requisicoes infrastructure/playwright/requisicoes.py --encoder "$encoder"
 if ((quick)); then
     stage 3-comparativo "$compare" "${scope[@]}" "${pair[@]}" --users 1 4 --rounds 2 --pause 5
+    stage 6-idades "$ages" "${scope[@]}" --users 1 4 --ages 23 36
 else
     # Three rounds: a difference only counts when it is larger than the variation between them.
     stage 3-comparativo "$compare" "${scope[@]}" "${pair[@]}" --users 1 4 8 16 --rounds 3 --long-minutes 10 --pause 60
     stage 4-celular-lento "$compare" "${scope[@]}" "${pair[@]}" --users 1 4 --rounds 3 --network 4g-lento --cpu-slowdown 4 --pause 10
     stage 5-frequencias "$compare" "${scope[@]}" "${rates[@]}" --users 1 --rounds 2 --cpu-slowdown 4 --no-exports --pause 10
+    stage 6-idades "$ages" "${scope[@]}"
+    stage 7-mesmo-wifi "$compare" "${scope[@]}" "${pair[@]}" --users 16 --rounds 2 --shared-ip --pause 30
 fi
 if ((r2)); then
-    stage 6-r2 "$compare" "${scope[@]}" "${pair[@]}" --users 1 4 8 16 --rounds 2 --r2-test --pause 30
+    stage 8-r2 "$compare" "${scope[@]}" "${pair[@]}" --users 1 4 8 16 --rounds 2 --r2-test --pause 30
+    stage 9-r2-idades "$ages" "${scope[@]}" --users 1 8 --ages 23 36 --r2-test
 fi
 exit "$failures"
