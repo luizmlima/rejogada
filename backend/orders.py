@@ -128,6 +128,14 @@ class OrderStore:
                 id INTEGER PRIMARY KEY, order_id TEXT NOT NULL, event TEXT NOT NULL,
                 created_at TEXT NOT NULL)''')
             db.execute('CREATE INDEX IF NOT EXISTS order_events_order_idx ON order_events(order_id,id)')
+            # What the payment provider last answered, for the panel. Written by the API;
+            # the panel only fills requested_at. Older versions ignore both tables.
+            db.execute('''CREATE TABLE IF NOT EXISTS payment_checks (
+                order_id TEXT PRIMARY KEY, outcome TEXT, detail TEXT, checked_at TEXT,
+                rejected INTEGER, searches INTEGER NOT NULL DEFAULT 0, alert TEXT, alert_at TEXT,
+                requested_at TEXT, answer TEXT, answered_at TEXT)''')
+            db.execute('''CREATE TABLE IF NOT EXISTS provider_health (
+                id INTEGER PRIMARY KEY CHECK(id=1), kind TEXT NOT NULL, since TEXT NOT NULL, last_at TEXT NOT NULL)''')
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pix_sandbox'").fetchone():
                 db.execute("UPDATE orders SET payment_source='pix_sandbox' WHERE payment_source='unknown' AND id IN (SELECT order_id FROM pix_sandbox WHERE state='approved')")
 
