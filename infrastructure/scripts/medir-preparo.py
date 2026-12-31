@@ -66,9 +66,9 @@ def measure(version, storage, seeded, clip, args, log):
             'cameras_min': (host.get('cameras_gravando') or {}).get('min')}
 
 
-def markdown(rows, encoder):
+def markdown(rows, encoder, recording):
     show = lambda v, digits=1: '—' if v is None else f'{v:.{digits}f}'.replace('.', ',')
-    lines = ['# Preparo das 48 h em ociosidade', '', f'Encoder {encoder}. Quatro câmeras sintéticas gravando, sem outros visitantes. Quatro quadras fecham 8 blocos por minuto.', '',
+    lines = ['# Preparo das 48 h em ociosidade', '', f'Encoder {encoder}. {"Quatro câmeras sintéticas gravando" if recording else "Sem gravação ao mesmo tempo"}, sem outros visitantes. Quatro quadras fecham 8 blocos por minuto.', '',
              '| Medida | ' + ' | '.join(r['versao'] for r in rows) + ' |', '|---|' + '---:|' * len(rows)]
     for name, value in (('Blocos prontos por minuto', lambda r: show(r['blocos_por_minuto'])), ('CPU da API e FFmpeg por bloco (s)', lambda r: show(r['cpu_s_por_bloco'])),
                         ('CPU da máquina, média (%)', lambda r: show(r['cpu_pct'], 0)), ('Temperatura máxima (°C)', lambda r: show(r['temperatura_max_c'], 0)),
@@ -103,7 +103,7 @@ def main():
             storage.mkdir()
             rows.append(measure(built | {'label': label, 'settings': settings}, storage, bench.seed(storage, minute), clip, args, log))
             print(json.dumps({k: v for k, v in rows[-1].items() if k != 'host'}, ensure_ascii=False), flush=True)
-    text = markdown(rows, args.encoder)
+    text = markdown(rows, args.encoder, args.recording)
     (args.report / 'resultado.json').write_text(json.dumps({'commit': built['commit'], 'versoes': rows}, ensure_ascii=False, indent=1))
     (args.report / 'relatorio.md').write_text(text)
     print(text)

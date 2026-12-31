@@ -50,12 +50,12 @@ Homologação, uma quadra de cada vez, sem ligar para o público:
 |---|---|---|---|---|---|---|---|---|
 | Fila por bloco | alto com 16 | medida | baixo | média | menos espera | nenhum | sim | feito |
 | Espera por vaga de transferência | médio | medida | baixo | baixa | menos travadas | nenhum | sim | feito |
-| Preparo dos antigos | alto fora do pico | estimada | baixo, opcional | média | abertura imediata | mais energia em ociosidade | sim | feito, desligado |
-| Teto único de banda | protege Pix e página | cálculo | baixo | baixa | estabilidade | nenhum | medir o link | feito, desligado |
-| Duas metades em uma leitura | 18% da CPU do preparo | nuvem, sintético | médio | média | indireto | nenhum | sim | propor |
-| Segunda prévia simultânea sem exportação | até 2 vezes mais prévias | a medir | médio: calor e gravação | baixa | menos espera | nenhum | sim | propor |
-| Pedido direto passa à frente do antecipado | médio | medida parcial | médio: muda a API | média | menos espera na alça | nenhum | sim | propor |
-| Reserva de uma vaga para prévia sob carga | alto com muitas compras | medida | **atrasa compras** | baixa | troca de prioridade | nenhum | sim | decisão comercial |
+| Preparo dos antigos | alto fora do pico | estimada | baixo, opcional | média | abertura imediata | mais energia em ociosidade | sim | aprovado, feito |
+| Teto único de banda | protege Pix e página | cálculo | baixo | baixa | estabilidade | nenhum | medir o link | feito, em homologação |
+| Duas metades em uma leitura | 15 a 21% da CPU do preparo | nuvem, sintético | médio | média | indireto | nenhum | sim | feito, por opção |
+| Segunda prévia simultânea sem exportação | até 2 vezes mais prévias | a medir | médio: calor e gravação | baixa | menos espera | nenhum | sim | feito, por opção |
+| Pedido direto passa à frente do antecipado | médio | medida parcial | médio: muda a API | média | menos espera na alça | nenhum | sim | feito, por opção |
+| Reserva de uma vaga para prévia sob carga | alto com muitas compras | medida | **atrasa compras** | baixa | troca de prioridade | nenhum | sim | não aprovada |
 | Busca direta à segunda metade | 25% da CPU | nuvem | **alto: quadros errados com quadros B** | baixa | — | nenhum | câmeras reais | não fazer agora |
 | Substream | alto, incerto | nenhuma | alto: sincronia | alta | indireto | disco | câmeras reais | propor |
 | Miniaturas junto com a prévia | baixo | nenhuma | baixo | média | pouco | nenhum | sim | adiar |

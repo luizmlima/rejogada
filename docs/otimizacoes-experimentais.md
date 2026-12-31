@@ -27,6 +27,17 @@ Nenhuma está ativa no servidor da arena: nada foi instalado.
 | Bloco no início do arquivo | 20,2 s de CPU | 17,1 s | −15% |
 | Bloco cruzando arquivos | 25,0 s de CPU | 20,0 s | −20% |
 
+No serviço completo, com o preparo das 48 h em ociosidade (nuvem, CPU, sem gravação, uma rodada de 40 s):
+
+| | Um bloco | Par |
+|---|---:|---:|
+| Blocos por minuto | 12 | 15 |
+| CPU por bloco | 10,3 s | 8,1 s |
+| Visitante chegando no meio | 3,1 s | 3,2 s |
+| Compra chegando no meio | 8,6 s | 9,7 s |
+
+A diferença na compra é de uma amostra: inconclusiva. A etapa `preparo` repete a medida no servidor.
+
 O par ocupa a vaga por 6 a 8 s, contra 3 a 5 s de um bloco. É essa a razão das regras acima. Unir um bloco ao vizinho com quem divide pouco do arquivo economizaria só 6%, por isso não é feito.
 
 ## Prioridade
