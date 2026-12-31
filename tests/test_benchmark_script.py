@@ -47,7 +47,7 @@ def arena(tmp_path):
         (state / 'ativos' / unit).touch()
     python = root / '.venv' / 'bin' / 'python'
     python.write_text('#!/bin/bash\ncase $1 in infrastructure/*) ;; *) exit 0;; esac\ntouch "$STATE/etapa"\n'
-                      '[ -e "$STATE/etapa-falha" ] && exit 1\n[ -e "$STATE/etapa-longa" ] && exec /bin/sleep 30\nexit 0\n')
+                      'echo $$ >"$STATE/pid"\n[ -e "$STATE/etapa-surda" ] && trap "" TERM INT HUP\n[ -e "$STATE/etapa-falha" ] && exit 1\n[ -e "$STATE/etapa-longa" ] && exec /bin/sleep 30\nexit 0\n')
     python.chmod(0o755)
     for name, text in STUBS.items():
         (stubs / name).write_text('#!/bin/bash\n' + text + '\n')
@@ -121,6 +121,19 @@ def test_nothing_is_stopped_without_the_guarantee(arena, flag):
     output = process.communicate(timeout=30)[0]
     assert process.returncode == 1 and 'nada foi parado' in output
     assert active(state) == UNITS and 'stop' not in (state / 'chamadas').read_text()
+
+
+@pytest.mark.parametrize('name', ['SIGINT', 'SIGTERM', 'SIGHUP'])
+def test_a_stage_that_ignores_signals_does_not_hold_the_services(arena, name):
+    state, start = arena
+    process = start('etapa-longa', 'etapa-surda')
+    assert until((state / 'pid').exists) and until(lambda: active(state) == set())
+    time.sleep(.3)
+    process.send_signal(getattr(signal, name))  # the script alone, not its children
+    output = process.communicate(timeout=20)[0]
+    assert process.returncode == 128 + getattr(signal, name), output
+    assert active(state) == UNITS and 'Relatório para enviar' in output
+    assert not Path(f'/proc/{(state / "pid").read_text().strip()}').exists()
 
 
 def test_the_guardian_survives_systemd_expansion():

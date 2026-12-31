@@ -25,7 +25,7 @@ done
 fail() { echo "ERRO: $*" >&2; exit 1; }
 [[ $EUID != 0 ]] || fail 'execute com a conta normal; sudo só é pedido se for preciso parar serviços.'
 [[ $(uname -s) == Linux ]] || fail 'somente Linux.'
-for tool in git ffmpeg ffprobe npm tar flock; do command -v "$tool" >/dev/null || fail "falta o programa $tool."; done
+for tool in git ffmpeg ffprobe npm tar flock pgrep; do command -v "$tool" >/dev/null || fail "falta o programa $tool."; done
 # Capture first: with pipefail, grep -q would close the pipe on ffmpeg.
 encoders=$(ffmpeg -hide_banner -encoders 2>/dev/null)
 [[ $encoders == *libwebp* ]] || fail 'este FFmpeg não tem libwebp, necessário para as miniaturas.'
@@ -62,7 +62,7 @@ mkdir "$out/tmp"
 export TMPDIR=$out/tmp
 status=$out/etapas.tsv
 printf 'etapa\tresultado\tsegundos\n' >"$status"
-stopped=0
+stopped=0 running=
 # Arguments: pid of this script, file that announces a normal end, services.
 # systemd expands ${name}, $$ and percent signs in commands: do not use them here.
 guardian='pid=$1 done=$2; shift 2
@@ -76,10 +76,23 @@ done
 for unit in "$@"; do
     for _ in {1..5}; do systemctl start "$unit" && break; sleep 5; done
 done'
+family() { local child; for child in $(pgrep -P "$1"); do echo "$child"; family "$child"; done; }
+# The stage gets 15 seconds to close what it opened; whatever is left is killed.
+end_stage() {
+    [[ -n $running ]] || return 0
+    local members i
+    members="$running $(family "$running")"
+    kill -TERM "$running" 2>/dev/null
+    for ((i = 0; i < 15; i++)); do kill -0 "$running" 2>/dev/null || break; sleep 1; done
+    kill -KILL $members $(family "$running") 2>/dev/null
+    wait "$running" 2>/dev/null
+    running=
+}
 finish() {
     local rc=$?
     trap - EXIT INT TERM HUP
     set +e
+    end_stage
     if ((stopped)); then
         : >"$out/religar"  # the guardian does it, without asking for a password
         for unit in "${units[@]}"; do
@@ -125,7 +138,11 @@ failures=0
 stage() {
     local name=$1 begun=$SECONDS rc=0; shift
     echo; echo "== $name =="
-    .venv/bin/python "$@" --report "$out/$name" 9>&- || rc=$?
+    # In the background: bash only answers a signal at once while it waits like this.
+    .venv/bin/python "$@" --report "$out/$name" 9>&- </dev/null &
+    running=$!
+    wait "$running" || rc=$?
+    running=
     # 1 = measured, with a target missed or a failed scenario; the report says which.
     if ((rc == 130 || rc == 143)); then exit "$rc"; fi
     if ((rc)); then failures=1; fi
