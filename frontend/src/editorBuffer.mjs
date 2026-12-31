@@ -12,6 +12,18 @@ export function editorBufferTarget(loadMs,saveData=false){
 export function editorEvictBefore(position){
   return Math.max(0,Math.floor((position-BEHIND_SECONDS)/BLOCK_SECONDS)*BLOCK_SECONDS);
 }
+/** Handles may load blocks far from each other. Beyond the memory playback already
+ * uses, keep only the blocks holding the given moments.
+ * @param {number[][]} buffered @param {number[]} moments @returns {number[][]} intervals to discard */
+export function editorPrune(buffered,moments,limit=BEHIND_SECONDS+MAX_AHEAD_SECONDS){
+  if(buffered.reduce((sum,[a,b])=>sum+b-a,0)<=limit+.5)return [];
+  let rest=buffered;
+  for(const at of moments){
+    const from=Math.floor(at/BLOCK_SECONDS)*BLOCK_SECONDS,to=from+BLOCK_SECONDS;
+    rest=rest.flatMap(([a,b])=>b<=from||a>=to?[[a,b]]:[[a,Math.min(b,from)],[Math.max(a,to),b]].filter(([x,y])=>y-x>.2));
+  }
+  return rest;
+}
 export function nextEditorBlock(range,position,buffered,playing,initial=false,target=AHEAD_SECONDS){
   if(!playing&&!initial)return null;
   const at=Math.max(range.start,Math.min(range.end,position));

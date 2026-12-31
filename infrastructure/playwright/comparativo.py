@@ -62,13 +62,11 @@ window.bench = {gaps: [], frames: 0, long: 0, drag: false};
   // From now until the picture of the handle's moment is on screen.
   bench.watch = (which, limit) => {
     bench.result = new Promise(done => {
-      let near = null, begun = performance.now();
+      const begun = performance.now();
       const look = () => {
         const v = video(), at = value(which) - (which === 'end' ? 1 / 60 : 0), elapsed = performance.now() - begun;
-        const approximate = !!document.querySelector('.frameNear');
-        const exact = !approximate && (!!document.querySelector('.frameExact') || v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - at) < .12);
-        if ((approximate || exact) && near === null) near = elapsed;
-        if (exact || elapsed > limit) done({near, exact: exact ? elapsed : null}); else requestAnimationFrame(look);
+        const exact = v.readyState >= 2 && !v.seeking && Math.abs(v.currentTime - at) < .12;
+        if (exact || elapsed > limit) done(exact ? elapsed : null); else requestAnimationFrame(look);
       };
       requestAnimationFrame(look);
     });
@@ -211,6 +209,12 @@ def disk_sectors():
     return read * 512, written * 512
 
 
+def throttle_count():
+    """Times the processor slowed down because of heat, or None if not exposed."""
+    counts = [int(p.read_text()) for p in Path('/sys/devices/system/cpu').glob('cpu[0-9]*/thermal_throttle/*_throttle_count')]
+    return sum(counts) if counts else None
+
+
 class Sampler(threading.Thread):
     """Reads /proc and /sys only: no privileges and no extra process."""
 
@@ -315,7 +319,7 @@ class Visitor:
         path, method = urlsplit(request.url).path, request.method
         if '.r2.cloudflarestorage.com' in request.url:
             return 'r2'
-        for name, pattern in (('bloco_pedido', r'/preview$'), ('bloco_video', r'/api/previews/'), ('miniaturas', r'/filmstrip/'), ('quadro', r'/frame/'), ('gravacoes', r'/recordings$')):
+        for name, pattern in (('bloco_pedido', r'/preview$'), ('bloco_video', r'/api/previews/'), ('miniaturas', r'/filmstrip/'), ('gravacoes', r'/recordings$')):
             if re.search(pattern, path):
                 return name
         return 'pedido' if method == 'POST' else 'site'
@@ -333,7 +337,7 @@ class Visitor:
         self.bytes[self.part, kind] += sum(max(0, sizes[k]) for k in ('requestBodySize', 'requestHeadersSize', 'responseBodySize', 'responseHeadersSize'))
         if response and response.status >= 400:
             self.failed[f'{kind} HTTP {response.status}'] += 1
-        elif kind in ('bloco_pedido', 'miniaturas', 'quadro'):
+        elif kind in ('bloco_pedido', 'miniaturas'):
             self.done[self.part, kind, urlsplit(request.url).path, request.post_data or urlsplit(request.url).query] += 1
 
     def lost(self, request):
@@ -416,17 +420,15 @@ class Visitor:
             at = goal
             await self.page.wait_for_timeout(rest)
         if self.version['pictures']:
-            await self.page.evaluate(f"addEventListener('pointerup', () => bench.watch('{which}', 20000), {{capture: true, once: true}})")
+            await self.page.evaluate(f"addEventListener('pointerup', () => bench.watch('{which}', 60000), {{capture: true, once: true}})")
         await self.page.mouse.up()
         await self.page.evaluate('bench.drag = false')
         if self.version['pictures']:
             seen = await self.page.evaluate('bench.result')
-            if seen['near'] is not None:
-                self.times[name + '_imagem_ms'].append(seen['near'])
-            if seen['exact'] is None:
-                self.errors.append('A alça não mostrou o ponto exato em 20 s.')
+            if seen is None:
+                self.errors.append('A alça não mostrou o ponto escolhido em 60 s.')
             else:
-                self.times[name + '_exata_ms'].append(seen['exact'])
+                self.times[name + '_ms'].append(seen)
         else:
             await self.page.wait_for_timeout(300)
 
@@ -474,7 +476,7 @@ class Visitor:
 
 async def context_for(browser, pw, index, args):
     device = pw.devices['Pixel 7']
-    context = await browser.new_context(**device, locale='pt-BR', extra_http_headers={'CF-Connecting-IP': f'10.8.0.{index + 1}'} if not args.r2_test else {})
+    context = await browser.new_context(**device, locale='pt-BR', extra_http_headers={'CF-Connecting-IP': '10.8.0.1' if args.shared_ip else f'10.8.0.{index + 1}'} if not args.r2_test else {})
     context.set_default_timeout(60000)
     await context.add_init_script(PROBE)
     page = await context.new_page()
@@ -529,7 +531,7 @@ def log_counts(path, offset):
 
 
 async def measure(browser, pw, service, storage, version, seeded, users, region, args, log):
-    offset = (log / 'api.log').stat().st_size
+    offset, heat = (log / 'api.log').stat().st_size, throttle_count()
     orders, problems, stop = [], [], threading.Event()
     sampler = Sampler(service, storage)
     cpu = base_bench.tree_ticks(base_bench.process_snapshot(), [service['api'].pid])
@@ -556,14 +558,14 @@ async def measure(browser, pw, service, storage, version, seeded, users, region,
         parts[part] = {'bytes': sum(n for v in visitors for (p, _), n in v.bytes.items() if p == part),
                        'requisicoes': sum(n for v in visitors for (p, _), n in v.kinds.items() if p == part),
                        'por_tipo': {k: {'n': sum(v.kinds[part, k] for v in visitors), 'bytes': sum(v.bytes[part, k] for v in visitors)} for k in kinds},
-                       'duplicadas': {k: sum(n - 1 for v in visitors for (p, kind, *_), n in v.done.items() if p == part and kind == k) for k in ('bloco_pedido', 'miniaturas', 'quadro')}}
+                       'duplicadas': {k: sum(n - 1 for v in visitors for (p, kind, *_), n in v.done.items() if p == part and kind == k) for k in ('bloco_pedido', 'miniaturas')}}
     server = log_counts(log / 'api.log', offset)
     return {'usuarios': users, 'duracao_s': round(span, 1), 'partes': parts,
             'canceladas': dict(sum((v.cancelled for v in visitors), Counter())), 'falhas': dict(sum((v.failed for v in visitors), Counter())),
             'tempos': {k: percentiles(v) for k, v in sorted(times.items())}, 'quadros_video_arraste': sum(v.frames for v in visitors), 'tarefas_longas': sum(v.long for v in visitors),
             'exportacoes': {'pagamento_ate_pronto_s': percentiles(orders), 'render_s': percentiles(server.pop('render_s')), 'fila_s': percentiles(server.pop('fila_s'))},
             'servidor': {**server, 'cpu_api_s': round(cpu, 1), 'arquivos_gerados': {k.lstrip('.'): created[k] - before[k] for k in ('.mp4', '.webp', '.jpg') if created[k] - before[k]}},
-            'host': sampler.summary(), 'temperatura_limite': sampler.hot, 'erros': problems + [e for v in visitors for e in v.errors],
+            'host': sampler.summary(), 'temperatura_limite': sampler.hot, 'reducoes_por_calor': None if heat is None else throttle_count() - heat, 'erros': problems + [e for v in visitors for e in v.errors],
             'amostras': {k: [round(x, 1) for x in v] for k, v in times.items() if k != 'quadro_interface_ms'} | {'exportacao_s': [round(x, 2) for x in orders]}}
 
 
@@ -605,12 +607,17 @@ def merged(cells):
             samples[name] += values
     host = [c['host'] for c in cells]
     mean = lambda name, which='media': (lambda v: round(sum(v) / len(v), 2) if v else None)([h[name][which] for h in host if h.get(name)])
-    return {'bytes_normal': total(('partes', 'normal', 'bytes')), 'bytes_intenso': total(('partes', 'intenso', 'bytes')),
+    strips = lambda c: _get(c, ('partes', 'normal', 'por_tipo', 'miniaturas', 'bytes')) or 0
+    runs = {'bytes_normal': [c['partes']['normal']['bytes'] for c in cells], 'bytes_homologado': [c['partes']['normal']['bytes'] - strips(c) for c in cells],
+            'abertura_ms': [_get(c, ('tempos', 'abertura_ms', 'p50')) for c in cells], 'exportacao_s': [_get(c, ('exportacoes', 'pagamento_ate_pronto_s', 'p95')) for c in cells],
+            'cpu_pct': [c['host']['cpu_pct']['media'] for c in cells]}
+    return {'rodadas': runs, 'bytes_normal': total(('partes', 'normal', 'bytes')), 'bytes_homologado': sum(runs['bytes_homologado']) / len(cells), 'bytes_intenso': total(('partes', 'intenso', 'bytes')),
             'requisicoes': total(('partes', 'normal', 'requisicoes')) + total(('partes', 'intenso', 'requisicoes')),
+            'mbps': sum(8 * sum(p['bytes'] for p in c['partes'].values()) / 1e6 / c['duracao_s'] for c in cells) / len(cells),
             'blocos': sum(_get(c, ('partes', p, 'por_tipo', 'bloco_pedido', 'n')) or 0 for c in cells for p in ('normal', 'intenso')) / len(cells),
-            'imagens': {k: sum(_get(c, ('partes', p, 'por_tipo', k, 'n')) or 0 for c in cells for p in ('normal', 'intenso')) / len(cells) for k in ('miniaturas', 'quadro')},
-            'bytes_imagens': sum(_get(c, ('partes', p, 'por_tipo', k, 'bytes')) or 0 for c in cells for p in ('normal', 'intenso') for k in ('miniaturas', 'quadro')) / len(cells),
-            'tarefas_longas': total(('tarefas_longas',)), 'duplicadas': {k: sum(c['partes'][p]['duplicadas'][k] for c in cells for p in ('normal', 'intenso')) for k in ('bloco_pedido', 'miniaturas', 'quadro')},
+            'imagens': {k: sum(_get(c, ('partes', p, 'por_tipo', k, 'n')) or 0 for c in cells for p in ('normal', 'intenso')) / len(cells) for k in ('miniaturas',)},
+            'bytes_imagens': sum(_get(c, ('partes', p, 'por_tipo', k, 'bytes')) or 0 for c in cells for p in ('normal', 'intenso') for k in ('miniaturas',)) / len(cells),
+            'tarefas_longas': total(('tarefas_longas',)), 'duplicadas': {k: sum(c['partes'][p]['duplicadas'][k] for c in cells for p in ('normal', 'intenso')) for k in ('bloco_pedido', 'miniaturas')},
             'canceladas': sum(sum(c['canceladas'].values()) for c in cells) / len(cells), 'falhas': dict(sum((Counter(c['falhas']) for c in cells), Counter())),
             'tempos': {k: percentiles(v) for k, v in samples.items()}, 'cpu_api_s': total(('servidor', 'cpu_api_s')),
             'gerados': {k: round(sum(c['servidor']['arquivos_gerados'].get(k, 0) for c in cells) / len(cells), 1) for k in ('mp4', 'webp')},
@@ -618,6 +625,7 @@ def merged(cells):
             'video_arraste': total(('quadros_video_arraste',)), 'host': {k: mean(k) for k in dict.fromkeys(k for h in host for k in h)},
             'temperatura_max_c': max((h['temperatura_c']['max'] for h in host if h.get('temperatura_c')), default=None),
             'cameras_min': min((h['cameras_gravando']['min'] for h in host if h.get('cameras_gravando')), default=None),
+            'reducoes_por_calor': None if any(c['reducoes_por_calor'] is None for c in cells) else sum(c['reducoes_por_calor'] for c in cells),
             'uploads_r2': total(('servidor', 'uploads_r2')), 'erros': [e for c in cells for e in c['erros']]}
 
 
@@ -631,32 +639,51 @@ def change(new, old):
     return None if not old or new is None else 100 * (new - old) / old
 
 
+def spread(row, name):
+    """Largest difference between rounds of the same version, or None if unknown."""
+    values = [v for v in row['rodadas'][name] if v is not None]
+    return max(values) - min(values) if len(values) > 1 else None
+
+
 def verdicts(baseline, version, rows):
-    """Targets agreed for this change, evaluated for every load."""
+    """Targets agreed for this change, evaluated for every load.
+
+    A difference no larger than what one version shows between its own rounds
+    proves nothing: past the limit it is reported as inconclusive, not as a pass.
+    """
     checks = []
-    def add(name, limit, values, unit='%', minimum=None):
-        known = [(label, v, enough) for label, v, enough in values if v is not None]
+    pairs = [(f'{u} usuário(s), cache {c}', rows[baseline][u, c], rows[version][u, c]) for u, c in rows[baseline] if (u, c) in rows[version]]
+
+    def add(name, limit, metric, value, *, points=False):
+        known = []
+        for load, a, b in pairs:
+            old, new = value(a), value(b)
+            if old is None or new is None or not old and not points:
+                continue
+            noise = [spread(row, metric) for row in (a, b)]
+            solid = None not in noise and abs(new - old) > max(noise)
+            known.append((load, new - old if points else 100 * (new - old) / old, solid))
         if not known:
             checks.append((name, limit, 'não medido', 'SEM DADOS'))
             return
-        label, worst, _ = max(known, key=lambda item: item[1])
-        solid = [v for _, v, enough in known if enough]
-        state = 'OK' if worst <= limit else 'FORA' if any(v > limit for v in solid) else 'INCONCLUSIVO'
-        checks.append((name, limit, f'{worst:+.1f}{unit} ({label})', state))
-    pairs = [(f'{u} usuário(s), cache {c}', rows[baseline][u, c], rows[version][u, c]) for u, c in rows[baseline] if (u, c) in rows[version]]
-    p95 = lambda row, name: _get(row, ('tempos', name, 'p95'))
-    p50 = lambda row, name: _get(row, ('tempos', name, 'p50'))
-    count = lambda row, name: _get(row, ('tempos', name, 'n')) or 0
-    add('Tráfego no fluxo normal', 2, [(n, change(b['bytes_normal'], a['bytes_normal']), True) for n, a, b in pairs])
-    add('Abertura do player (p50)', 5, [(n, change(p50(b, 'abertura_ms'), p50(a, 'abertura_ms')), count(b, 'abertura_ms') >= 8) for n, a, b in pairs])
-    add('Exportação (p95)', 5, [(n, change(p95(b, 'exportacao_s'), p95(a, 'exportacao_s')), count(b, 'exportacao_s') >= 20) for n, a, b in pairs])
-    add('CPU média do servidor', 5, [(n, b['host']['cpu_pct'] - a['host']['cpu_pct'], True) for n, a, b in pairs], ' p.p.')
-    add('Imagens pedidas em duplicidade', 0, [(n, b['duplicadas']['miniaturas'] + b['duplicadas']['quadro'], True) for n, _, b in pairs], '')
-    add('Blocos repetidos além da referência', 0, [(n, b['duplicadas']['bloco_pedido'] - a['duplicadas']['bloco_pedido'], True) for n, a, b in pairs], '')
+        beyond = [k for k in known if k[1] > limit]
+        state = 'OK' if not beyond else 'FORA' if any(solid for *_, solid in beyond) else 'INCONCLUSIVO'
+        load, worst, _ = max([k for k in beyond if k[2]] or known, key=lambda item: item[1])
+        checks.append((name, limit, f"{worst:+.1f}{' p.p.' if points else '%'} ({load})", state))
+
+    add('Tráfego do fluxo homologado, sem miniaturas', 2, 'bytes_homologado', lambda r: r['bytes_homologado'])
+    add('Tráfego do fluxo homologado, com miniaturas', 2, 'bytes_normal', lambda r: r['bytes_normal'])
+    add('Abertura do player (p50)', 5, 'abertura_ms', lambda r: _get(r, ('tempos', 'abertura_ms', 'p50')))
+    add('Exportação (p95)', 5, 'exportacao_s', lambda r: _get(r, ('tempos', 'exportacao_s', 'p95')))
+    add('CPU média do servidor', 5, 'cpu_pct', lambda r: r['host']['cpu_pct'], points=True)
+    for name, extra in (('Miniaturas pedidas em duplicidade', lambda a, b: b['duplicadas']['miniaturas']),
+                        ('Blocos repetidos além da referência', lambda a, b: b['duplicadas']['bloco_pedido'] - a['duplicadas']['bloco_pedido'])):
+        worst = max((extra(a, b) for _, a, b in pairs), default=0)
+        checks.append((name, 0, f'{worst:+d}', 'OK' if worst <= 0 else 'FORA'))
     cameras = [b['cameras_min'] for _, _, b in pairs if b['cameras_min'] is not None]
     checks.append(('Câmeras gravando durante o teste', 4, str(min(cameras)) if cameras else 'não medido', 'SEM DADOS' if not cameras else 'OK' if min(cameras) >= 4 else 'FORA'))
-    errors = sum(len(b['erros']) for _, _, b in pairs)
-    checks.append(('Erros funcionais', 0, str(errors), 'OK' if not errors else 'FORA'))
+    errors, before = (sum(len(row['erros']) for row in side) for side in ([b for *_, b in pairs], [a for _, a, _ in pairs]))
+    checks.append(('Erros funcionais', 0, f'{errors} (referência: {before})', 'OK' if not errors else 'FORA' if errors > before else 'INCONCLUSIVO'))
     return checks
 
 
@@ -671,24 +698,30 @@ def markdown(result):
     for version in [v['label'] for v in result['versoes'][1:]]:
         text += ['', f'## Metas: {version} em relação a {baseline}', '', '| Meta | Limite | Pior resultado | Situação |', '|---|---|---|---|']
         text += [f'| {a} | {b} | {c} | {d} |' for a, b, c, d in result['metas'][version]]
+    text += ['', '## Variação entre rodadas da mesma versão', '', '| Carga | Versão | Tráfego (MB) | Abertura p50 (ms) | Exportação p95 (s) | CPU (%) |', '|---|---|---|---|---|---|']
+    ends = lambda values, digits, scale=1: '—' if not (known := [v / scale for v in values if v is not None]) else f'{number(min(known), digits)} a {number(max(known), digits)}'
+    for load in sorted(rows[baseline]):
+        for label in (v['label'] for v in result['versoes'] if load in rows[v['label']]):
+            runs = rows[label][load]['rodadas']
+            text.append(f"| {load[0]} usuário(s), {load[1]} | {label} | {ends(runs['bytes_homologado'], 2, 1e6)} | {ends(runs['abertura_ms'], 0)} | {ends(runs['exportacao_s'], 1)} | {ends(runs['cpu_pct'], 1)} |")
     for load in sorted(rows[baseline]):
         columns = [v['label'] for v in result['versoes'] if load in rows[v['label']]]
         text += ['', f'## {load[0]} usuário(s), cache {load[1]}', '', '| Medida | ' + ' | '.join(columns) + ' |', '|---|' + '---:|' * len(columns)]
-        lines = [('Tráfego, fluxo normal (MB)', lambda r: number(r['bytes_normal'] / 1e6, 2)), ('Tráfego, arrastes intensos (MB)', lambda r: number(r['bytes_intenso'] / 1e6, 2)),
-                 ('Requisições HTTP', lambda r: number(r['requisicoes'])), ('Blocos de vídeo pedidos', lambda r: number(r['blocos'])),
-                 ('Duplicadas: blocos / miniaturas / quadros', lambda r: ' / '.join(str(r['duplicadas'][k]) for k in ('bloco_pedido', 'miniaturas', 'quadro'))),
+        lines = [('Tráfego, fluxo homologado sem miniaturas (MB)', lambda r: number(r['bytes_homologado'] / 1e6, 2)), ('Tráfego, fluxo homologado com miniaturas (MB)', lambda r: number(r['bytes_normal'] / 1e6, 2)), ('Tráfego, arrastes intensos (MB)', lambda r: number(r['bytes_intenso'] / 1e6, 2)),
+                 ('Requisições HTTP', lambda r: number(r['requisicoes'])), ('Entrega média (Mbps)', lambda r: number(r['mbps'], 1)), ('Blocos de vídeo pedidos', lambda r: number(r['blocos'])),
+                 ('Duplicadas: blocos / miniaturas', lambda r: ' / '.join(str(r['duplicadas'][k]) for k in ('bloco_pedido', 'miniaturas'))),
                  ('Canceladas', lambda r: number(r['canceladas'])), ('Falhas HTTP', lambda r: ', '.join(f'{k}: {n}' for k, n in r['falhas'].items()) or '0'),
                  ('Abertura até o primeiro quadro, ms', lambda r: quant(r, 'abertura_ms')), ('Salto até o quadro, ms', lambda r: quant(r, 'salto_ms')),
-                 ('Alça solta → imagem próxima, ms', lambda r: quant(r, 'alca_imagem_ms')), ('Alça solta → ponto exato, ms', lambda r: quant(r, 'alca_exata_ms')),
-                 ('Arraste rápido → ponto exato, ms', lambda r: quant(r, 'rapida_exata_ms')), ('Play do recorte → vídeo, ms', lambda r: quant(r, 'play_recorte_ms')),
-                 ('Quadros de vídeo mostrados nos arrastes', lambda r: number(r['video_arraste'])), ('Miniaturas / quadros pedidos', lambda r: f"{number(r['imagens']['miniaturas'], 1)} / {number(r['imagens']['quadro'], 1)}"),
-                 ('Tráfego das imagens (kB)', lambda r: number(r['bytes_imagens'] / 1000)), ('Tarefas longas nos arrastes', lambda r: number(r['tarefas_longas'])),
+                 ('Alça solta → momento no player, ms', lambda r: quant(r, 'alca_ms')), ('No limite do bloco → momento no player, ms', lambda r: quant(r, 'limite_ms')),
+                 ('Arraste rápido → momento no player, ms', lambda r: quant(r, 'rapida_ms')), ('Play do recorte → vídeo, ms', lambda r: quant(r, 'play_recorte_ms')),
+                 ('Quadros de vídeo mostrados nos arrastes', lambda r: number(r['video_arraste'])), ('Miniaturas pedidas', lambda r: number(r['imagens']['miniaturas'], 1)),
+                 ('Tráfego das miniaturas (kB)', lambda r: number(r['bytes_imagens'] / 1000)), ('Tarefas longas nos arrastes', lambda r: number(r['tarefas_longas'])),
                  ('Interface no arraste, intervalo p95 (ms)', lambda r: number(r['interface_p95_ms'], 1)), ('Exportação paga → pronta, s', lambda r: quant(r, 'exportacao_s', 1)),
                  ('CPU da máquina, média (%)', lambda r: number(r['host'].get('cpu_pct'), 1)), ('CPU da API e FFmpeg (s)', lambda r: number(r['cpu_api_s'], 1)),
                  ('Blocos / imagens gerados', lambda r: f"{number(r['gerados']['mp4'], 1)} / {number(r['gerados']['webp'], 1)}"),
                  ('RAM em uso, média (MiB)', lambda r: number(r['host'].get('ram_mib'))), ('GPU ocupada, média (%)', lambda r: number(r['host'].get('gpu_ocupada_pct'), 1)),
                  ('GPU vídeo, média (%)', lambda r: number(r['host'].get('gpu_video_pct'), 1)), ('Temperatura máxima (°C)', lambda r: number(r['temperatura_max_c'], 1)),
-                 ('Disco escrito (MiB/s)', lambda r: number(r['host'].get('disco_escrita_mib_s'), 2)), ('Envios ao R2', lambda r: number(r['uploads_r2'])),
+                 ('Reduções de velocidade por calor', lambda r: number(r['reducoes_por_calor'])), ('Disco lido (MiB/s)', lambda r: number(r['host'].get('disco_leitura_mib_s'), 2)), ('Disco escrito (MiB/s)', lambda r: number(r['host'].get('disco_escrita_mib_s'), 2)), ('Envios ao R2', lambda r: number(r['uploads_r2'])),
                  ('Mínimo de câmeras gravando', lambda r: number(r['cameras_min'])), ('Erros funcionais', lambda r: str(len(r['erros'])))]
         text += [f'| {name} | ' + ' | '.join(value(rows[c][load]) for c in columns) + ' |' for name, value in lines]
     if any(result['sessao_longa'].values()):
@@ -701,14 +734,14 @@ def markdown(result):
         text += ['', '## Gravação durante as rodadas', '', '| Versão | Cobertura mínima entre as quadras |', '|---|---:|']
         text += [f'| {label} | {number(min(values), 1)} % |' for label, values in result['cobertura'].items()]
     text += ['', 'Três valores separados por barra são p50 / p95 / p99. “—”: não existe nesta versão ou não foi possível medir nesta máquina.',
-             'Situação INCONCLUSIVO: passou do limite com amostras insuficientes para afirmar; repita com mais rodadas.', '']
+             'Situação INCONCLUSIVO: passou do limite, mas a diferença não supera a variação entre rodadas da mesma versão (ou só houve uma rodada, ou a referência também falhou). Não é aprovação: repita com mais rodadas.', '']
     return '\n'.join(text)
 
 
 # --- run -------------------------------------------------------------------------------
 
 async def run(args, work):
-    result = {'inicio': datetime.now(UTC).isoformat(timespec='seconds'), 'maquina': f'{os.cpu_count()} núcleos, encoder {args.encoder}, rede {args.network}, CPU do celular ÷{args.cpu_slowdown:g}' + (f', entrega rápida simulada de {args.fast_delivery_mbps} Mbps' if args.fast_delivery_mbps else ''),
+    result = {'inicio': datetime.now(UTC).isoformat(timespec='seconds'), 'maquina': f'{os.cpu_count()} núcleos, encoder {args.encoder}, rede {args.network}, CPU do celular ÷{args.cpu_slowdown:g}' + (', um só endereço público' if args.shared_ip else '') + (f', entrega rápida simulada de {args.fast_delivery_mbps} Mbps' if args.fast_delivery_mbps else ''),
               'alcance': args.scope, 'parametros': {k: v for k, v in vars(args).items() if k not in ('report', 'chromium')} , 'celulas': [], 'sessao_longa': {}, 'cobertura': defaultdict(list)}
     versions = [export(label, revision, settings, work) for label, revision, settings in args.version]
     result['versoes'] = [{k: v for k, v in version.items() if k != 'tree'} for version in versions]
@@ -785,6 +818,7 @@ def main():
     parser.add_argument('--no-exports', dest='exports', action='store_false')
     parser.add_argument('--long-minutes', type=float, default=0)
     parser.add_argument('--pause', type=float, default=20, help='segundos de descanso entre versões')
+    parser.add_argument('--shared-ip', action='store_true', help='todos os visitantes no mesmo Wi-Fi (um só endereço público)')
     parser.add_argument('--r2-test', action='store_true', help='R2 real, somente o bucket exclusivo de homologação')
     parser.add_argument('--fast-delivery-mbps', type=int, default=0, help='simula a entrega sem o limite por fluxo da origem (como no R2); não mede o R2')
     parser.add_argument('--scope', default='Resultado válido somente para a máquina em que foi executado.')

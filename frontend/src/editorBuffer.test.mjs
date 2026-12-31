@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {nextEditorBlock,selectedPosition,editorPriceCents,avcCodec,seekSelection,startCut,playbackBounds,seekBlock,editorBufferTarget,editorEvictBefore} from './editorBuffer.mjs';
+import {editorPrune,nextEditorBlock,selectedPosition,editorPriceCents,avcCodec,seekSelection,startCut,playbackBounds,seekBlock,editorBufferTarget,editorEvictBefore} from './editorBuffer.mjs';
 test('initial editor fetch is exactly 30 seconds, including when paused',()=>{
  assert.deepEqual(nextEditorBlock({start:0,end:30},0,[],false,true),{start:0,end:30});
  assert.equal(nextEditorBlock({start:0,end:30},0,[[0,30]],true),null);
@@ -117,4 +117,9 @@ test('watching without a cut runs through the whole recording in 30-second block
   assert.deepEqual(nextEditorBlock(all,1,[[0,60]],true),{start:60,end:90});
   assert.equal(nextEditorBlock(all,1,[[0,90]],true),null);
   assert.equal(nextEditorBlock(all,3599,[[3570,3600]],true),null);
+});
+test('handles far apart never hold more video than playback does',()=>{
+  assert.deepEqual(editorPrune([[0,120]],[5,100]),[]);
+  assert.deepEqual(editorPrune([[0,60],[300,360],[600,630]],[5,610]),[[30,60],[300,360]]);
+  assert.deepEqual(editorPrune([[0,180]],[70,75]),[[0,60],[90,180]]);
 });

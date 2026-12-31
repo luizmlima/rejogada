@@ -82,8 +82,6 @@ main{flex:1;display:flex;flex-direction:column}
 .place b{color:var(--mist);font-weight:600;font-size:14px}
 .player{position:relative;aspect-ratio:16/9;background:#000;overflow:hidden;cursor:pointer}
 .player video{display:block;width:100%;height:100%;object-fit:contain}
-.frameExact{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
-.frameNear{position:absolute;inset:0;background:#000}.frameNear i{position:absolute;inset:0;margin:auto;height:100%;max-width:100%;aspect-ratio:16/9;background-size:1200% 100%}
 .playGlyph{position:absolute;inset:0;margin:auto;width:68px;height:68px;display:grid;place-items:center;border-radius:50%;background:#08140fc2;animation:appear .2s var(--ease);color:#fff;pointer-events:none}
 .playGlyph .icon{width:32px;height:32px}
 .playerOverlay{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;font-size:14px;font-weight:600;background:#08140f73;pointer-events:none;animation:appear .25s .15s both}

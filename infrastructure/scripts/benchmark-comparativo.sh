@@ -111,21 +111,21 @@ stage() {
 compare=infrastructure/playwright/comparativo.py
 base=referencia=12f6a5e
 scope=(--encoder "$encoder" --scope 'Medido no servidor físico, com câmeras, vídeo e pagamentos sintéticos.')
-experiment=2551211f28ed71a0268b5e6231e1485754cea3e6
-three=(--version "$base" --version "quadros=$experiment,VITE_SCRUB=frames" --version "video=$experiment,VITE_SCRUB=video" --version "hibrida=$experiment,VITE_SCRUB=hybrid")
 rates=(--version "$base" --version atual=HEAD --version t50=HEAD,SEEK_INTERVAL_MS=50 --version t200=HEAD,SEEK_INTERVAL_MS=200 --version d150=HEAD,HOLD_MS=150 --version d500=HEAD,HOLD_MS=500)
 
+pair=(--version "$base" --version atual=HEAD)
+
 stage 1-funcional infrastructure/playwright/alcas.py
+stage 2-requisicoes infrastructure/playwright/requisicoes.py --encoder "$encoder"
 if ((quick)); then
-    stage 2-comparativo "$compare" "${scope[@]}" --version "$base" --version atual=HEAD --users 1 4 --rounds 1 --pause 5
-    stage 3-alternativas "$compare" "${scope[@]}" "${three[@]}" --users 4 --rounds 1 --pause 5
+    stage 3-comparativo "$compare" "${scope[@]}" "${pair[@]}" --users 1 4 --rounds 2 --pause 5
 else
-    stage 2-comparativo "$compare" "${scope[@]}" --version "$base" --version atual=HEAD --users 1 4 8 16 --rounds 3 --long-minutes 10 --pause 60
-    stage 3-alternativas "$compare" "${scope[@]}" "${three[@]}" --users 1 4 8 --rounds 1 --pause 30
-    stage 4-frequencias "$compare" "${scope[@]}" "${rates[@]}" --users 1 --rounds 2 --cpu-slowdown 4 --no-exports --pause 10
-    stage 5-celular-lento "$compare" "${scope[@]}" --version "$base" --version atual=HEAD --users 1 --rounds 3 --network 4g-lento --cpu-slowdown 4 --pause 10
+    # Three rounds: a difference only counts when it is larger than the variation between them.
+    stage 3-comparativo "$compare" "${scope[@]}" "${pair[@]}" --users 1 4 8 16 --rounds 3 --long-minutes 10 --pause 60
+    stage 4-celular-lento "$compare" "${scope[@]}" "${pair[@]}" --users 1 4 --rounds 3 --network 4g-lento --cpu-slowdown 4 --pause 10
+    stage 5-frequencias "$compare" "${scope[@]}" "${rates[@]}" --users 1 --rounds 2 --cpu-slowdown 4 --no-exports --pause 10
 fi
 if ((r2)); then
-    stage 6-r2 "$compare" "${scope[@]}" --version "$base" --version atual=HEAD --users 1 4 --rounds 2 --r2-test --pause 30
+    stage 6-r2 "$compare" "${scope[@]}" "${pair[@]}" --users 1 4 8 16 --rounds 2 --r2-test --pause 30
 fi
 exit "$failures"

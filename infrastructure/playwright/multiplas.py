@@ -106,7 +106,11 @@ class Site:
         self.page.get_by_role('button', name=re.compile('Adicionar jogada')).click()
         expect(self.page.get_by_role('button', name='✓ Jogada adicionada')).to_be_disabled()
         self.page.wait_for_timeout(300)
-        assert len(self.previews) == moved, 'Ajustar alças ou adicionar pediu vídeo.'
+        # The paused player follows the handles: at most the one shared block where
+        # a handle stopped, never one per movement and never one already loaded.
+        asked = [tuple(round((datetime.fromisoformat(p[k]) - self.start).total_seconds()) for k in ('start', 'end')) for p in self.previews[before:]]
+        assert len(set(asked)) == len(asked) <= moved - before + 1, asked
+        assert all(b - a == 30 and a % 30 == 0 and a <= wanted[1] and b >= wanted[0] for a, b in asked[moved - before:]), asked
 
     def cart(self, ranges):
         clips = self.page.locator('.cartClip')
@@ -135,7 +139,8 @@ def cart_steps(site, report, name):
     site.go('Pagar')
     site.cart([A, B, C_LONG])
     loaded = len(site.previews)
-    assert loaded == 3, f'Três recortes deveriam pedir três blocos: {loaded}'
+    # One block per place visited, plus the one where the end of the long cut stands.
+    assert loaded == 4, f'Os três recortes deveriam pedir quatro blocos: {loaded}'
     site.shot(report / f'{name}-carrinho-tres-jogadas.png')
 
     # Checking a clip requests exactly that clip, once.

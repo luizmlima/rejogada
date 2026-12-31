@@ -285,20 +285,23 @@ def player_case(page, base, start, report):
         end.press('Shift+ArrowRight')
     expect(end).to_have_attribute('aria-valuenow', '70')
     expect(page.locator('.selectionSummary b')).to_have_text(re.compile(r'R\$\s*5,83'))
+    # The paused player follows the handle: one shared block, only the one it stands on.
+    wait_media_property(page, video, "(v) => v.paused && !v.seeking && v.currentTime > 69.9 && v.currentTime < 70 && v.readyState >= 2", timeout=90000)
     page.wait_for_timeout(500)
-    assert len(calls) == 1, 'Editar o corte solicitou dados antes de reproduzir.'
+    assert len(calls) == 2, calls
+    verify_video_request(calls[1], start + timedelta(seconds=60), start + timedelta(seconds=90))
     page.get_by_role('button', name='Reproduzir', exact=True).click()
     wait_media_property(page, video, "(v) => v.currentTime < 5 && !v.paused")
-    wait_media_property(page, video, "(v) => v.buffered.length > 0 && v.buffered.end(v.buffered.length-1) >= 59.8", timeout=90000)
-    assert len(calls) >= 2, calls
-    verify_video_request(calls[1], start + timedelta(seconds=30), start + timedelta(seconds=60))
+    wait_media_property(page, video, "(v) => v.buffered.length > 0 && v.buffered.start(0) < .2 && v.buffered.end(0) >= 59.8", timeout=90000)
+    assert len(calls) == 3, calls
+    verify_video_request(calls[2], start + timedelta(seconds=30), start + timedelta(seconds=60))
     video.evaluate('(v) => {v.currentTime = 28.8;}')
     wait_media_property(page, video, "(v) => v.currentTime > 30.5 && !v.paused", timeout=10000)
     expect(video).to_have_attribute('src', old_src)
     expect(video).to_have_attribute('data-continuity', 'original')
+    # Playback reuses the block the handle brought; nothing is downloaded twice.
     wait_media_property(page, video, "(v) => v.buffered.length > 0 && v.buffered.end(v.buffered.length-1) >= 69.8", timeout=90000)
     assert len(calls) == 3, calls
-    verify_video_request(calls[2], start + timedelta(seconds=60), start + timedelta(seconds=70))
     page.get_by_role('button', name='Pausar', exact=True).click()
     count = len(calls)
     page.wait_for_timeout(1200)

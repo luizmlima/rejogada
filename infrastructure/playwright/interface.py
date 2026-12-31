@@ -43,6 +43,9 @@ def mobile(page, base, report):
     page.mouse.up()
     expect(page.locator('.dragTime')).to_have_count(0)
     expect(end).to_have_attribute('aria-valuenow', '40')
+    # The handle left the loaded video: the paused player loads that one block.
+    suite.wait_media_property(page, page.locator('.replayPlayer video'), '(v) => v.paused && !v.seeking && v.currentTime > 39.9 && v.currentTime < 40')
+    assert len(calls) == 2, calls
     # The system back gesture returns to the court picker; nothing is fetched again.
     page.go_back()
     expect(page.get_by_role('heading', name='Encontre sua partida')).to_be_visible()
@@ -56,7 +59,7 @@ def mobile(page, base, report):
     expect(page.get_by_role('heading', name='Meus vídeos')).to_be_visible()
     page.get_by_role('button', name='Pagar', exact=True).click()
     expect(page.locator('.cartClip')).to_be_visible()
-    assert len(calls) == 1 and not errors, (calls, errors)
+    assert len(calls) == 2 and not errors, (calls, errors)
     # Links expire while the page stays open: renewed without a tap or a new order.
     requests = []
     def files(route):

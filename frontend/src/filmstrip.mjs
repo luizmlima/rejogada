@@ -1,5 +1,5 @@
 // Timeline pictures: one image holds 12 frames, 10 seconds apart, on a clock
-// grid shared by every visitor and every cut. See backend/editor_images.py.
+// grid shared by every visitor and every cut. See backend/filmstrips.py.
 export const TILE_SECONDS=10;
 export const TILES=12;
 export const UNIT_SECONDS=TILE_SECONDS*TILES;
@@ -20,11 +20,6 @@ export function stripPath(court,unit,end){
 export function tilesIn(unit,start,end){
   return Array.from({length:TILES},(_,index)=>({index,at:unit+index*TILE_SECONDS}))
     .filter(t=>t.at+TILE_SECONDS/2>=start&&t.at+TILE_SECONDS/2<end).map(t=>({index:t.index,left:t.at-start}));
-}
-/** Where to find the picture closest to an epoch second. */
-export function tileAt(second){
-  const unit=Math.floor(second/UNIT_SECONDS)*UNIT_SECONDS;
-  return {unit,index:Math.min(TILES-1,Math.floor((second-unit)/TILE_SECONDS))};
 }
 /** Cover the cell without distortion, whatever its width. */
 export function tileStyle(index,width,height){

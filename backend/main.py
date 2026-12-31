@@ -22,7 +22,7 @@ from backend.orders import OrderCapacity, OrderConflict, OrderStore
 from backend.pix_sandbox import PixService, PixError, require_sandbox, MARKER, AMOUNT_CENTS
 from backend.public_security import (PublicGuard, private_file, safe_validation_error,
                                      preview_budget, preview_capacity, OrderQuota, PREVIEW_TTL_SECONDS)
-from backend.editor_images import FILMSTRIP_SECONDS, EditorImages
+from backend.filmstrips import FILMSTRIP_SECONDS, Filmstrips
 from backend.preview_cache import PreviewCache
 from backend.preview_warm import warm_ranges
 from backend.preview_upload import PreviewUploads
@@ -225,7 +225,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
     reuse_previews = os.environ.get("ARENA_PREVIEW_REUSE", "1") == "1"
     warm_enabled = reuse_previews and os.environ.get('ARENA_PREVIEW_WARM', '0') == '1'
     preview_cache = PreviewCache(storage, previews, max_entries=8192 if warm_enabled else 4096)
-    editor_images = EditorImages(storage, previews, preview_cache)
+    filmstrips = Filmstrips(storage, previews, preview_cache)
     # Initialize the store only once per app, even on concurrent first requests.
     # The store opens a separate SQLite connection for each operation.
     store_lock = Lock()
@@ -671,26 +671,19 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         return FileResponse(path, media_type='image/jpeg' if path.suffix == '.jpg' else 'video/mp4',
                             headers={'Cache-Control': 'no-store'})
 
-    def editor_image(court, first, make):
-        segments = catalog(court, listing=True)
-        earliest = cutoff()
-        if earliest is not None and first < earliest.timestamp():
-            raise HTTPException(404, 'Recording unavailable')
-        try:
-            data = make(segments)
-        except (ValueError, RuntimeError, OSError):
-            log.exception('Editor image generation failed')
-            raise HTTPException(503, 'Could not generate editor image') from None
-        usage.add('local_preview_bytes', len(data))
-        return Response(data, media_type='image/webp', headers={'Cache-Control': 'no-store'})
-
     @app.get('/api/courts/{court}/filmstrip/{second}')
     def filmstrip(court: str, second: int = PathField(ge=0, le=MAX_SECOND, multiple_of=FILMSTRIP_SECONDS)):
-        return editor_image(court, second, lambda segments: editor_images.filmstrip(court, segments, second))
-
-    @app.get('/api/courts/{court}/frame/{second}')
-    def frame(court: str, second: int = PathField(ge=1, le=MAX_SECOND), before: bool = False):
-        return editor_image(court, second - before, lambda segments: editor_images.frame(court, segments, second, before=before))
+        segments = catalog(court, listing=True)
+        earliest = cutoff()
+        if earliest is not None and second < earliest.timestamp():
+            raise HTTPException(404, 'Recording unavailable')
+        try:
+            data = filmstrips.get(court, segments, second)
+        except (ValueError, RuntimeError, OSError):
+            log.exception('Filmstrip generation failed')
+            raise HTTPException(503, 'Could not generate filmstrip') from None
+        usage.add('local_preview_bytes', len(data))
+        return Response(data, media_type='image/webp', headers={'Cache-Control': 'no-store'})
 
     return app
 

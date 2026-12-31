@@ -86,8 +86,8 @@ PREVIEW_ADMISSION_SLOTS = 10
 PREVIEW_WAIT_SECONDS = 60
 # Optional editor pictures: they only ever wait for each other.
 IMAGE_ADMISSION_SLOTS = 8
-IMAGE = re.compile(r'/api/courts/[^/]+/(?:filmstrip|frame)/[^/]+')
-PUBLIC_READ = re.compile(r'/api/(?:health|courts|checkout/config|courts/court0[1-4]/(?:recordings|(?:filmstrip|frame)/[0-9]{1,10})|previews/[0-9a-fA-F-]{36})')
+IMAGE = re.compile(r'/api/courts/[^/]+/filmstrip/[^/]+')
+PUBLIC_READ = re.compile(r'/api/(?:health|courts|checkout/config|courts/court0[1-4]/(?:recordings|filmstrip/[0-9]{1,10})|previews/[0-9a-fA-F-]{36})')
 PUBLIC_POST = re.compile(r'/api/courts/court0[1-4]/(?:preview|quote)')
 
 
@@ -107,8 +107,8 @@ class RequestLimits:
                 self.window = window
                 self.total.clear()
                 self.clients.clear()
-            # Editor pictures have a budget of their own, so that adjusting a cut
-            # never uses up the requests of a checkout behind the same address.
+            # Editor pictures have a budget of their own, so that they
+            # never use up the requests of a checkout behind the same address.
             groups = (group,) if group in ('all', 'image') else ('all', group)
             for g in groups:
                 per_ip, global_limit = self.limits[g]

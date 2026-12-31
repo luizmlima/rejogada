@@ -7,15 +7,13 @@ import {tick} from './steps';
 import {friendlyError} from './feedback.mjs';
 import {fetchPreviewWithRetry} from './previewRetry.mjs';
 import Filmstrip from './Filmstrip';
-import {frames,strips} from './editorImages';
-import {stripPath,tileAt} from './filmstrip.mjs';
-import {framePath,scrubSchedule,scrubTarget} from './scrub.mjs';
+import {scrubSchedule,scrubTarget} from './scrub.mjs';
 import {previewSession,releaseVideo} from './previewSession.mjs';
-import {nextEditorBlock,selectedPosition,editorPriceCents,bufferedIntervals,avcCodec,seekSelection,startCut,playbackBounds,editorBufferTarget,editorEvictBefore,finishedCut} from './editorBuffer.mjs';
+import {nextEditorBlock,selectedPosition,editorPriceCents,bufferedIntervals,avcCodec,seekSelection,startCut,playbackBounds,editorBufferTarget,editorEvictBefore,editorPrune,finishedCut,seekBlock} from './editorBuffer.mjs';
 type Range={start:number;end:number};
 type Which='start'|'end';
-/** A picture over the video: the exact frame, or the nearest one of the timeline until it arrives. */
-type Still={url:string;index?:number};
+// Longer than every wait the server admits; then the visitor may try again.
+const BLOCK_TIMEOUT_MS=150000;
 type Props={court:string;window:Range;range:Range;cart:Range[];place:string;visible:boolean;cutting:boolean;onPlace:()=>void;onMove:(range:Range)=>void;onRange:(range:Range)=>void;actions:(begin:()=>void)=>ReactNode;requestPreview:(court:string,start:number,end:number,signal:AbortSignal,kind?:'still')=>Promise<{url:string;local_url?:string}>};
 const elapsed=(s:number)=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 const money=(cents:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
@@ -31,26 +29,26 @@ export default function ReplaySelection({court,window:recording,range,cart,place
  const bounds=playbackBounds(range,cutting,duration);
  const rangeRef=useRef(bounds),cuttingRef=useRef(cutting),requestRef=useRef(requestPreview);rangeRef.current=bounds;cuttingRef.current=cutting;requestRef.current=requestPreview;
  const [position,setPosition]=useState(0),[playing,setPlaying]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[loadedRanges,setLoadedRanges]=useState<number[][]>([]);
- const [dragging,setDragging]=useState<Which|null>(null),[still,setStill]=useState<Still|null>(null),[opened,setOpened]=useState(false);
- const controls=useRef<{toggle:()=>void;pause:()=>void;edit:(r:Range,which:Which,final:boolean)=>void;seek:(r:Range,n:number)=>void}>({toggle:()=>{},pause:()=>{},edit:()=>{},seek:()=>{}});
+ const [dragging,setDragging]=useState<Which|null>(null),[opened,setOpened]=useState(false);
+ const controls=useRef<{toggle:()=>void;pause:()=>void;hold:()=>void;edit:(r:Range,which:Which,final:boolean)=>void;seek:(r:Range,n:number)=>void}>({toggle:()=>{},pause:()=>{},hold:()=>{},edit:()=>{},seek:()=>{}});
  useEffect(()=>{
   const v=video.current!;
   let disposed=false,active=false,restart=true,initial=true,position=0,pending:AbortController|null=null;
   let source:MediaSource|null=null,buffer:SourceBuffer|null=null,mime='',url='',native=false,nativePage:Range|null=null;
   let frame=0,evicting=false,scheduled=false,loadMs=0;
-  let covered=false,wanted='';
-  const scrub=scrubSchedule(),origin=recording.start/1000;
+  // Moment a handle asked for, and the block being loaded.
+  let aim:number|null=null,loading:Range|null=null,forHandle=false;
+  const scrub=scrubSchedule();
+  const covers=(block:Range|null,at:number)=>!!block&&at>=block.start&&at<block.end;
   const saveData=()=>Boolean((navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData);
   const updateLoaded=()=>setLoadedRanges(native?(nativePage?[[nativePage.start,nativePage.end]]:[]):buffer?bufferedIntervals(buffer.buffered):[]);
   const MSE=(window as typeof window & {ManagedMediaSource?:typeof MediaSource}).ManagedMediaSource??window.MediaSource;
-  const inMemory=(at:number)=>native?!!nativePage&&at>=nativePage.start&&at<nativePage.end:!!buffer&&bufferedIntervals(buffer.buffered).some(([a,b])=>a<=at+.04&&b>at);
-  const cover=(next:Still|null)=>{covered=!!next;setStill(next);};
-  function forget(){scrub.clear();if(wanted){frames.cancel(wanted);wanted='';}}
+  const inMemory=(at:number)=>native?covers(nativePage,at):!!buffer&&bufferedIntervals(buffer.buffered).some(([a,b])=>a<=at+.04&&b>at);
   const replaceUrl=(next:string)=>{releaseVideo(v);if(url)URL.revokeObjectURL(url);url=next;if(next)v.src=next;};
   const positionNow=()=>native&&nativePage?nativePage.start+v.currentTime:v.currentTime;
   function pause(){active=false;initial=false;v.pause();pending?.abort();setPlaying(false);setBusy(false);}
   function resetBuffer(){source=null;buffer=null;mime='';nativePage=null;evicting=false;replaceUrl('');setLoadedRanges([]);}
-  function close(){pause();forget();restart=true;resetBuffer();previewSession.release(owner.current);}
+  function close(){pause();scrub.clear();restart=true;resetBuffer();previewSession.release(owner.current);}
   function stopAtEnd(){const end=rangeRef.current.end;pause();restart=true;position=end;setPosition(end);if(native&&nativePage)v.currentTime=Math.min(v.duration||0,Math.max(0,end-nativePage.start));else if(source&&v.readyState)v.currentTime=end;}
   function fail(e:unknown){if(disposed)return;pause();setError(friendlyError(e,'preview'));}
   function schedule(){if(scheduled||disposed)return;scheduled=true;queueMicrotask(()=>{scheduled=false;void pump();});}
@@ -66,21 +64,24 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     buffer.timestampOffset=part.start;
     const appended=eventDone(buffer,'updateend','error',signal);buffer.appendBuffer(data);await appended;
     if(signal.aborted)return;
-    if(Math.abs(v.currentTime-position)>.15&&(restart||v.paused))v.currentTime=position;
+    if(scrub.target===null&&Math.abs(v.currentTime-position)>.15&&(restart||v.paused))v.currentTime=position;
   }
   async function pump(){
-    if(disposed||pending||evicting||document.hidden||(!active&&!initial))return;
+    if(disposed||pending||evicting||document.hidden||(!active&&!initial&&aim===null))return;
+    const handle=active||initial?null:aim;aim=null;
     const bounds=rangeRef.current;
     const current=Math.max(bounds.start,Math.min(bounds.end,position));
     const loaded=native?(nativePage?[[nativePage.start,nativePage.end]]:[]):buffer?bufferedIntervals(buffer.buffered):[];
     // Native fallback loads only when the previous block finishes; MSE prefetches while playing.
     if(native&&active&&nativePage&&current<nativePage.end-.08&&current>=nativePage.start&&!restart)return;
-    const part=nextEditorBlock(bounds,current,loaded,active,initial,editorBufferTarget(loadMs,saveData()));
+    // Whole clock blocks for a handle: they are the ones already prepared and shared.
+    const part=handle!==null?(inMemory(handle)?null:seekBlock({start:0,end:duration},handle)):nextEditorBlock(bounds,current,loaded,active,initial,editorBufferTarget(loadMs,saveData()));
     if(!part){initial=false;return;}
-    const controller=new AbortController();pending=controller;
+    const controller=new AbortController();pending=controller;loading=part;forHandle=handle!==null;
+    const limit=setTimeout(()=>{if(pending===controller)fail(new Error('Tempo esgotado.'));},BLOCK_TIMEOUT_MS);
     const wasInitial=initial;initial=false;
     const started=performance.now();
-    if(!loaded.some(([a,b])=>a<=current+.1&&b>current+.1))setBusy(true);
+    if(handle!==null||!loaded.some(([a,b])=>a<=current+.1&&b>current+.1))setBusy(true);
     try{
       const result=await requestRef.current(court,recording.start+part.start*1000,recording.start+part.end*1000,controller.signal);
       async function read(path:string){const response=await fetchPreviewWithRetry(path,{signal:controller.signal,referrerPolicy:'no-referrer'});if(!response.ok)throw new Error(`HTTP ${response.status}`);return response.arrayBuffer();}
@@ -89,6 +90,11 @@ export default function ReplaySelection({court,window:recording,range,cart,place
       if(controller.signal.aborted||disposed)return;
       await append(data,part,controller.signal);if(controller.signal.aborted||disposed)return;
       const elapsedLoad=performance.now()-started;loadMs=loadMs===0?elapsedLoad:loadMs*.7+elapsedLoad*.3;updateLoaded();setOpened(true);
+      if(handle!==null&&buffer){
+        for(const [from,to] of editorPrune(bufferedIntervals(buffer.buffered),[bounds.start,handle])){const done=eventDone(buffer,'updateend','error',controller.signal);buffer.remove(from,to);await done;}
+        updateLoaded();
+      }
+      if(!active&&scrub.target!==null&&inMemory(scrub.target)){scrub.move(scrub.target,{loaded:true,final:true,now:performance.now()});follow();}
       if(active){if(restart||wasInitial){v.currentTime=native?Math.max(0,position-part.start):position;restart=false;}if(v.paused)await v.play();}
       else if(wasInitial){setPosition(position);}
     }catch(e){
@@ -96,31 +102,12 @@ export default function ReplaySelection({court,window:recording,range,cart,place
       if(native&&v.readyState===0){nativePage=null;replaceUrl('');}
       if(!controller.signal.aborted&&!disposed)fail(e);
     }
-    finally{if(pending===controller){pending=null;if(!disposed){setBusy(false);if(active||initial)schedule();}}}
-  }
-  // Show the handle's moment with what is already here; ask for one picture only
-  // when the finger rests or leaves. Video is never transferred by a handle.
-  function show(at:number){if(native&&nativePage)v.currentTime=Math.min(at-nativePage.start,Math.max(0,(v.duration||0)-.01));else v.currentTime=at;}
-  function follow(){
-    const target=scrub.target;if(!target)return;
-    const now=performance.now();
-    if(scrub.seekDue(now,v.seeking))show(target.at);
-    if(scrub.fetchDue(now)){
-      const path=framePath(court,origin,target);
-      if(wanted&&wanted!==path)frames.cancel(wanted);
-      wanted=path;
-      void frames.load(path).then(async url=>{
-        // Decode before swapping, and drop an answer that lost its turn.
-        const image=new Image();image.src=url;await image.decode();
-        if(!disposed&&scrub.target&&framePath(court,origin,scrub.target)===path)cover({url});
-      }).catch(()=>{/* the nearest picture stays */}).finally(()=>{if(wanted===path)wanted='';});
-    }
+    finally{clearTimeout(limit);if(pending===controller){pending=null;loading=null;forHandle=false;if(!disposed){setBusy(false);if(active||initial)schedule();}}}
   }
   function tick(){
     if(disposed)return;
     follow();
     if(!active)return;
-    if(covered&&!v.paused&&!v.seeking&&v.readyState>=2){forget();cover(null);}
     if(!v.paused)position=positionNow();
     const bounds=rangeRef.current;
     // HAVE_FUTURE_DATA = 3: below it, a playing element has nothing left to show.
@@ -138,44 +125,52 @@ export default function ReplaySelection({court,window:recording,range,cart,place
   function toggle(){
     if(active){pause();return;}
     if(disposed||document.hidden)return;
-    previewSession.claim(owner.current,close);setError('');
+    scrub.clear();aim=null;previewSession.claim(owner.current,close);setError('');
     const bounds=rangeRef.current;position=selectedPosition(bounds,position,restart&&cuttingRef.current);setPosition(position);
     active=true;initial=false;setPlaying(true);
     const ready=native?nativePage&&position>=nativePage.start&&position<nativePage.end-.04:buffer&&bufferedIntervals(buffer.buffered).some(([a,b])=>a<=position+.1&&b>position+.04);
     if(ready){v.currentTime=native&&nativePage?position-nativePage.start:position;restart=false;
      // Pausing before playback starts rejects play(): that is not a failure.
      void v.play().catch(e=>{if(active&&(e as Error)?.name!=='AbortError')fail(e);});}
+    // The block of a handle may not hold the beginning of the cut: that one goes first.
+    else if(forHandle&&pending&&!covers(loading,position))pending.abort();
     schedule();
   }
+  // A handle uses the same player: seek at once inside the loaded video, or load
+  // one block when the finger rests or leaves. It never starts playback.
   function edit(next:Range,which:Which,final:boolean){
-    if(active||pending)pause();initial=false;
-    const target=scrubTarget(next,which),path=framePath(court,origin,target),loaded=inMemory(target.at),ready=loaded?undefined:frames.peek(path);
-    rangeRef.current=next;restart=true;position=target.second;setPosition(position);setError('');setOpened(true);
-    scrub.move(target,{loaded,cached:!!ready,final,now:performance.now()});
-    if(ready)cover({url:ready});
-    else if(!loaded){
-      const near=tileAt(origin+target.second-(target.before?1:0)),url=strips.peek(stripPath(court,near.unit,origin+duration));
-      if(url)cover({url,index:near.index});
-    }
-    if(final)follow();
+    if(active)pause();
+    const target=scrubTarget(next,which),loaded=inMemory(target.at);
+    rangeRef.current=next;restart=true;position=target.second;setPosition(position);setError('');
+    scrub.move(target.at,{loaded,final,now:performance.now()});
+    // The definitive point does not wait for a block it does not need.
+    if(loaded)setBusy(false);
+    if(final&&forHandle&&pending&&!covers(loading,target.at))pending.abort();
+    follow();
+  }
+  function show(at:number){v.currentTime=native&&nativePage?Math.max(0,at-nativePage.start):at;}
+  function follow(){
+    const at=scrub.target;if(at===null||active)return;
+    const now=performance.now();
+    if(scrub.seekDue(now,v.seeking))show(at);
+    else if(scrub.stalled(now,v.seeking))show(Math.max(0,at-.1));
+    if(scrub.fetchDue(now,!!pending)){aim=at;schedule();}
   }
   function seek(next:Range,at:number){
-    pause();forget();cover(null);previewSession.claim(owner.current,close);rangeRef.current=next;position=at;restart=false;setPosition(at);setError('');
+    pause();scrub.clear();previewSession.claim(owner.current,close);rangeRef.current=next;position=at;restart=false;setPosition(at);setError('');
     const ready=native?nativePage&&at>=nativePage.start&&at<nativePage.end-.04:buffer&&bufferedIntervals(buffer.buffered).some(([a,b])=>a<=at+.04&&b>at+.04);
     if(ready){v.currentTime=native&&nativePage?at-nativePage.start:at;return;}
     // A distant jump discards the old MSE window, without touching the source recording.
     resetBuffer();initial=true;schedule();
   }
-  controls.current={toggle,pause,edit,seek};
+  controls.current={toggle,pause,hold:()=>{if(active)pause();},edit,seek};
   const ended=()=>{if(!active)return;if(native&&nativePage){position=nativePage.end;if(position>=rangeRef.current.end-.04)stopAtEnd();else{restart=true;schedule();}}else stopAtEnd();};
-  // The video shows the handle's moment: uncover it, unless the target moved on.
-  const seeked=()=>{if(covered&&!active&&scrub.target&&inMemory(scrub.target.at)&&Math.abs(positionNow()-scrub.target.at)<.05)cover(null);};
   const mediaError=()=>{if(!disposed&&v.error)fail(new Error('Falha na reprodução.'));};
   const hidden=()=>{if(document.hidden)close();};
   const pagehide=()=>close();
-  v.addEventListener('seeked',seeked);v.addEventListener('ended',ended);v.addEventListener('error',mediaError);document.addEventListener('visibilitychange',hidden);window.addEventListener('pagehide',pagehide);
+  v.addEventListener('ended',ended);v.addEventListener('error',mediaError);document.addEventListener('visibilitychange',hidden);window.addEventListener('pagehide',pagehide);
   frame=requestAnimationFrame(loop);previewSession.claim(owner.current,close);schedule();
-  return()=>{disposed=true;forget();cancelAnimationFrame(frame);v.removeEventListener('seeked',seeked);v.removeEventListener('ended',ended);v.removeEventListener('error',mediaError);document.removeEventListener('visibilitychange',hidden);window.removeEventListener('pagehide',pagehide);pending?.abort();releaseVideo(v);if(url)URL.revokeObjectURL(url);previewSession.release(owner.current);};
+  return()=>{disposed=true;cancelAnimationFrame(frame);v.removeEventListener('ended',ended);v.removeEventListener('error',mediaError);document.removeEventListener('visibilitychange',hidden);window.removeEventListener('pagehide',pagehide);pending?.abort();releaseVideo(v);if(url)URL.revokeObjectURL(url);previewSession.release(owner.current);};
  },[court,recording.start,recording.end,duration]);
  // Leaving the cutting step pauses playback but keeps the loaded blocks.
  useEffect(()=>{if(!visible)controls.current.pause();},[visible]);
@@ -202,7 +197,6 @@ export default function ReplaySelection({court,window:recording,range,cart,place
   <button type="button" className="place" onClick={onPlace}><span>{place}</span><b>Trocar</b></button>
   <div className="player replayPlayer" onClick={()=>controls.current.toggle()}>
    <video ref={video} playsInline muted preload="none" disableRemotePlayback aria-label="Vídeo da jogada"/>
-   {still&&(still.index===undefined?<img className="frameExact" src={still.url} alt=""/>:<span className="frameNear" aria-hidden="true"><i style={{backgroundImage:`url(${still.url})`,backgroundPosition:`${100*still.index/11}% 0`}}/></span>)}
    {!playing&&!busy&&!dragging&&!error&&<span className="playGlyph" aria-hidden="true"><Icon name="play"/></span>}
    {dragging&&<span className="dragTime" aria-hidden="true"><small>{dragging==='start'?'Início':'Fim'}</small>{time(range[dragging])}</span>}
    {busy&&<div className="playerOverlay" role="status"><span className="replaySpinner" aria-hidden="true"/><span>Carregando vídeo</span></div>}
@@ -210,7 +204,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
   {error&&<p className="error" role="alert">{error} Toque em reproduzir para tentar novamente.</p>}
   <div className="editorTransport"><button type="button" className="editorPlay" aria-label={playing?'Pausar':'Reproduzir'} onClick={()=>controls.current.toggle()}><Icon name={playing?'pause':'play'}/></button><strong>{time(position)}</strong>
    {cutting?<div className="selectionSummary" aria-live="polite"><span><strong>{elapsed(range.end-range.start)}</strong><small>{time(range.start)} – {time(range.end)}</small></span><b>{money(editorPriceCents(range,range.end-range.start===3600))}</b></div>:<span className="rate">R$ 5 por minuto</span>}</div>
-  <EditorTimeline duration={duration} range={range} saved={saved} position={position} buffered={loadedRanges} visible={visible} cutting={cutting} time={time} onDragging={setDragging} onSeek={navigate} onDragStart={()=>controls.current.pause()} onRange={change} onRelease={(r,which)=>controls.current.edit(r,which,true)}
+  <EditorTimeline duration={duration} range={range} saved={saved} position={position} buffered={loadedRanges} visible={visible} cutting={cutting} time={time} onDragging={setDragging} onSeek={navigate} onDragStart={()=>controls.current.hold()} onRange={change} onRelease={(r,which)=>controls.current.edit(r,which,true)}
    pictures={(scroller,rail)=><Filmstrip court={court} start={recording.start/1000} duration={duration} ready={opened} scroller={scroller} rail={rail}/>}/>
   <p className="hint trimHint">{cutting?'Arraste as pontas para ajustar a jogada.':'Encontre o momento na barra e comece o recorte.'}<span className="keyHint">{cutting?<><kbd>I</kbd> início <kbd>O</kbd> fim <kbd>Espaço</kbd> reproduz</>:<><kbd>←</kbd><kbd>→</kbd> navegar <kbd>I</kbd> recortar <kbd>Espaço</kbd> reproduz</>}</span></p>
   {actions(begin)}

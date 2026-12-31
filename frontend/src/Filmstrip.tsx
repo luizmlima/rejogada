@@ -1,7 +1,9 @@
 import {memo,useEffect,useState,type RefObject} from 'react';
-import {strips} from './editorImages';
+import {imageStore} from './imageStore.mjs';
 import {stripPath,tilesIn,tileStyle,unitsBetween} from './filmstrip.mjs';
 const SETTLE_MS=120,MAX_WAIT_MS=600,HEIGHT=64;
+// Kept for the visit and shared by every recording opened in it.
+const strips=imageStore(40,{priority:'low'});
 let active=Promise.resolve();
 type Strip={unit:number;url:string};
 /** Pictures behind the timeline. Decorative: every time is also written in text.
