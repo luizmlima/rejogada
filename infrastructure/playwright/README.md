@@ -60,8 +60,8 @@ Cenários adicionais, com o mesmo isolamento e build prévio:
   `--previews-only --dist <build>` compara as prévias com outra versão do site.
 - `alcas.py --report <novo>`: vídeo com quadros numerados; confere, em celular e
   desktop, que o player pausado mostra o quadro exato de cada alça, sem pedido
-  dentro do trecho carregado, sem pedido durante o arraste contínuo e com um
-  bloco por vez fora dele; play do início ao fim, travamento em busca, memória
+  dentro do trecho carregado, sem pedido enquanto a alça está presa e com um
+  bloco por vez ao soltá-la fora dele; play do início ao fim, travamento em busca, memória
   limitada e editor funcionando sem miniaturas.
 - `antigas.py --report <novo>`: gravações de 24 a 48 h. Aviso sem requisições e
   sem confirmação, em celular e desktop; a virada das 48 h com a página aberta:

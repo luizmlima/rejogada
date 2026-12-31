@@ -1,7 +1,7 @@
 """Filmstrips for the editor timeline, generated on demand and only once.
 
 A separate lane from video previews: one at a time, no video slot and no R2. The
-files live beside the previews, with the same 24-hour lifetime, disk budget and
+files live beside the previews, with the same local lifetime, disk budget and
 cleanup. Every request checks the 48-hour window and the source recording again.
 """
 from datetime import UTC, datetime, timedelta

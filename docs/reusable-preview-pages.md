@@ -8,7 +8,7 @@ introduced: the next page is requested only at natural playback completion.
 
 This makes identical interior pages shareable between browsing and cart users.
 The existing MP4 playback path, watermark, file UUIDs, no-store response policy,
-24-hour TTL, recording retention and media delivery limits remain unchanged.
+48-hour local TTL, recording retention and media delivery limits remain unchanged.
 This is not HLS and does not introduce a cloud backend or shared CDN cache.
 
 The optional local reuse index is `storage/previews/reuse.sqlite3`. It holds

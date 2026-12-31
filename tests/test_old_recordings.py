@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from backend.main import create_app
-from backend.public_security import PREVIEW_TTL_SECONDS
+from backend.public_security import PREVIEW_LINK_SECONDS, PREVIEW_TTL_SECONDS
 from backend.r2_cache import Config, R2Cache
 from recorder.catalog import Segment
 from recorder.storage_manager import protected
@@ -72,6 +72,29 @@ def test_old_blocks_leave_r2_after_fifteen_minutes_and_reuse_the_local_file(old)
     assert len(encoded) == 1
 
 
+def test_a_block_finished_for_who_left_is_kept_here_and_sent_for_the_next(old, monkeypatch):
+    from threading import Event
+    root, now, _, sdk, cloud = old
+    visits, encoded = [], []
+
+    def visit():
+        visits.append(Event())
+        return visits[-1]
+
+    def encode(_, output, **kwargs):
+        encoded.append(kwargs)
+        output.write_bytes(b'preview')
+        visits[-1].set()  # the page closes while the block is being encoded
+    monkeypatch.setattr('backend.public_security.Event', visit)
+    monkeypatch.setattr('backend.main.generate_preview', encode)
+    client = TestClient(create_app(root, recording_window_hours=48, cloud=cloud), follow_redirects=False)
+    request = body(now - timedelta(hours=30))
+    client.post(PREFIX + '/preview', json=request)
+    assert len(encoded) == 1 and sdk.writes == 0
+    assert client.post(PREFIX + '/preview', json=request).status_code == 200
+    assert len(encoded) == 1 and sdk.writes == 1
+
+
 def test_an_old_block_never_outlives_the_public_window_in_r2(old):
     root, now, _, sdk, cloud = old
     start = now - timedelta(hours=48) + timedelta(minutes=5)
@@ -119,7 +142,7 @@ def test_leaving_the_window_blocks_new_access_but_not_an_existing_purchase(old, 
     assert protected(root, datetime.now(UTC) + timedelta(days=8))['court01'] == [(start, start + timedelta(seconds=30))]
 
 
-def test_local_preview_is_reused_for_a_day_after_it_was_made(old):
+def test_local_preview_is_reused_for_two_days_after_it_was_made(old):
     """The local file expires by its own age, not by the age of the recording."""
     import os
     root, now, encoded, *_ = old
@@ -129,6 +152,12 @@ def test_local_preview_is_reused_for_a_day_after_it_was_made(old):
         client.post(PREFIX + '/preview', json=body(start))
     assert len(encoded) == 1
     (made,) = Path(root / 'previews' / 'api').glob('*.mp4')
+    past = time.time() - 47 * 3600
+    os.utime(made, (past, past))
+    answer = client.post(PREFIX + '/preview', json=body(start)).json()
+    assert len(encoded) == 1
+    # A longer life on this disk does not make the signed address last longer.
+    assert int(answer['url'].split('expires=')[1].split('&')[0]) <= time.time() + PREVIEW_LINK_SECONDS + 1
     past = time.time() - PREVIEW_TTL_SECONDS - 5
     os.utime(made, (past, past))
     client.post(PREFIX + '/preview', json=body(start))

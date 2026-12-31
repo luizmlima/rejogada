@@ -45,16 +45,17 @@ Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmen
 
 ## Alças, miniaturas e gravações antigas (31/12/2026)
 
-- Mover uma alça mostra o ponto no próprio player, pausado. Dentro do trecho carregado nada é pedido; fora dele, um bloco de 30 s depois que o dedo para ou solta. A extração de quadros individuais, testada antes, foi removida.
-- Miniaturas estáticas na faixa de corte: uma tira WebP de 5 a 11 KB para cada 2 minutos, gerada uma vez com prioridade mínima, guardada no servidor por 24 h e fora do R2. O editor funciona sem elas.
+- Mover uma alça mostra o ponto no próprio player, pausado. Dentro do trecho carregado nada é pedido; fora dele, um bloco de 30 s somente ao soltar a alça. A extração de quadros individuais, testada antes, foi removida.
+- Miniaturas estáticas na faixa de corte: uma tira WebP de 5 a 11 KB para cada 2 minutos, gerada uma vez com prioridade mínima, guardada no servidor por 48 h e fora do R2. O editor funciona sem elas.
 - **Correção de defeito anterior:** a hora que completava 48 h tinha divisão de blocos própria para cada visitante e podia abrir com erro. Ver gravacoes-24-48h.md.
 - Aviso discreto em gravações com mais de 24 h e nas duas últimas horas antes das 48 h.
 - Preços, Pix, retenção, limites de concorrência, 3 Mbps por fluxo e CSP não mudaram.
 - Tolerância de 15 minutos após as 48 h para quem já editava, validada no servidor e não renovável (gravacoes-24-48h.md).
 - Sobrecarga: fila de prévias por ordem de chegada, desistência libera o lugar, e a página espera até 2 minutos avisando o cliente (capacidade-e-limites.md).
-- **Aguarda decisão:** prévias locais guardadas por 48 h (gravacoes-24-48h.md).
+- Prévias locais guardadas por 48 h, aprovadas em 31/12/2026. O R2 continua com 24 h (gravacoes-24-48h.md).
 - Medições e roteiro para o servidor físico em benchmarks/editor-alcas/README.md. Resultados de nuvem são preliminares.
-- Resultados em 31/12/2026, em ambiente isolado: 586 testes Python (18 deles simulam falhas do script do servidor físico), 145 testes JavaScript, build, 11 execuções Playwright e `antigas.py` aprovados. Metas de exportação e de CPU **não** atingidas na nuvem; dependem do servidor físico.
+- **Ajustes posteriores a `61915a3`** (cache de 48 h, carga só ao soltar a alça, descarte de pedidos obsoletos e prazo do benchmark): somente revisão estática. Testes, Playwright e benchmarks serão executados pelo responsável no servidor físico, conforme homologacao-fisica.md.
+- Resultados do commit `61915a3`, em 31/12/2026, em ambiente isolado: 586 testes Python (18 deles simulam falhas do script do servidor físico), 145 testes JavaScript, build, 11 execuções Playwright e `antigas.py` aprovados. Metas de exportação e de CPU **não** atingidas na nuvem; dependem do servidor físico.
 
 ## Pendências
 

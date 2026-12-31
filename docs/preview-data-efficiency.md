@@ -16,7 +16,7 @@ retenção, exportação comprada, Cloudflare, portas ou serviços instalados.
   inclui quadra, intervalo e identidade dos segmentos (inode, tamanho e datas).
   Não reaproveita arquivos ausentes, expirados, vazios ou links simbólicos.
   A geração permanece serializada pelo mecanismo de admissão existente.
-  O TTL de 24 h não é renovado por consultas. Nenhum original é publicado.
+  O TTL local (48 h desde 31/12/2026) não é renovado por consultas. Nenhum original é publicado.
   O cache de arquivos no navegador e no CDN permanece `no-store` por privacidade.
   O cache no servidor reduz CPU e disco, não os bytes de clientes diferentes.
 - H.264, 480p máximo, sem áudio, marca-d'água incorporada. CPU: alvo de 500 kbps

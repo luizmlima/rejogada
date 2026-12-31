@@ -770,7 +770,7 @@ async def run(args, work):
                     browser = await pw.chromium.launch(executable_path=args.chromium)
                     try:
                         for step, users in enumerate(args.users):
-                            for state in ('frio', 'quente'):
+                            for state in args.cache:
                                 cell = await measure(browser, pw, service, storage, version, seeded, users, 60 + step * 560, args, log)
                                 cell |= {'versao': label, 'cache': state, 'rodada': turn + 1}
                                 result['celulas'].append(cell)
@@ -792,7 +792,7 @@ async def run(args, work):
     rows = defaultdict(dict)
     for version in versions:
         for users in args.users:
-            for state in ('frio', 'quente'):
+            for state in args.cache:
                 cells = [c for c in result['celulas'] if (c['versao'], c['usuarios'], c['cache']) == (version['label'], users, state)]
                 if cells:
                     rows[version['label']][users, state] = merged(cells)
@@ -815,9 +815,10 @@ def version_argument(text):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--version', type=version_argument, action='append', help='nome=commit[,HOLD_MS=300]; a primeira é a referência')
+    parser.add_argument('--version', type=version_argument, action='append', help='nome=commit[,SEEK_INTERVAL_MS=100]; a primeira é a referência')
     parser.add_argument('--users', type=int, nargs='+', default=[1, 4, 8, 16])
     parser.add_argument('--rounds', type=int, default=2)
+    parser.add_argument('--cache', choices=['frio', 'quente'], nargs='+', default=['frio', 'quente'], help='"frio": só trechos que ninguém preparou')
     parser.add_argument('--encoder', choices=['cpu', 'vaapi', 'vaapi-strict'], default='vaapi')
     parser.add_argument('--size', choices=['1920x1080', '1280x720'], default='1920x1080')
     parser.add_argument('--bitrate-mbps', type=float, default=4)
@@ -835,6 +836,8 @@ def main():
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
     args.version = args.version or [('referencia', '12f6a5e', {}), ('atual', 'HEAD', {})]
+    if args.cache not in (['frio'], ['frio', 'quente']):
+        parser.error('Use --cache frio, ou frio quente nesta ordem: o cache só fica quente depois da primeira passagem.')
     if len({v[0] for v in args.version}) != len(args.version) or not all(1 <= u <= 16 for u in args.users) or len(args.users) > 5 or not 1 <= args.rounds <= 10:
         parser.error('Nomes repetidos ou parâmetros fora dos limites (1 a 16 usuários).')
     args.report.mkdir(parents=True)

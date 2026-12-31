@@ -10,7 +10,7 @@ from uuid import UUID
 from threading import RLock
 import time
 
-from backend.public_security import PREVIEW_TTL_SECONDS, private_file
+from backend.public_security import PREVIEW_SPARE_SECONDS, PREVIEW_TTL_SECONDS, preview_shortage, private_file
 
 log = logging.getLogger(__name__)
 # Change this version when the watermark/filter/encoding semantics change.
@@ -43,25 +43,28 @@ class PreviewCache:
         self.used: OrderedDict[UUID, float] = OrderedDict()
 
     def touch(self, identifier):
-        """Record actual use; the file mtime stays the origin of its 24h TTL."""
+        """Record actual use; the file mtime stays the origin of its TTL."""
         with self.lock:
             self.used[identifier] = time.time()
             self.used.move_to_end(identifier)
             while len(self.used) > self.max_entries:
                 self.used.popitem(last=False)
 
-    def reclaim(self, limit, *, expired_only=False):
+    def reclaim(self, limit, *, background=False):
         """Free disposable previews. Caller holds the preview lock.
 
-        Expired files go first, then the least recently used, down to a low
-        watermark so that a full cache does not evict on every request. Files
-        used within the grace period may still be playing and are never removed.
+        Expired files go first, then the ones older than a day and at last the
+        recent ones, least recently used first, down to a low watermark so that
+        a full cache does not evict on every request. Optional warming stops
+        before the recent ones. Files used within the grace period may still be
+        playing and are never removed. A disk below its free reserve also gives
+        up previews older than a day, even when the budget is not full.
         Only regular files with a preview name are considered.
         """
         now = time.time()
         if self.directory.is_symlink() or self.directory.parent.is_symlink():
             return 0
-        expired, idle, total = [], [], 0
+        expired, spare, idle, total = [], [], [], 0
         for path in self.directory.iterdir():
             if path.is_symlink() or not path.is_file():
                 continue
@@ -78,15 +81,18 @@ class PreviewCache:
             if stat.st_mtime <= now - PREVIEW_TTL_SECONDS:
                 expired.append((last, path, stat.st_size))
             elif last <= now - EVICTION_GRACE_SECONDS:
-                idle.append((last, path, stat.st_size))
+                group = spare if stat.st_mtime <= now - PREVIEW_SPARE_SECONDS else idle
+                group.append((last, path, stat.st_size))
         target = limit * EVICTION_LOW_WATERMARK
+        shortage = preview_shortage(self.directory)
         removed = 0
-        for group in (expired,) if expired_only else (expired, idle):
+        for group in (expired, spare) if background else (expired, spare, idle):
             for _, path, size in sorted(group, key=lambda item: item[0]):
-                if group is idle and total <= target:
+                if group is not expired and total <= target and (group is idle or shortage <= 0):
                     break
                 path.unlink(missing_ok=True)
                 total -= size
+                shortage -= size
                 removed += 1
         if removed:
             log.info('Preview cache reclaimed %d files; %d bytes remain', removed, total)

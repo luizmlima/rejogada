@@ -20,6 +20,7 @@ STUBS = {
     'git': 'exit 0', 'npm': 'exit 0', 'uv': 'exit 0', 'ffprobe': 'exit 0',
     'ffmpeg': 'echo libwebp', 'sleep': 'exec /bin/sleep 0.03',
     'sudo': '[ -e "$STATE/sudo-vencido" ] && { echo "sudo: a password is required" >&2; exit 1; }\n[ "$1" = -v ] || exec "$@"',
+    'date': 'case $1 in +*) cat "$STATE/agora" 2>/dev/null || echo "02 00 3";; *) exec /bin/date "$@";; esac',
     'systemctl': '''echo "$*" >>"$STATE/chamadas"
 action=$1; shift
 for unit in "$@"; do
@@ -32,7 +33,9 @@ done
 [ "$action" != is-active ]''',
     # Like systemd: another session, unrelated to the terminal and to the script.
     'systemd-run': '''[ -e "$STATE/sem-vigia" ] && exit 1
+[ -e "$STATE/vigia-mudo" ] && exit 0
 while [ "${1#--}" != "$1" ]; do shift; done
+[ -e "$STATE/prazo-curto" ] && set -- "${@:1:7}" $((EPOCHSECONDS + 2)) "${@:9}"
 setsid "$@" >/dev/null 2>&1 </dev/null 9>&- &''',
 }
 
@@ -114,7 +117,27 @@ def test_services_return_after_an_interruption_even_without_sudo(arena, name, ex
     assert until(lambda: active(state) == UNITS)
 
 
-@pytest.mark.parametrize('flag', ['sem-vigia', 'sudo-vencido'])
+@pytest.mark.parametrize('deaf', [False, True])
+def test_the_deadline_ends_the_benchmark_and_returns_the_services(arena, deaf):
+    state, start = arena
+    process = start('prazo-curto', 'etapa-longa', *(['etapa-surda'] if deaf else []))
+    assert until((state / 'etapa').exists) and active(state) == set()
+    output = process.communicate(timeout=30)[0]
+    assert process.returncode == 143, output
+    assert active(state) == UNITS and 'Relatório para enviar' in output
+
+
+@pytest.mark.parametrize('moment, reason', [('17 30 3', 'faltam menos de 30'), ('13 45 6', 'faltam menos de 30'), ('00 05 2', 'aguarde 00:15')])
+def test_nothing_is_stopped_close_to_or_during_opening_hours(arena, moment, reason):
+    state, start = arena
+    (state / 'agora').write_text(moment + '\n')
+    process = start()
+    output = process.communicate(timeout=30)[0]
+    assert process.returncode == 1 and reason in output, output
+    assert active(state) == UNITS and 'stop' not in (state / 'chamadas').read_text()
+
+
+@pytest.mark.parametrize('flag', ['sem-vigia', 'vigia-mudo', 'sudo-vencido'])
 def test_nothing_is_stopped_without_the_guarantee(arena, flag):
     state, start = arena
     process = start(flag)

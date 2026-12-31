@@ -18,7 +18,7 @@ from backend.orders import MAX_PENDING_ORDERS, UNPAID_WINDOW, OrderCapacity, Ord
 from backend.pix_live import LivePixService
 from backend.pix_sandbox import PixError
 from backend.preview_cache import EVICTION_GRACE_SECONDS, PreviewCache
-from backend.public_security import OrderQuota, PREVIEW_TTL_SECONDS
+from backend.public_security import OrderQuota, PREVIEW_SPARE_SECONDS, PREVIEW_TTL_SECONDS
 from recorder.catalog import CatalogError, damaged_sessions, load_catalog, select_range
 from recorder.storage_manager import protected, run
 from test_admin import AUTH, admin, login
@@ -499,10 +499,30 @@ def test_reclaim_order_grace_and_unknown_files(cache):
     assert all(p.exists() for p in (watched, playing, unknown))
 
 
-def test_background_reclaim_only_drops_expired(cache):
+def test_background_reclaim_never_drops_recent_previews(cache):
     expired, idle = preview(cache, PREVIEW_TTL_SECONDS + 1), preview(cache, EVICTION_GRACE_SECONDS * 4)
-    assert cache.reclaim(1, expired_only=True) == 1
+    assert cache.reclaim(1, background=True) == 1
     assert not expired.exists() and idle.exists()
+
+
+def test_the_second_day_gives_way_to_the_first(cache, monkeypatch):
+    monkeypatch.setattr('backend.preview_cache.preview_shortage', lambda _: 0)
+    yesterday, watched = preview(cache, PREVIEW_SPARE_SECONDS + 600), preview(cache, PREVIEW_SPARE_SECONDS + 900)
+    playing = preview(cache, PREVIEW_SPARE_SECONDS + 1200)
+    today = preview(cache, EVICTION_GRACE_SECONDS * 4)
+    cache.used[UUID(watched.stem)] = time.time() - EVICTION_GRACE_SECONDS - 60  # used after today's
+    cache.touch(UUID(playing.stem))
+    assert cache.reclaim(1000, background=True) == 0  # everything fits: 48 hours are kept
+    assert cache.reclaim(380) == 1 and not yesterday.exists()
+    assert cache.reclaim(1, background=True) == 1 and not watched.exists()
+    assert playing.exists() and today.exists()
+
+
+def test_a_disk_below_its_reserve_gives_up_the_second_day_only(cache, monkeypatch):
+    yesterday, today = preview(cache, PREVIEW_SPARE_SECONDS + 600), preview(cache, EVICTION_GRACE_SECONDS * 4)
+    monkeypatch.setattr('backend.preview_cache.preview_shortage', lambda _: 1000)
+    assert cache.reclaim(10**9) == 1
+    assert not yesterday.exists() and today.exists()
 
 
 def test_buyer_gets_a_preview_when_the_cache_is_full(tmp_path, monkeypatch):

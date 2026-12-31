@@ -1,6 +1,6 @@
 # Coordinated daily storage maintenance
 
-The retention policy is unchanged: seven days for complete recording sessions, 24 hours for API previews; unresolved orders pin source sessions and purchased exports are not removed. The scheduler runs at 04:00 America/Fortaleza (retry window until 16:45 on weekdays and 14:45 on weekends with the new default schedule, polling every 30 seconds). It persists the last successful local date in `storage/.maintenance-last-success`. An absent database or malformed index fails safely. Only run on local Linux storage and upgrade **all** cooperating processes together.
+The retention policy is unchanged: seven days for complete recording sessions, 48 hours for local API previews (24 hours until 2026-12-31; R2 keeps its own 24-hour rule); unresolved orders pin source sessions and purchased exports are not removed. The scheduler runs at 04:00 America/Fortaleza (retry window until 16:45 on weekdays and 14:45 on weekends with the new default schedule, polling every 30 seconds). It persists the last successful local date in `storage/.maintenance-last-success`. An absent database or malformed index fails safely. Only run on local Linux storage and upgrade **all** cooperating processes together.
 
 From the repository root, restart the backend and recorder using the new code. Check the current storage without deleting anything:
 
@@ -28,4 +28,4 @@ Power loss, a killed process or an offline camera can leave a session with a mis
 
 ## Preview cache
 
-When the preview budget is full, a buyer's request first removes expired previews, then the least recently used ones, down to 90% of the budget. Previews used in the last 15 minutes are never removed. Background warming only removes expired files. The budget, the free-disk reserve and the concurrency limits are unchanged, so HTTP 503 is still returned when no safe space exists.
+When the preview budget is full, a buyer's request first removes expired previews, then those older than 24 hours, then the recent ones, least recently used first, down to 90% of the budget. Previews used in the last 15 minutes are never removed. Background warming removes expired files and, when the budget is full, those older than 24 hours; never the recent ones. A disk below its free reserve also gives up previews older than 24 hours. The budget, the free-disk reserve and the concurrency limits are unchanged, so HTTP 503 is still returned when no safe space exists.

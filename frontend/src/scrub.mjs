@@ -1,9 +1,8 @@
-// While a handle moves, three rates are independent: the interface follows the
-// screen (requestAnimationFrame), the video seeks at most once per interval and
-// the network waits for the finger to rest. Values chosen by measurement: see
-// docs/benchmarks/editor-alcas/README.md.
+// While a handle moves, the interface follows the screen (requestAnimationFrame)
+// and the loaded video seeks at most once per interval. The network is used only
+// when the handle is released: until then the pictures of the ruler are the
+// reference. Interval chosen by measurement: docs/benchmarks/editor-alcas/README.md.
 export const SEEK_INTERVAL_MS=100;
-export const HOLD_MS=300;
 // A browser may keep seeking forever at the very end of the loaded video.
 const STALLED_MS=500;
 /** What the player must show for a handle. The end of a cut is exclusive: its
@@ -14,15 +13,15 @@ export function scrubTarget(range,which){
 }
 /** Decides when the latest target may use the decoder or the network. Older
  * targets are simply replaced, so nothing ever queues behind the finger. */
-export function scrubSchedule(interval=SEEK_INTERVAL_MS,hold=HOLD_MS){
-  let target=/** @type {number|null} */(null),seek=false,fetchAt=Infinity,lastSeek=-Infinity,retry=false;
+export function scrubSchedule(interval=SEEK_INTERVAL_MS){
+  let target=/** @type {number|null} */(null),seek=false,fetch=false,lastSeek=-Infinity,retry=false;
   return {
     get target(){return target;},
-    /** @param {number} at @param {{loaded:boolean,final:boolean,now:number}} state */
-    move(at,{loaded,final,now}){
+    /** @param {number} at @param {{loaded:boolean,final:boolean}} state */
+    move(at,{loaded,final}){
       target=at;seek=loaded;retry=false;
       if(final)lastSeek=-Infinity;
-      fetchAt=loaded?Infinity:final?now:now+hold;
+      fetch=final&&!loaded;
     },
     /** One seek at a time: a slow device lowers its own rate. */
     seekDue(now,seeking){
@@ -35,10 +34,10 @@ export function scrubSchedule(interval=SEEK_INTERVAL_MS,hold=HOLD_MS){
       retry=false;return true;
     },
     /** One download at a time: with another under way, the latest target waits. */
-    fetchDue(now,busy){
-      if(target===null||busy||now<fetchAt)return false;
-      fetchAt=Infinity;return true;
+    fetchDue(busy){
+      if(target===null||busy||!fetch)return false;
+      fetch=false;return true;
     },
-    clear(){target=null;seek=false;retry=false;fetchAt=Infinity;},
+    clear(){target=null;seek=false;retry=false;fetch=false;},
   };
 }

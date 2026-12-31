@@ -16,7 +16,11 @@ MAX_BODY = 16 * 1024
 # Provisional pilot limits. Keep free space for recording and paid exports.
 PREVIEW_CACHE_MAX_BYTES = 2 * 1024**3
 PREVIEW_FREE_RESERVE_BYTES = 10 * 1024**3
-PREVIEW_TTL_SECONDS = 24 * 60 * 60
+PREVIEW_TTL_SECONDS = 48 * 60 * 60  # local files only; R2 has its own 24-hour rule
+# From this age on a local preview is a convenience: it is the first to leave
+# when space is needed, so it never displaces today's previews.
+PREVIEW_SPARE_SECONDS = 24 * 60 * 60
+PREVIEW_LINK_SECONDS = 24 * 60 * 60  # longest signed address of a preview
 SINGLE_RANGE = re.compile(rb'bytes=(?:[0-9]{1,19}-[0-9]{0,19}|-[0-9]{1,19})')
 
 
@@ -33,6 +37,11 @@ def preview_budget() -> int:
     if not 1 <= limit <= 24 * 1024**3:
         raise ValueError("Invalid preview cache budget")
     return limit
+
+
+def preview_shortage(root: Path) -> int:
+    """Bytes missing to respect the free-disk reserve; zero when there is room."""
+    return max(0, PREVIEW_FREE_RESERVE_BYTES - shutil.disk_usage(root).free)
 
 
 def preview_capacity(root: Path, *, reserve_bytes=0) -> bool:

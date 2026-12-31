@@ -20,7 +20,7 @@ Resultado negativo que precisa ficar registrado: **a alternativa escolhida é a 
 ## Frequência das atualizações
 
 - **100 ms entre buscas dentro do trecho carregado.** Com 50, 100 e 200 ms o vídeo mostrou 26, 17 e 11 quadros durante os mesmos arrastes, sem travar a interface em nenhum caso.
-- **300 ms de descanso antes de pedir um bloco.** Com 150, 300 e 500 ms, em celular simulado (CPU 4 vezes mais lenta), foram pedidos os mesmos blocos: 5 com cache vazio e 6 com cache cheio no uso intenso, 8,3 MB. O tempo até a imagem também não mudou fora da variação normal. Ficaram 300 ms, por não haver ganho em mudar. Uma rodada.
+- **300 ms de descanso antes de pedir um bloco (até `61915a3`).** Substituído por decisão do responsável: agora o bloco só é pedido ao soltar a alça. Com 150, 300 e 500 ms, em celular simulado (CPU 4 vezes mais lenta), foram pedidos os mesmos blocos: 5 com cache vazio e 6 com cache cheio no uso intenso, 8,3 MB. O tempo até a imagem também não mudou fora da variação normal. Ficaram 300 ms, por não haver ganho em mudar. Uma rodada.
 
 ## Versão final contra `12f6a5e`
 
@@ -61,6 +61,8 @@ Não medidos com a versão final: 4, 8 e 16 pessoas no navegador, celular lento,
 
 ## Repetir no servidor da arena
 
+Roteiro completo, com testes, verificação e recuperação dos serviços: [homologacao-fisica.md](../../homologacao-fisica.md).
+
 Leia antes: o teste usa um clone separado e dados temporários próprios. Não lê credenciais, banco nem gravações da instalação. Para medir sem interferência, ele precisa dos serviços `arena-*` parados, então **faça fora do horário de jogos e sem pedidos em aberto**.
 
 1. Clone separado da instalação:
@@ -87,7 +89,7 @@ cd ~/rejogada-comparativo && systemd-inhibit --what=sleep:idle bash infrastructu
 cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --allow-interrupt --r2-test
 ```
 
-Antes de parar os serviços, o script deixa um vigia no systemd (`rejogada-religar-<número>`), que os religa quando o teste terminar por qualquer motivo: sucesso, erro, Ctrl+C, terminal fechado, `kill -9` ou autorização do `sudo` vencida. Se o vigia não puder ser criado, nada é parado. Se o teste travar, eles voltam em até 12 horas. O arquivo a enviar aparece na última linha: `storage/benchmarks/comparativo-XXXXXXXX.tar.gz`. Contém relatórios, sem vídeos nem logs.
+Antes de parar os serviços, o script deixa um vigia no systemd (`rejogada-religar-<número>`), que os religa quando o teste terminar por qualquer motivo: sucesso, erro, Ctrl+C, terminal fechado, `kill -9` ou autorização do `sudo` vencida. Se o vigia não puder ser criado, nada é parado. Se o teste não terminar até as 14:00 (horário da arena, ajustável com `--devolver-ate`), ele é encerrado e os serviços voltam. O arquivo a enviar aparece na última linha: `storage/benchmarks/comparativo-XXXXXXXX.tar.gz`. Contém relatórios, sem vídeos nem logs.
 
 As câmeras do teste são sintéticas: quatro fluxos RTSP publicados no MediaMTX local. Ele mede o servidor, não as câmeras, o PoE nem a internet da arena.
 

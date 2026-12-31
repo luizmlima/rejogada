@@ -120,7 +120,7 @@ def handles(page, base, report):
     state = page.evaluate(READ)
     assert not state['seeking'] and 895 <= state['frame'] <= 899, state
     assert seen['blocks'] == [0], seen['blocks']
-    # Beyond it: nothing while the finger moves, one shared block when it rests.
+    # Beyond it: nothing until the finger leaves, not even when it rests.
     end, x, y = grab(page, 'Fim da jogada')
     for step in range(1, 11):
         page.mouse.move(x + 8 * step, y)
@@ -128,8 +128,9 @@ def handles(page, base, report):
     assert seen['blocks'] == [0], 'O arraste contínuo pediu vídeo.'
     summary(page, '0:42', '3,50')
     expect(page.locator('.dragTime')).to_be_visible()
+    page.wait_for_timeout(1000)
+    assert seen['blocks'] == [0], 'O dedo parado pediu vídeo antes de soltar.'
     page.screenshot(path=report / 'arraste.png')
-    shows(page, 46, before=True)
     page.mouse.move(x + 100, y)
     page.mouse.up()
     shows(page, 50, before=True)
@@ -152,8 +153,8 @@ def handles(page, base, report):
     video.evaluate('(v) => {v.currentTime = 54.3;}')
     suite.wait_media_property(page, video, '(v) => v.paused && v.currentTime >= 54.8', timeout=15000)
     assert seen['blocks'] == [0, 30], seen['blocks']
-    # Rests in several blocks while the first answer is late: one download at a time,
-    # and the point where the finger leaves wins.
+    # The first answer is late and another point is chosen meanwhile: one download
+    # at a time, and the last released point wins.
     late = []
     def delay(route):
         late.append(route)
@@ -164,7 +165,16 @@ def handles(page, base, report):
     for offset in (50, 200, 230, 60):
         page.mouse.move(min(x + offset, 370), y)
         page.wait_for_timeout(500)
-    assert len(seen['blocks']) == 3, f'Mais de uma busca durante o arraste: {seen["blocks"]}'
+    assert seen['blocks'] == [0, 30], f'Busca durante o arraste: {seen["blocks"]}'
+    page.mouse.up()
+    for _ in range(60):
+        if late:
+            break
+        page.wait_for_timeout(50)
+    assert len(seen['blocks']) == 3, seen['blocks']
+    end, x, y = grab(page, 'Fim da jogada')
+    page.mouse.move(x - 60, y, steps=4)
+    assert len(seen['blocks']) == 3, seen['blocks']
     page.mouse.up()
     where = int(end.get_attribute('aria-valuenow'))
     try:

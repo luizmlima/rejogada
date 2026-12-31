@@ -9,19 +9,28 @@ usage() {
     cat >&2 <<'T'
 Uso: bash infrastructure/scripts/benchmark-comparativo.sh [opções]
   --rapido            cerca de 1 hora, para conferir a instalação (padrão: de 6 a 8 horas)
+  --cache-frio        só 4, 8 e 16 pessoas em trechos que ninguém preparou; compara
+                      12f6a5e, 61915a3 e a versão atual (cerca de 2 horas, estimado)
   --allow-interrupt   para e depois religa os serviços arena-* desta máquina;
                       sem esta opção o teste recusa rodar com eles ativos
+  --devolver-ate HH:MM
+                      horário da arena em que os serviços voltam mesmo que o teste
+                      não tenha terminado (padrão 14:00)
   --r2-test           acrescenta o R2 real, somente bucket rejogada-homologacao vazio
   --cpu               usa CPU em vez de VAAPI
 T
     exit 2
 }
-quick=0 interrupt=0 r2=0 encoder=vaapi
-for option in "$@"; do
-    case $option in
-        --rapido) quick=1 ;; --allow-interrupt) interrupt=1 ;; --r2-test) r2=1 ;; --cpu) encoder=cpu ;; *) usage ;;
+quick=0 cold=0 interrupt=0 r2=0 encoder=vaapi limit=14:00
+while (($#)); do
+    case $1 in
+        --devolver-ate) shift; limit=${1:-} ;;
+        --rapido) quick=1 ;; --cache-frio) cold=1 ;; --allow-interrupt) interrupt=1 ;; --r2-test) r2=1 ;; --cpu) encoder=cpu ;; *) usage ;;
     esac
+    shift || usage
 done
+[[ $limit =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || usage
+((quick + cold < 2 && cold + r2 < 2)) || usage
 fail() { echo "ERRO: $*" >&2; exit 1; }
 [[ $EUID != 0 ]] || fail 'execute com a conta normal; sudo só é pedido se for preciso parar serviços.'
 [[ $(uname -s) == Linux ]] || fail 'somente Linux.'
@@ -31,7 +40,9 @@ encoders=$(ffmpeg -hide_banner -encoders 2>/dev/null)
 [[ $encoders == *libwebp* ]] || fail 'este FFmpeg não tem libwebp, necessário para as miniaturas.'
 [[ $encoder == cpu || -r /dev/dri/renderD128 && -w /dev/dri/renderD128 ]] || fail 'sem acesso a /dev/dri/renderD128 (grupo render); corrija ou use --cpu.'
 [[ ! -L storage ]] || fail 'storage não pode ser um link.'
-git rev-parse --verify -q '12f6a5e^{commit}' >/dev/null || fail 'commit 12f6a5e ausente; use um clone completo do repositório.'
+for commit in 12f6a5e 61915a3; do
+    git rev-parse --verify -q "$commit^{commit}" >/dev/null || fail "commit $commit ausente; use um clone completo do repositório."
+done
 [[ -z $(git status --porcelain) ]] || fail 'há alterações locais; use um clone limpo para o resultado ser reproduzível.'
 exec 9>"/tmp/rejogada-comparativo-$UID.lock"
 flock -n 9 || fail 'outro comparativo está em execução.'
@@ -54,6 +65,20 @@ if ((${#units[@]})) && ! ((interrupt)); then
     fail "serviços ativos: ${units[*]}. Faça o teste sem partidas nem pedidos e acrescente --allow-interrupt (eles são religados ao final)."
 fi
 
+# The services must be back before the arena opens (17h on weekdays, 15h on weekends).
+# The daily maintenance also needs them: it accepts to run until 15 minutes before.
+deadline=0
+if ((${#units[@]})); then
+    read -r hour minute weekday <<<"$(TZ=America/Fortaleza date '+%H %M %u')"
+    now=$((10#$hour * 60 + 10#$minute)) until=$((10#${limit%:*} * 60 + 10#${limit#*:}))
+    latest=$((weekday >= 6 ? 14 * 60 + 30 : 16 * 60 + 30))
+    ((until <= latest)) || fail "--devolver-ate $limit é tarde demais para hoje; use no máximo $((latest / 60)):30."
+    ((now >= 15)) || fail 'aguarde 00:15, para a gravação da noite terminar.'
+    ((until - now >= 30)) || fail "faltam menos de 30 minutos para $limit, quando os serviços precisam voltar. Execute depois de 00:15."
+    deadline=$((EPOCHSECONDS + (until - now) * 60))
+    echo "Serviços parados no máximo até $limit (horário da arena); às $limit o teste é encerrado, mesmo incompleto."
+fi
+
 mkdir -p storage/benchmarks
 out=$(mktemp -d "$PWD/storage/benchmarks/comparativo-XXXXXXXX")
 report=$PWD/storage/benchmarks/$(basename "$out").tar.gz
@@ -63,18 +88,25 @@ export TMPDIR=$out/tmp
 status=$out/etapas.tsv
 printf 'etapa\tresultado\tsegundos\n' >"$status"
 stopped=0 running=
-# Arguments: pid of this script, file that announces a normal end, services.
+# Arguments: pid of this script, file that announces a normal end, file that proves
+# the guardian runs, deadline (epoch seconds), services.
 # systemd expands ${name}, $$ and percent signs in commands: do not use them here.
-guardian='pid=$1 done=$2; shift 2
+guardian='pid=$1 done=$2 ready=$3 deadline=$4; shift 4
 # Start time of the process, empty if it ended: a zombie or a reused pid is not it.
 started() { awk "\$3 != \"Z\" {print \$22}" "/proc/$pid/stat" 2>/dev/null; }
+over() { [[ -z $first || -e $done || $(started) != "$first" ]]; }
 first=$(started)
-for ((i = 0; i < 21600; i++)); do  # 12 hours at most, even if the test hangs
-    [[ -z $first || -e $done || $(started) != "$first" ]] && break
-    sleep 2
-done
+: >"$ready" || exit 1
+# The wall clock, so that a suspended computer does not postpone the deadline.
+until over || ((EPOCHSECONDS >= deadline)); do sleep 2; done
+if ! over; then
+    echo "Prazo atingido: encerrando o teste."
+    kill -TERM "$pid"
+    for _ in {1..45}; do over && break; sleep 2; done
+fi
 for unit in "$@"; do
-    for _ in {1..5}; do systemctl start "$unit" && break; sleep 5; done
+    for _ in {1..12}; do systemctl start "$unit" && break; sleep 5; done
+    if systemctl is-active --quiet "$unit"; then echo "Religado: $unit"; else echo "NÃO VOLTOU: $unit"; fi
 done'
 family() { local child; for child in $(pgrep -P "$1"); do echo "$child"; family "$child"; done; }
 # The stage gets 15 seconds to close what it opened; whatever is left is killed.
@@ -122,9 +154,12 @@ fi
 if ((${#units[@]})); then
     # The guardian belongs to systemd, runs as root and starts before anything is
     # stopped. It brings the services back when this script ends for any reason:
-    # success, error, Ctrl+C, closed terminal, kill -9 or an expired sudo.
-    sudo systemd-run --quiet --collect --unit="rejogada-religar-$$" /bin/bash -c "$guardian" religar "$$" "$out/religar" "${units[@]}" ||
+    # success, error, Ctrl+C, closed terminal, kill -9, expired sudo or the deadline.
+    sudo systemd-run --quiet --collect --property=Type=exec --unit="rejogada-religar-$$" /bin/bash -c "$guardian" religar "$$" "$out/religar" "$out/vigia" "$deadline" "${units[@]}" ||
         fail 'não foi possível garantir a volta dos serviços; nada foi parado.'
+    # Only stop anything after the guardian proves that it runs and sees this folder.
+    for _ in {1..20}; do [[ -e $out/vigia ]] && break; sleep .5; done
+    [[ -e $out/vigia ]] || fail 'o vigia dos serviços não respondeu; nada foi parado.'
     stopped=1
     sudo systemctl stop "${units[@]}"
 fi
@@ -153,10 +188,14 @@ compare=infrastructure/playwright/comparativo.py
 ages=infrastructure/playwright/idades.py
 base=referencia=12f6a5e
 scope=(--encoder "$encoder" --scope 'Medido no servidor físico, com câmeras, vídeo e pagamentos sintéticos.')
-rates=(--version "$base" --version atual=HEAD --version t50=HEAD,SEEK_INTERVAL_MS=50 --version t200=HEAD,SEEK_INTERVAL_MS=200 --version d150=HEAD,HOLD_MS=150 --version d500=HEAD,HOLD_MS=500)
+rates=(--version "$base" --version atual=HEAD --version t50=HEAD,SEEK_INTERVAL_MS=50 --version t200=HEAD,SEEK_INTERVAL_MS=200)
 
 pair=(--version "$base" --version atual=HEAD)
 
+if ((cold)); then
+    stage 3-cache-frio "$compare" "${scope[@]}" --version "$base" --version anterior=61915a3 --version atual=HEAD --users 4 8 16 --cache frio --rounds 2 --pause 20
+    exit "$failures"
+fi
 stage 1-funcional infrastructure/playwright/alcas.py
 stage 1-antigas infrastructure/playwright/antigas.py
 stage 2-requisicoes infrastructure/playwright/requisicoes.py --encoder "$encoder"

@@ -22,7 +22,7 @@ from backend.pix_live import MercadoPagoProduction, LivePixService
 from backend.orders import OrderCapacity, OrderConflict, OrderStore
 from backend.pix_sandbox import PixService, PixError, require_sandbox, MARKER, AMOUNT_CENTS
 from backend.public_security import (PublicGuard, private_file, safe_validation_error,
-                                     preview_budget, preview_capacity, ABANDONED, OrderQuota, PREVIEW_TTL_SECONDS)
+                                     preview_budget, preview_capacity, ABANDONED, OrderQuota, PREVIEW_LINK_SECONDS, PREVIEW_TTL_SECONDS)
 from backend.edit_pass import EditPasses, GRACE_SECONDS, HEADER as EDIT_PASS
 from backend.filmstrips import FILMSTRIP_SECONDS, Filmstrips
 from backend.preview_cache import PreviewCache
@@ -127,7 +127,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             left = int((start + public_window).timestamp())
             if left <= time.time():  # admitted by an edit pass
                 left += GRACE_SECONDS
-            expires = min(left, int(time.time()) + PREVIEW_TTL_SECONDS)
+            expires = min(left, int(time.time()) + PREVIEW_LINK_SECONDS)
             signature = preview_tickets.signature(identifier, "preview", expires)
             url += f"?expires={expires}&signature={signature}"
         result = {"id": str(identifier), "url": url, "watermarked": True}
@@ -230,7 +230,8 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
     parallel_hits = os.environ.get('ARENA_PREVIEW_PARALLEL_HITS') == '1'
     reuse_previews = os.environ.get("ARENA_PREVIEW_REUSE", "1") == "1"
     warm_enabled = reuse_previews and os.environ.get('ARENA_PREVIEW_WARM', '0') == '1'
-    preview_cache = PreviewCache(storage, previews, max_entries=8192 if warm_enabled else 4096)
+    # A weekend within 48 hours has 8,640 blocks and 2,160 filmstrips.
+    preview_cache = PreviewCache(storage, previews, max_entries=16384 if warm_enabled else 4096)
     filmstrips = Filmstrips(storage, previews, preview_cache)
     # Initialize the store only once per app, even on concurrent first requests.
     # The store opens a separate SQLite connection for each operation.
@@ -539,11 +540,12 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         encode(pieces)
 
     def preview_room(background):
-        # Warming is optional: it may drop expired files, never displace others.
+        # Warming is optional: it may displace expired files and those older
+        # than a day, never the recent ones.
         reserve = 512*1024**2 if background else 0
         if preview_capacity(previews, reserve_bytes=reserve):
             return True
-        if not preview_cache.reclaim(preview_budget() - reserve, expired_only=background):
+        if not preview_cache.reclaim(preview_budget() - reserve, background=background):
             return False
         return preview_capacity(previews, reserve_bytes=reserve)
 
@@ -647,12 +649,15 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         if ranges[0][1] - ranges[0][0] > timedelta(seconds=60):
             raise HTTPException(422, 'Preview is limited to 60 seconds in this prototype.')
         try:
-            identifier, generated = prepare_preview(court, segments, ranges, still=still,
-                                                    abandoned=connection.scope.get(ABANDONED))
+            abandoned = connection.scope.get(ABANDONED)
+            identifier, generated = prepare_preview(court, segments, ranges, still=still, abandoned=abandoned)
             if not still:
                 usage.add('preview_misses' if generated else 'preview_hits')
-            # What already left the public window never goes to R2 again.
-            if cloud is not None and not still and ranges[0][0] >= cutoff():
+            # What already left the public window never goes to R2 again. Nobody
+            # downloads what an absent visitor asked for: the finished block stays
+            # here, and whoever opens it next, or is waiting for it, sends it.
+            gone = abandoned is not None and abandoned.is_set()
+            if cloud is not None and not still and not gone and ranges[0][0] >= cutoff():
                 path = previews/f"{identifier}.mp4"
                 if not cloud.publish_preview(identifier, path, ranges[0][0], demand=True):
                     preview_uploads.offer(identifier, path, ranges[0][0], demand=True)

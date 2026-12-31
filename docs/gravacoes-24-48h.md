@@ -1,18 +1,18 @@
 # Gravações entre 24 e 48 horas
 
-Levantamento de 31/12/2026. A última seção traz uma proposta que **ainda não foi implementada** e depende de decisão.
+Levantamento de 31/12/2026, atualizado com o cache local de 48 h aprovado no mesmo dia.
 
 ## Como funciona hoje
 
 | Item | Comportamento | Conferido por |
 |---|---|---|
 | Vídeo original | Fica no servidor por 7 dias. Entre 24 e 48 h está sempre disponível para gerar prévias e exportar. | `storage_manager.py` |
-| Prévia no servidor | Vale 24 h **desde que foi gerada**, não desde a gravação. A prévia preparada durante o jogo vence, portanto, quando a gravação completa 24 h. | `test_local_preview_is_reused_for_a_day_after_it_was_made` |
-| Primeiro acesso após 24 h | O bloco de 30 s é gerado de novo a partir do original, só quando alguém o abre. Nada é preparado com antecedência. | `idades.py` |
-| Acessos seguintes | Usam o mesmo arquivo por mais 24 h, para qualquer visitante. | `test_many_visitors_of_an_old_block_encode_and_upload_it_once` |
+| Prévia no servidor | Vale 48 h **desde que foi gerada**, não desde a gravação. A prévia preparada durante o jogo vale, portanto, enquanto a gravação está no site, se houver espaço. | `test_local_preview_is_reused_for_two_days_after_it_was_made` |
+| Primeiro acesso após 24 h | Usa a prévia já guardada. Se ela não existir mais, o bloco de 30 s é gerado de novo a partir do original, só quando alguém o abre. | `idades.py` |
+| Acessos seguintes | Usam o mesmo arquivo, para qualquer visitante, por até 48 h desde a geração. | `test_many_visitors_of_an_old_block_encode_and_upload_it_once` |
 | R2 até 24 h | O objeto é apagado quando a gravação completa 24 h. | `test_hot_cold_reuse_and_cap` |
 | R2 de 24 a 48 h | O bloco aberto é enviado na hora e fica 15 minutos, nunca além das 48 h. Um novo acesso depois disso envia outra vez o arquivo local, sem gerar de novo. | `test_old_blocks_leave_r2_after_fifteen_minutes_and_reuse_the_local_file` |
-| Miniaturas | Mesma regra da prévia local: geradas uma vez, guardadas 24 h. Não vão ao R2. | `test_filmstrips.py` |
+| Miniaturas | Mesma regra da prévia local: geradas uma vez, guardadas 48 h. Não vão ao R2. | `test_filmstrips.py` |
 | Pedidos simultâneos iguais | Uma geração e um envio, qualquer que seja o número de pessoas. | mesmo teste, com 8 ao mesmo tempo |
 
 ### O R2 pode crescer sem controle?
@@ -71,10 +71,13 @@ Limites conhecidos:
 
 Testes: `tests/test_old_recordings.py` (expiração, renovação, outra quadra, outra hora, passe falsificado ou danificado, passe de outro servidor), `editPass.test.mjs`, `antigas.py` (navegador) e `idades.py`.
 
-## Proposta para decisão
+## Cache local de 48 horas
 
-### Guardar as prévias locais por 48 horas
+Aprovado em 31/12/2026. Antes, toda gravação que passava de 24 h precisava ser gerada de novo no primeiro acesso.
 
-Hoje toda gravação que passa de 24 h precisa ser gerada de novo no primeiro acesso, embora o arquivo tenha existido até pouco antes. Guardar a prévia local até a gravação completar 48 h eliminaria essa espera e esse processamento. No pior fim de semana seriam cerca de 17 GB, contra os 19,3 GB já configurados para esse cache (`ARENA_PREVIEW_CACHE_MAX_MIB=18432`); se faltar espaço, as menos usadas já são descartadas. O R2 não mudaria.
-
-É uma mudança de retenção, por isso não foi feita. Recomendo aprovar depois de confirmar o espaço livre no disco da arena.
+- **Espaço:** um fim de semana inteiro tem 8.640 blocos de cerca de 1,9 MB, por volta de 17 GB, contra os 19,3 GB de `ARENA_PREVIEW_CACHE_MAX_MIB=18432`. O orçamento não mudou. Sem essa variável, o padrão é 2 GB, e o cache guarda bem menos que 48 h.
+- **Quando falta espaço**, saem nesta ordem: prévias vencidas, as com mais de 24 h e, só para atender um visitante, as recentes menos usadas. As usadas nos últimos 15 minutos nunca saem. O segundo dia, portanto, não tira lugar do dia atual nem interrompe a preparação antecipada.
+- **Disco com menos de 10 GB livres:** as prévias com mais de 24 h são descartadas, mesmo com o orçamento folgado.
+- **Entre limpezas:** a manutenção diária apaga as vencidas. Se o limite for atingido antes dela, a própria API libera espaço.
+- **Índice de reaproveitamento:** passou de 8.192 para 16.384 itens; com o valor antigo, parte do fim de semana ficaria em disco sem poder ser reutilizada.
+- **O R2 não mudou:** o objeto quente sai quando a gravação completa 24 h; depois disso, só sob demanda, por 15 minutos. A prévia antiga guardada aqui não é reenviada por conta própria. Os endereços assinados continuam limitados a 24 h.

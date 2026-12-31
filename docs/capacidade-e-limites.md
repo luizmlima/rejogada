@@ -30,6 +30,8 @@ No navegador, cada pessoa tem no máximo um bloco e uma tira de miniaturas em an
 
 ## Requisições por operação
 
+Medido até o commit `61915a3`. Depois dele, a alça fora do trecho carregado só pede vídeo ao ser solta, e saltos seguidos em menos de 0,3 s pedem apenas o último ponto; a contagem precisa ser refeita com `requisicoes.py`.
+
 Um visitante com celular emulado, servidor sem nada preparado (`infrastructure/playwright/requisicoes.py`). Entre parênteses, a referência `12f6a5e` quando difere.
 
 | Operação | Pedidos leves e outros | Blocos de vídeo | Miniaturas |
@@ -95,6 +97,7 @@ Sem aumentar vaga, processamento ou banda:
 - **A página espera o tempo da fila**, por até 2 minutos, com intervalos crescentes e sorteados, e avisa: "Muita gente assistindo agora. Seu vídeo abre em instantes, sem precisar tocar."
 - **Quem chegou antes é atendido antes.** A ordem não era garantida.
 - **Quem saiu libera o lugar** e o servidor não processa vídeo para ele. Um bloco que já começou é concluído, porque serve ao próximo.
+- **Pedido que perdeu a utilidade é cancelado pela página**: trocar de quadra, horário ou ponto, soltar a alça em outro lugar ou sair. Na fila, some; já em codificação, o arquivo é concluído e guardado, mas não é enviado ao R2 até alguém presente pedir.
 - A preparação antecipada continua cedendo a vez a quem está esperando.
 
 | 16 pessoas, 16 trechos de 36 h, nada preparado (nuvem) | Antes | Depois |
