@@ -44,6 +44,7 @@ fi
 .venv/bin/python -c 'import playwright' 2>/dev/null || uv pip install --python .venv/bin/python playwright==1.57.0
 .venv/bin/python -m playwright install chromium
 [[ -d frontend/node_modules ]] || (cd frontend && npm ci)
+(cd frontend && npm run build)  # dist/ is not versioned; the comparison builds its own copies
 
 units=()
 for unit in arena-api arena-admin arena-recorder arena-maintenance; do
