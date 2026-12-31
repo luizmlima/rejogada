@@ -223,6 +223,38 @@ Com pouco tempo, faça `preparo` e `comercial`. `--navegador` é opcional, mas t
 - `comercial/trabalho.md` e `extremo/trabalho.md`: quem terminou, recusas, prévias e compras por minuto.
 - **Aceitar** uma opção se ela melhorar o próprio grupo, sem câmera parada, sem erro novo e sem atrasar a compra p95 em mais de 5%. É uma rodada só: diferença pequena é inconclusiva.
 
+### Bateria dirigida (`--bateria`)
+
+Um comando, uma senha de sudo no começo, cerca de 2h30. Compara a versão anterior às otimizações (`97d7723`) com a final (`0296e77` com todas as opções). Exige 120 minutos até o prazo. Use os navegadores no notebook, com o túnel descrito acima.
+
+```bash
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --bateria --allow-interrupt --navegador ws://127.0.0.1:3333/ --manutencao-excepcional AAAA-MM-DD --arena-fechada --devolver-ate 23:45
+```
+
+`--arena-fechada` faz a verificação ignorar **somente** o horário habitual, só nesta execução. Câmera gravando, vídeo escrito há menos de 2 minutos, pedido aberto ou pago e download no prazo de 2 horas continuam impedindo o início. Nenhum horário da arena muda.
+
+Antes de parar qualquer serviço, o script confere se o Chromium abre no notebook, se a porta do túnel não aceita conexões de fora e se o túnel passa pelo menos 45 Mbps.
+
+**Ordem.** Primeiro, tudo uma vez; depois, as repetições que couberem. O que não couber aparece no relatório.
+
+| Etapa | O que mede | Estimativa por passagem |
+|---|---|---:|
+| `16-frio` | 16 pessoas, nada preparado, 30 compras por hora; até 3 rodadas | 18 min |
+| `16-preparado` | 16 pessoas, a hora inteira pronta; até 2 | 10 min |
+| `preparo` | preparo das 48 h: um bloco e par; visitantes e compras no meio; uma e duas prévias simultâneas; limite de disco; envios ao R2 | 20 min |
+| `16-extremo` | 16 pessoas, nada preparado, 8 compras por minuto; até 2 | 20 min |
+| `capacidade` | custo por operação com VAAPI, 3 rodadas | 6 min |
+| `recuperacao` | sobe para 4, 8 e 16 pessoas, esvazia e observa 2 minutos | 11 min |
+| `16-parcial` | 16 pessoas, metade dos minutos pronta (cenário comercial); até 2 | 15 min |
+| `banda` | teto de 28 + 8 Mbps, justiça e monopólio | 6 min |
+| `8-frio` | controle; até 2 | 14 min |
+
+`--duracao 180` deixa caber mais repetições, se o prazo permitir. Se o prazo chegar, a etapa em andamento é encerrada, os serviços voltam e o relatório sai com o que terminou.
+
+**Comparação justa.** Mesmo roteiro, mesmos trechos e compras nos mesmos instantes nas duas versões. O cache de cada rodada é classificado pelo que aconteceu: só é "totalmente preparado" se nenhum pedido gerou bloco nem esperou outro ser gerado.
+
+**Resultado:** `relatorio-final.md`, dentro do arquivo `.tar.gz` indicado no fim. As limitações da metodologia estão no próprio relatório.
+
 ### Energia: ler antes de mudar
 
 Só leitura, com os serviços ativos:

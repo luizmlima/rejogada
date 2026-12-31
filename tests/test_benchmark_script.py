@@ -49,7 +49,7 @@ def arena(tmp_path):
     for unit in UNITS:
         (state / 'ativos' / unit).touch()
     python = root / '.venv' / 'bin' / 'python'
-    python.write_text('#!/bin/bash\ncase $1 in *ocioso.py) echo ocioso >>"$STATE/chamadas"; [ -e "$STATE/ocupada" ] && exit 3; [ -e "$STATE/pedido-chega" ] && [ ! -e "$STATE/ativos/arena-api" ] && exit 3; echo 17:00; exit 0;; infrastructure/*) ;; *) exit 0;; esac\necho "$*" >>"$STATE/comandos"\ntouch "$STATE/etapa"\n'
+    python.write_text('#!/bin/bash\ncase $1 in *ocioso.py) echo ocioso >>"$STATE/chamadas"; [ -e "$STATE/ocupada" ] && exit 3; [ -e "$STATE/horario" ] && [[ $* != *--arena-fechada* ]] && exit 3; [ -e "$STATE/pedido-chega" ] && [ ! -e "$STATE/ativos/arena-api" ] && exit 3; echo 17:00; exit 0;; *navegador.py) echo "$*" >>"$STATE/comandos"; [ ! -e "$STATE/sem-notebook" ]; exit;; *relatorio-*) echo "$*" >>"$STATE/comandos"; exit 0;; infrastructure/*) ;; *) exit 0;; esac\necho "$*" >>"$STATE/comandos"\ntouch "$STATE/etapa"\n'
                       'echo $$ >"$STATE/pid"\n[ -e "$STATE/etapa-surda" ] && trap "" TERM INT HUP\n[ -e "$STATE/etapa-falha" ] && exit 1\n[ -e "$STATE/etapa-longa" ] && exec /bin/sleep 30\nexit 0\n')
     python.chmod(0o755)
     for name, text in STUBS.items():
@@ -241,6 +241,54 @@ def test_the_exceptional_maintenance_refuses_without_stopping_anything(arena, mo
     assert process.returncode in (1, 2) and reason in output, output
     calls = state / 'chamadas'
     assert active(state) == UNITS and (not calls.exists() or 'stop' not in calls.read_text())
+
+
+BATTERY = ('--bateria', '--navegador', 'ws://127.0.0.1:8554/', *TODAY, '--arena-fechada')
+
+
+def battery(arena, moment, limit, *more, flags=('horario',), mode=BATTERY):
+    state, start = arena
+    (state / 'agora').write_text(moment + ' 4 2026-12-31\n')
+    process = start(*flags, mode=(*mode, '--devolver-ate', limit, *more))
+    return state, process, process.communicate(timeout=60)[0]
+
+
+def test_a_closed_arena_runs_the_battery_during_its_usual_hours(arena):
+    state, process, output = battery(arena, '20 45', '23:45')
+    assert process.returncode == 0 and 'Nada será gravado entre 17:00' in output, output
+    commands = (state / 'comandos').read_text().splitlines()
+    assert 'verificar-navegador.py' in commands[0] and 'relatorio-bateria.py' in commands[-1]
+    loads = [c for c in commands if '--orders ' in c]
+    assert [sum(text in c for c in loads) for text in ('--users 16 --cache frio --rounds 1 --orders 3', '--cache preparado', '--cache parcial', '--orders 40', '--users 8')] == [3, 2, 2, 2, 2]
+    assert all('anterior=97d7723' in c and 'final=0296e77' in c and '--browser ws://127.0.0.1:8554/' in c for c in loads)
+    assert [sum(n in c for c in commands) for n in ('medir-capacidade', 'medir-preparo', 'medir-banda', '--overload')] == [1] * 4
+    assert active(state) == UNITS
+
+
+def test_the_battery_only_starts_what_fits(arena):
+    # In 15 minutes: the shorter loads and stages, never the longest one.
+    state, process, output = battery(arena, '20 45', '23:45', '--duracao', '15')
+    assert process.returncode == 0 and 'NÃO COUBE' in output, output
+    assert '--orders 40' not in (state / 'comandos').read_text() and 'medir-capacidade' in (state / 'comandos').read_text()
+
+
+@pytest.mark.parametrize('moment, limit, mode, flags, reason', [
+    ('20 45', '23:45', [m for m in BATTERY if m != '--arena-fechada'], ('horario',), 'em uso'),  # not declared closed
+    ('20 45', '23:45', BATTERY, ('horario', 'ocupada'), 'em uso'),  # recording or order in progress
+    ('20 45', '23:51', BATTERY, ('horario',), 'use no máximo 23:50'),
+    ('22 00', '23:45', BATTERY, ('horario',), 'pelo menos 120 minutos'),
+    ('20 45', '23:45', BATTERY, ('horario', 'sem-notebook'), 'navegador remoto não serve')])
+def test_the_battery_refuses_without_stopping_anything(arena, moment, limit, mode, flags, reason):
+    state, process, output = battery(arena, moment, limit, flags=flags, mode=mode)
+    assert process.returncode == 1 and reason in output, output
+    calls = state / 'chamadas'
+    assert active(state) == UNITS and 'stop' not in calls.read_text()
+
+
+def test_the_battery_keeps_partial_results_at_the_deadline(arena):
+    state, process, output = battery(arena, '20 45', '23:45', flags=('horario', 'prazo-curto', 'etapa-longa'))
+    assert process.returncode == 143 and 'Relatório para enviar' in output, output
+    assert 'relatorio-bateria.py' in (state / 'comandos').read_text() and active(state) == UNITS
 
 
 def test_an_order_that_arrives_while_stopping_brings_the_services_back(arena):

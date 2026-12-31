@@ -22,9 +22,14 @@ Uso: bash infrastructure/scripts/benchmark-comparativo.sh [opções]
                       extremo: 16 pessoas e compras sem parar (35 min)
                       pronto: 16 pessoas com os blocos já preparados (10 min)
   --otimizacoes       as cinco etapas acima, nesta ordem (estimativa: 90 min)
+  --bateria           bateria física dirigida: capacidade, preparo das 48 h, banda, 8 e 16
+                      pessoas com cache frio, parcial e preparado, extremo e recuperação;
+                      a versão anterior contra a final. Mede tudo uma vez e repete o mais
+                      importante enquanto couber (precisa de 120 min até o prazo)
+  --duracao MIN       com --bateria: nenhuma etapa começa se não couber neste tempo (padrão 150)
   --navegador ws://127.0.0.1:PORTA
                       navegadores em outra máquina, por túnel SSH (só comercial,
-                      extremo, pronto e --otimizacoes): o servidor deixa de medir o próprio teste
+                      extremo, pronto, --otimizacoes e --bateria): o servidor deixa de medir o próprio teste
   --condensado        pendências de b e c em uma rodada, repetindo só o que ficar fora das
                       metas ou inconclusivo (estimativa: 60 a 75 min; no máximo 2 h)
   --manutencao-excepcional AAAA-MM-DD
@@ -43,12 +48,14 @@ Uso: bash infrastructure/scripts/benchmark-comparativo.sh [opções]
 T
     exit 2
 }
-quick=0 cold=0 condensed=0 improvements=0 step= interrupt=0 r2=0 encoder=vaapi limit= exceptional= closed=0 storage= browser=
+quick=0 cold=0 condensed=0 improvements=0 battery=0 length= step= interrupt=0 r2=0 encoder=vaapi limit= exceptional= closed=0 storage= browser=
 while (($#)); do
     case $1 in
         --devolver-ate) shift; limit=${1:-} ;;
         --etapa) shift; step=${1:-}; [[ $step =~ ^(a|b|c|capacidade|preparo|comercial|extremo|pronto)$ ]] || usage ;;
         --otimizacoes) improvements=1 ;;
+        --bateria) battery=1 ;;
+        --duracao) shift; length=${1:-}; [[ $length =~ ^[1-9][0-9]{1,2}$ ]] || usage ;;
         --navegador) shift; browser=${1:-}; [[ $browser =~ ^ws://127\.0\.0\.1:[0-9]{2,5}/?$ ]] || usage ;;
         --manutencao-excepcional) shift; exceptional=${1:-}; [[ $exceptional =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || usage ;;
         --condensado) condensed=1 ;; --arena-fechada) closed=1 ;;
@@ -61,11 +68,13 @@ done
 [[ $exceptional ]] || ((closed == 0)) || usage
 limit=${limit:-14:00}
 [[ $limit =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || usage
-((quick + cold + condensed + improvements < 2 && cold + condensed + r2 < 2)) || usage
-[[ -z $step ]] || ((quick + cold + condensed + improvements + r2 == 0)) || usage
-((improvements + r2 < 2)) || usage
+((quick + cold + condensed + improvements + battery < 2 && cold + condensed + r2 < 2)) || usage
+[[ -z $step ]] || ((quick + cold + condensed + improvements + battery + r2 == 0)) || usage
+((improvements + battery + r2 < 2)) || usage
+[[ -z $length ]] || ((battery)) || usage
+length=${length:-150}
 fail() { echo "ERRO: $*" >&2; exit 1; }
-[[ -z $browser || $step =~ ^(comercial|extremo|pronto)$ ]] || ((improvements)) || usage
+[[ -z $browser || $step =~ ^(comercial|extremo|pronto)$ ]] || ((improvements + battery)) || usage
 [[ $EUID != 0 ]] || fail 'execute com a conta normal; sudo só é pedido se for preciso parar serviços.'
 [[ $(uname -s) == Linux ]] || fail 'somente Linux.'
 for tool in git ffmpeg ffprobe npm tar flock pgrep; do command -v "$tool" >/dev/null || fail "falta o programa $tool."; done
@@ -99,7 +108,7 @@ if ((${#units[@]})) && ! ((interrupt)); then
 fi
 
 # Read-only. Prints the opening time of today; fails if anything is in progress.
-idle() { .venv/bin/python infrastructure/scripts/verificar-ocioso.py --storage "$storage"; }
+idle() { .venv/bin/python infrastructure/scripts/verificar-ocioso.py --storage "$storage" $( ((closed)) && echo --arena-fechada); }
 # The services must be back before the arena opens (17h on weekdays, 15h on weekends).
 # The daily maintenance also needs them: it accepts to run until 15 minutes before.
 deadline=0
@@ -113,15 +122,17 @@ if ((${#units[@]})); then
         opening=$(idle) || fail 'a arena está em uso ou não foi possível conferir; nada foi parado.'
         opens=$((10#${opening%:*} * 60 + 10#${opening#*:}))
         latest=$((opens - 15))
-        if ((closed || now >= opens)); then latest=$((23 * 60 + 30)); fi
+        # Closed today: only midnight is the limit, because the authorization is for today.
+        if ((closed)); then latest=$((23 * 60 + 50)); fi
         echo "Manutenção excepcional, somente para esta execução ($today)."
-        if ((until > opens && now < opens)); then echo "ATENÇÃO: a abertura configurada é $opening. Nada será gravado entre $opening e a volta dos serviços."; fi
+        if ((until > opens)); then echo "ATENÇÃO: a abertura configurada é $opening. Nada será gravado entre $opening e a volta dos serviços."; fi
     fi
     ((until <= latest)) || fail "--devolver-ate $limit é tarde demais para hoje; use no máximo $(printf '%02d:%02d' $((latest / 60)) $((latest % 60)))."
     ((now >= 15)) || fail 'aguarde 00:15, para a gravação da noite terminar.'
     ((until - now >= 30)) || fail "faltam menos de 30 minutos para $limit, quando os serviços precisam voltar. Execute depois de 00:15."
     ((!condensed || until - now >= 75)) || fail "a bateria condensada precisa de pelo menos 75 minutos até $limit; nada foi parado."
     ((!improvements || until - now >= 100)) || fail "a sequência de otimizações precisa de pelo menos 100 minutos até $limit; nada foi parado. Rode etapas separadas com --etapa."
+    ((!battery || until - now >= 120)) || fail "a bateria precisa de pelo menos 120 minutos até $limit; nada foi parado."
     deadline=$((EPOCHSECONDS + (until - now) * 60))
     echo "Serviços parados no máximo até $limit (horário da arena); às $limit o teste é encerrado, mesmo incompleto."
 fi
@@ -130,7 +141,8 @@ fi
 # that the guardian, which is already root, brings the services back.
 if ((${#units[@]})); then sudo -v || fail 'sudo não autorizado; nada foi parado.'; fi
 .venv/bin/python -c 'import playwright' 2>/dev/null || uv pip install --python .venv/bin/python playwright==1.57.0
-.venv/bin/python -m playwright install chromium
+# With remote browsers, none is needed here.
+[[ $browser ]] || .venv/bin/python -m playwright install chromium
 [[ -d frontend/node_modules ]] || (cd frontend && npm ci)
 (cd frontend && npm run build)  # dist/ is not versioned; the comparison builds its own copies
 
@@ -142,6 +154,10 @@ mkdir "$out/tmp"
 export TMPDIR=$out/tmp
 status=$out/etapas.tsv
 printf 'etapa\tresultado\tsegundos\n' >"$status"
+if ((battery)) && [[ $browser ]]; then
+    .venv/bin/python infrastructure/scripts/verificar-navegador.py --browser "$browser" --report "$out/navegador.json" 9>&- ||
+        fail 'o navegador remoto não serve para a medição (veja acima); nada foi parado.'
+fi
 stopped=0 running=
 # Arguments: pid of this script, file that announces a normal end, file that proves
 # the guardian runs, deadline (epoch seconds), services.
@@ -187,7 +203,7 @@ finish() {
             systemctl is-active --quiet "$unit" || { echo "ATENÇÃO: $unit não voltou; execute: sudo systemctl start $unit" >&2; rc=1; }
         done
     fi
-    if ((condensed)); then
+    if ((condensed + battery)); then
         {
             printf 'serviço\tantes\tdepois\n'
             for unit in arena-api arena-admin arena-recorder arena-maintenance; do
@@ -195,7 +211,7 @@ finish() {
             done
         } >"$out/servicos.tsv"
         # The services are already back: the report never delays them.
-        .venv/bin/python infrastructure/scripts/relatorio-condensado.py "$out" || ((rc)) || rc=1
+        .venv/bin/python infrastructure/scripts/relatorio-$( ((battery)) && echo bateria || echo condensado).py "$out" || ((rc)) || rc=1
     fi
     # Curated reports only: no video, no raw logs.
     (cd "$out" && find . -type f \( -name '*.md' -o -name '*.json' -o -name '*.tsv' -o -name '*.txt' \) ! -path './tmp/*' ! -path '*/logs/*' -print0 | tar --null -czf "$report" -T -)
@@ -249,7 +265,7 @@ stage() {
     if ((rc == 130 || rc == 143)); then exit "$rc"; fi
     if ((rc)); then failures=1; fi
     printf '%s\t%s\t%s\n' "$name" "$([[ $rc == 0 ]] && echo OK || echo "REVISAR ($rc)")" "$((SECONDS - begun))" >>"$status"
-    sleep $((quick || condensed || improvements || ${#step} ? 5 : 60))
+    sleep $((quick || condensed || improvements || battery || ${#step} ? 5 : 60))
 }
 compare=infrastructure/playwright/comparativo.py
 ages=infrastructure/playwright/idades.py
@@ -301,6 +317,52 @@ optimization() {
         cat "$out/$1/trabalho.md"
     fi
 }
+if ((battery)); then
+    # The approved bandwidth: 28 Mbps, or 36 while R2 sends nothing (here there is no R2).
+    final=final=$improved,$second,ARENA_PREVIEW_PAIR=1,ARENA_PREVIEW_BACKLOG=1,ARENA_MEDIA_TOTAL_MBPS=28,ARENA_MEDIA_PREVIEW_MBPS=36,ARENA_MEDIA_DOWNLOAD_MBPS=36,ARENA_MEDIA_BORROW_R2=1
+    both=(--version anterior=97d7723 --version "$final")
+    finish_by=$((EPOCHSECONDS + length * 60))
+    if ((deadline && deadline - 240 < finish_by)); then finish_by=$((deadline - 240)); fi
+    declare -A cost=([capacidade]=330 [preparo]=1200 [banda]=360 [8-frio]=850 [16-frio]=1070 [16-parcial]=890 [16-preparado]=610 [16-extremo]=1190 [recuperacao]=680)
+    # A stage only begins if it should end in time; its first round corrects the estimate.
+    fit() {
+        local name=$1 round=${2:-} begun=$SECONDS; shift 2
+        if ((EPOCHSECONDS + cost[$name] > finish_by)); then
+            printf '%s\tNÃO COUBE NO TEMPO\t0\n' "$name${round:+-r$round}" >>"$status"
+            return 0
+        fi
+        stage "$name${round:+-r$round}" "$@" ${round:+--round "$round"}
+        cost[$name]=$(((SECONDS - begun) * 21 / 20))
+    }
+    hourly=(--orders-every 120)  # 30 purchases an hour
+    visit() {
+        case $1 in
+        8-frio) fit "$1" "$2" "$compare" "${scope[@]}" "${both[@]}" --users 8 --cache frio --rounds 1 --orders 3 "${hourly[@]}" --pause 10 ;;
+        16-frio) fit "$1" "$2" "$compare" "${scope[@]}" "${both[@]}" --users 16 --cache frio --rounds 1 --orders 3 "${hourly[@]}" --pause 10 ;;
+        16-parcial) fit "$1" "$2" "$compare" "${scope[@]}" "${both[@]}" --users 16 --cache parcial --rounds 1 --orders 3 "${hourly[@]}" --pause 10 ;;
+        16-preparado) fit "$1" "$2" "$compare" "${scope[@]}" "${both[@]}" --users 16 --cache preparado --rounds 1 --orders 2 "${hourly[@]}" --pause 10 ;;
+        # 8 a minute for 5 minutes. Not downloaded: 26 Mbps of downloads would measure the band.
+        16-extremo) fit "$1" "$2" "$compare" "${scope[@]}" "${both[@]}" --users 16 --cache frio --rounds 1 --orders 40 --orders-every 7.5 --no-download --pause 10 ;;
+        esac
+    }
+    # Everything once, what matters most first; then the repetitions, while they fit.
+    visit 16-frio 1
+    visit 16-preparado 1
+    fit preparo '' infrastructure/scripts/medir-preparo.py --encoder "$encoder" --version "$improved"
+    visit 16-extremo 1
+    fit capacidade '' infrastructure/scripts/medir-capacidade.py --encoder "$encoder"
+    fit recuperacao '' "$compare" "${scope[@]}" --version "$final" --overload --rounds 1 --cache frio --pause 5
+    visit 16-parcial 1
+    fit banda '' infrastructure/scripts/medir-banda.py --encoder "$encoder" --version "$improved"
+    visit 8-frio 1
+    visit 16-frio 2
+    visit 16-preparado 2
+    visit 16-extremo 2
+    visit 16-parcial 2
+    visit 16-frio 3
+    visit 8-frio 2
+    exit "$failures"
+fi
 if ((improvements)); then
     for name in capacidade preparo comercial extremo pronto; do optimization "$name"; done
     exit "$failures"

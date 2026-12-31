@@ -4,10 +4,13 @@
 Exit 0: idle. Exit 3: recording or orders in progress. Anything unreadable also
 fails, because it cannot prove that stopping the services harms nobody. Only counts
 are shown: no identifier, address or payment data is selected from the database.
+
+--arena-fechada: the operator states that the arena does not open today. Only the usual
+opening hours stop counting; recordings and orders in progress are refused as always.
 """
 import argparse
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 import sqlite3
 import sys
@@ -19,14 +22,26 @@ from recorder.health import read_health
 from recorder.settings import load_settings
 
 
-def activity(storage, now):
+WRITING_SECONDS = 120  # a file closes every minute
+
+
+def being_written(storage, now):
+    """Courts with a video written a moment ago, whatever the recorder reports."""
+    days = {(now - timedelta(days=n)).date().isoformat() for n in (0, 1)}
+    return {path.parts[-4] for day in days for path in (storage / 'recordings').glob(f'*/{day}/*/*.ts')
+            if 0 <= now.timestamp() - path.stat().st_mtime < WRITING_SECONDS}
+
+
+def activity(storage, now, closed=False):
     """(opening of today, reasons not to stop)."""
     settings = load_settings(storage)
     reasons = []
     recording = sum(state == 'recording' for state in read_health(storage, now).values())
     if recording:
         reasons.append(f'{recording} câmera(s) gravando')
-    elif settings.includes(now):
+    elif writing := being_written(storage, now):
+        reasons.append(f'{len(writing)} quadra(s) com vídeo escrito há menos de 2 minutos')
+    elif settings.includes(now) and not closed:
         reasons.append('horário de gravação da arena')
     with closing(sqlite3.connect((storage / 'database' / 'orders.sqlite3').as_uri() + '?mode=ro', uri=True, timeout=5)) as db:
         rows = db.execute("SELECT status, ready_at, created_at, payment_hold FROM orders WHERE status IN ('pending_payment','paid','processing','ready')").fetchall()
@@ -45,9 +60,10 @@ def activity(storage, now):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--storage', type=Path, required=True)
+    parser.add_argument('--arena-fechada', action='store_true')
     args = parser.parse_args()
     try:
-        opening, reasons = activity(args.storage.resolve(strict=True), datetime.now(UTC))
+        opening, reasons = activity(args.storage.resolve(strict=True), datetime.now(UTC), args.arena_fechada)
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error) as error:
         print(f'Não foi possível confirmar que a arena está sem uso ({type(error).__name__}). Execute com a conta do serviço (arena).', file=sys.stderr)
         return 4

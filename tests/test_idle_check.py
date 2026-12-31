@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 import importlib.util
+import os
 from pathlib import Path
 
 import pytest
@@ -42,3 +43,27 @@ def test_recordings_in_progress_are_noticed(tmp_path):
 def test_an_unreadable_installation_is_not_idle(tmp_path, monkeypatch):
     monkeypatch.setattr('sys.argv', ['x', '--storage', str(tmp_path)])
     assert idle.main() == 4
+
+
+def test_a_closed_arena_ignores_only_the_opening_hours(tmp_path):
+    evening = AFTERNOON + timedelta(hours=4)
+    order(tmp_path, 'expired', timedelta(days=1))
+    assert idle.activity(tmp_path, evening)[1] == ['horário de gravação da arena']
+    assert idle.activity(tmp_path, evening, closed=True) == ('17:00', [])
+    # Without a heartbeat, the files themselves show a recording in progress.
+    video = tmp_path / 'recordings' / 'court02' / evening.date().isoformat() / 'sessao' / '000001.ts'
+    video.parent.mkdir(parents=True)
+    video.write_bytes(b'x')
+    os.utime(video, (evening.timestamp() - 30,) * 2)
+    assert idle.activity(tmp_path, evening, closed=True)[1] == ['1 quadra(s) com vídeo escrito há menos de 2 minutos']
+    os.utime(video, (evening.timestamp() - 600,) * 2)
+    publish(tmp_path, {'court01': 'recording'}, evening)
+    assert idle.activity(tmp_path, evening, closed=True)[1] == ['1 câmera(s) gravando']
+    publish(tmp_path, {'court01': 'reconnecting'}, evening)  # no camera installed
+    assert idle.activity(tmp_path, evening, closed=True)[1] == []
+
+
+@pytest.mark.parametrize('status, ready', [('paid', None), ('processing', None), ('ready', timedelta(hours=1))])
+def test_a_closed_arena_still_protects_orders(tmp_path, status, ready):
+    order(tmp_path, status, timedelta(hours=1), ready)
+    assert len(idle.activity(tmp_path, AFTERNOON, closed=True)[1]) == 1

@@ -43,7 +43,8 @@ O teto é aplicado ao conteúdo dos vídeos. Os cabeçalhos do túnel e retransm
 ## Limitações
 
 - O teto não dá prioridade a compras sobre prévias; divide por ordem de chegada. Uma reserva para compras seria mudança estrutural.
-- Não há limite por pessoa, só por transferência. O navegador pede um bloco de prévia de cada vez.
+- **Não há limite por pessoa, só por transferência.** O navegador pede um bloco de prévia de cada vez, mas quem abrir vários fluxos de propósito pode monopolizar: na API real, com clientes sintéticos, uma pessoa com 7 fluxos ocupou 7 das 8 vagas e recebeu 17 Mbps; das outras três, duas não receberam nada em 12 s. Os pagamentos e a página não são afetados. Um limite por pessoa é mudança funcional e aguarda decisão; o cuidado é que várias pessoas no Wi-Fi da arena aparecem com o mesmo endereço.
+- Medido do mesmo modo, os tetos foram respeitados: 35,4 Mbps com o R2 parado e 27,7 com ele enviando.
 - O servidor não detecta congestionamento do link. O editor reduz a busca antecipada quando o bloco demora a carregar, a fila cresce ou o celular pede economia de dados.
 
 ## Como medir e aplicar

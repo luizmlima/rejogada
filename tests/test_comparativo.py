@@ -83,3 +83,28 @@ def test_only_loads_past_a_target_or_inconclusive_are_repeated():
     rows = {'a': {(4, 'frio'): row()}, 'b': {(4, 'frio'): row(traffic=(1200,))}}
     assert comparativo.unsettled('a', 'b', rows, [], 'original') == {}
     assert len(comparativo.unsettled('a', 'b', rows, [], 'equivalente')[4, 'frio']) == 2
+
+
+def test_a_load_is_only_fully_prepared_if_nobody_waited_for_an_encode():
+    ask = lambda spent, total: {'tipo': 'pedido', 'status': 200, 'codificando_s': spent, 's': total, 'primeiro_s': total, 'bytes': 300}
+    trace = [[{'tipo': 'pedido', 'faixa': (n * 30, n * 30 + 30), 'estado': 'entregue'} for n in range(4)]]
+    seen = lambda *lines: comparativo.cache_seen({'servidor': {'http': comparativo.http_summary(list(lines))}, 'rastro': trace})['situacao']
+    ready = ask(0, .01)
+    assert seen(ready, ready, ready, ready) == 'totalmente preparado'
+    assert seen(ready, ready, ready, ask(0, 4)) == 'parcialmente preparado'  # waited for somebody else's
+    assert seen(ready, ready, ask(4, 9), ask(4, 5)) == 'parcialmente preparado'
+    assert seen(*[ask(4, 5)] * 4) == 'frio'
+    refused = {'tipo': 'pedido', 'status': 503, 'codificando_s': 0, 's': 0, 'primeiro_s': 0, 'bytes': 40}
+    assert comparativo.http_summary([ready, refused, refused])['respostas'] == {'pedido': {'200': 1, '503': 2}}
+
+
+def test_the_final_report_uses_whatever_was_finished(tmp_path):
+    spec = importlib.util.spec_from_file_location('bateria', Path(__file__).parents[1] / 'infrastructure' / 'scripts' / 'relatorio-bateria.py')
+    battery = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(battery)
+    (tmp_path / 'banda').mkdir()
+    (tmp_path / 'banda' / 'parcial.json').write_text('[]')
+    (tmp_path / '16-frio-r1').mkdir()  # interrupted before its first round ended
+    (tmp_path / 'etapas.tsv').write_text('etapa\tresultado\tsegundos\n16-frio-r2\tNÃO COUBE NO TEMPO\t0\n')
+    text = battery.report(tmp_path)
+    assert 'Interrompido; veja `banda/parcial.json`' in text and 'NÃO COUBE' in text and text.count('Não medido.') == 8
