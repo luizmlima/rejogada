@@ -161,6 +161,13 @@ def verified(data, reference, cents, provider_id=None, payment_id=None, *, live_
         if live_identity and statuses[:2] in (('failed','expired'), ('canceled','expired')):
             closed = (statuses[2:] in (('canceled','canceled'), ('canceled','expired'), ('failed','expired'))
                       and all(Decimal(str(v)) == 0 for v in (data.get('total_paid_amount','0'), p.get('paid_amount','0'))))
+        # Documented as final by the provider: a refused or expired transaction "will not
+        # be completed". Only without any money received, returned or disputed.
+        if live_identity and ((statuses[0], statuses[2]) == ('failed','failed')
+                              or statuses[2:] == ('expired','expired') and statuses[:2] in
+                              (('expired','expired'), ('failed','expired'), ('canceled','expired'))):
+            closed = (all(Decimal(str(v)) == 0 for v in (data.get('total_paid_amount','0'), p.get('paid_amount','0')))
+                      and not data['transactions'].get('refunds') and not data['transactions'].get('chargebacks'))
         state = 'approved' if approved else 'pending' if waiting else 'closed' if closed else 'review'
         qr, image = None, None
         if waiting:
@@ -180,6 +187,16 @@ def verified(data, reference, cents, provider_id=None, payment_id=None, *, live_
         return oid, pid, state, qr, image
     except (KeyError, TypeError, ValueError, InvalidOperation, AttributeError):
         raise PixError('Provider response could not be verified') from None
+
+
+def provider_status(data):
+    """The four provider states, safe to show: plain lowercase words, nothing else."""
+    try:
+        payment = data['transactions']['payments'][0]
+        values = (data['status'], data['status_detail'], payment['status'], payment['status_detail'])
+    except (KeyError, TypeError, IndexError):
+        return ('?',) * 4
+    return tuple(v if isinstance(v, str) and re.fullmatch(r'[a-z_]{1,60}', v) else '?' for v in values)
 
 
 def verified_full_refund(data, reference, cents, provider_id, payment_id, *, live_identity=None):
@@ -420,7 +437,12 @@ class PixService:
 
     def check(self, row):
         try:
-            state = self.apply(row['order_id'], self.provider.get(row['provider_id']))
+            data = self.provider.get(row['provider_id'])
+            state = self.apply(row['order_id'], data)
+            if state == 'review':
+                # Verified, but not a state that releases the order: without this line
+                # it would be asked again every minute and nobody would know why.
+                LOG.warning('Pix kept in review for %s: %s', row['order_id'], '/'.join(provider_status(data)))
             if (state == 'pending' and self.expires(row) <= datetime.now(UTC)
                     and time.monotonic() >= self._cancel_retry.get(row['order_id'], 0)):
                 self._cancel_retry[row['order_id']] = time.monotonic() + 60
