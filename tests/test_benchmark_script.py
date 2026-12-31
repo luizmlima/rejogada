@@ -49,7 +49,7 @@ def arena(tmp_path):
     for unit in UNITS:
         (state / 'ativos' / unit).touch()
     python = root / '.venv' / 'bin' / 'python'
-    python.write_text('#!/bin/bash\ncase $1 in infrastructure/*) ;; *) exit 0;; esac\ntouch "$STATE/etapa"\n'
+    python.write_text('#!/bin/bash\ncase $1 in infrastructure/*) ;; *) exit 0;; esac\necho "$*" >>"$STATE/comandos"\ntouch "$STATE/etapa"\n'
                       'echo $$ >"$STATE/pid"\n[ -e "$STATE/etapa-surda" ] && trap "" TERM INT HUP\n[ -e "$STATE/etapa-falha" ] && exit 1\n[ -e "$STATE/etapa-longa" ] && exec /bin/sleep 30\nexit 0\n')
     python.chmod(0o755)
     for name, text in STUBS.items():
@@ -64,10 +64,10 @@ def arena(tmp_path):
         pass  # a MediaMTX is already there
     processes = []
 
-    def start(*flags):
+    def start(*flags, mode=('--rapido',)):
         for flag in flags:
             (state / flag).touch()
-        process = subprocess.Popen(['bash', str(root / 'infrastructure' / 'scripts' / SCRIPT.name), '--rapido', '--cpu', '--allow-interrupt'],
+        process = subprocess.Popen(['bash', str(root / 'infrastructure' / 'scripts' / SCRIPT.name), *mode, '--cpu', '--allow-interrupt'],
                                    env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
         processes.append(process)
         return process
@@ -162,3 +162,26 @@ def test_a_stage_that_ignores_signals_does_not_hold_the_services(arena, name):
 def test_the_guardian_survives_systemd_expansion():
     guardian = SCRIPT.read_text().split("guardian='", 1)[1].split("done'", 1)[0]
     assert not any(token in guardian for token in ('${', '$$', '%', "'"))
+
+
+@pytest.mark.parametrize('step, expected', [
+    ('a', ['alcas.py', 'homologar.py', 'medir-aceleracao.py', 'comparativo.py']),
+    ('b', ['cf07a7f', '--scenario equivalente']),
+    ('c', ['--users 4 8 16', 'idades.py'])])
+def test_each_step_runs_only_its_own_measurements(arena, step, expected):
+    state, start = arena
+    process = start(mode=('--etapa', step))
+    output = process.communicate(timeout=60)[0]
+    assert process.returncode == 0, output
+    commands = (state / 'comandos').read_text().splitlines()
+    assert len(commands) == {'a': 4, 'b': 2, 'c': 2}[step]
+    assert all(any(text in command for command in commands) for text in expected), commands
+    assert active(state) == UNITS
+
+
+@pytest.mark.parametrize('mode', [('--etapa', 'd'), ('--etapa',), ('--etapa', 'a', '--rapido')])
+def test_an_unknown_step_stops_nothing(arena, mode):
+    state, start = arena
+    process = start(mode=mode)
+    assert process.communicate(timeout=30)[0].startswith('Uso:') and process.returncode == 2
+    assert active(state) == UNITS

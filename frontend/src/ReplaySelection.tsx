@@ -32,14 +32,14 @@ export default function ReplaySelection({court,window:recording,range,cart,place
  const rangeRef=useRef(bounds),cuttingRef=useRef(cutting),requestRef=useRef(requestPreview);rangeRef.current=bounds;cuttingRef.current=cutting;requestRef.current=requestPreview;
  const [position,setPosition]=useState(0),[playing,setPlaying]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[loadedRanges,setLoadedRanges]=useState<number[][]>([]);
  const [dragging,setDragging]=useState<Which|null>(null),[crowded,setCrowded]=useState(false),[opened,setOpened]=useState(false);
- const controls=useRef<{toggle:()=>void;pause:()=>void;hold:()=>void;edit:(r:Range,which:Which,final:boolean)=>void;seek:(r:Range,n:number)=>void}>({toggle:()=>{},pause:()=>{},hold:()=>{},edit:()=>{},seek:()=>{}});
+ const controls=useRef<{toggle:()=>void;pause:()=>void;hold:()=>void;edit:(r:Range,which:Which,final:boolean,late?:boolean)=>void;seek:(r:Range,n:number)=>void}>({toggle:()=>{},pause:()=>{},hold:()=>{},edit:()=>{},seek:()=>{}});
  useEffect(()=>{
   const v=video.current!;
   let disposed=false,active=false,restart=true,initial=true,position=0,pending:AbortController|null=null;
   let source:MediaSource|null=null,buffer:SourceBuffer|null=null,mime='',url='',native=false,nativePage:Range|null=null;
   let frame=0,evicting=false,scheduled=false,loadMs=0;
   // Moment a handle asked for, and the block being loaded.
-  let aim:number|null=null,loading:Range|null=null,forHandle=false;
+  let aim:number|null=null,loading:Range|null=null,forHandle=false,receiving=false;
   // Repeated distant jumps: the first loads at once, the next ones only when they stop.
   let lastJump=-Infinity,settled=0,settling=0;
   const scrub=scrubSchedule();
@@ -50,11 +50,13 @@ export default function ReplaySelection({court,window:recording,range,cart,place
   const inMemory=(at:number)=>native?covers(nativePage,at):!!buffer&&bufferedIntervals(buffer.buffered).some(([a,b])=>a<=at+.04&&b>at);
   const replaceUrl=(next:string)=>{releaseVideo(v);if(url)URL.revokeObjectURL(url);url=next;if(next)v.src=next;};
   const positionNow=()=>native&&nativePage?nativePage.start+v.currentTime:v.currentTime;
-  function pause(){active=false;initial=false;v.pause();pending?.abort();setPlaying(false);setBusy(false);}
+  // A block already prepared and on its way is kept: whoever pauses to cut needs it next.
+  // One still waiting on the server is dropped, and nothing new is asked while paused.
+  function pause(drop=false){active=false;initial=false;v.pause();if(drop||!receiving||native)pending?.abort();setPlaying(false);setBusy(false);}
   function resetBuffer(){source=null;buffer=null;mime='';nativePage=null;evicting=false;replaceUrl('');setLoadedRanges([]);}
-  function close(){pause();scrub.clear();restart=true;resetBuffer();previewSession.release(owner.current);}
+  function close(){pause(true);scrub.clear();restart=true;resetBuffer();previewSession.release(owner.current);}
   function stopAtEnd(){const end=rangeRef.current.end;pause();restart=true;position=end;setPosition(end);if(native&&nativePage)v.currentTime=Math.min(v.duration||0,Math.max(0,end-nativePage.start));else if(source&&v.readyState)v.currentTime=end;}
-  function fail(e:unknown){if(disposed)return;pause();setError(friendlyError(e,'preview'));}
+  function fail(e:unknown){if(disposed)return;pause(true);setError(friendlyError(e,'preview'));}
   function schedule(){if(scheduled||disposed)return;scheduled=true;queueMicrotask(()=>{scheduled=false;void pump();});}
   async function append(data:ArrayBuffer,part:Range,signal:AbortSignal){
     const type=`video/mp4; codecs="${avcCodec(data)}"`;
@@ -82,7 +84,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     // Whole clock blocks for a handle: they are the ones already prepared and shared.
     const part=handle!==null?(inMemory(handle)?null:seekBlock({start:0,end:duration},handle)):nextEditorBlock(bounds,current,loaded,active,initial,editorBufferTarget(loadMs,saveData()));
     if(!part){initial=false;return;}
-    const controller=new AbortController();pending=controller;loading=part;forHandle=handle!==null;
+    const controller=new AbortController();pending=controller;receiving=false;loading=part;forHandle=handle!==null;
     const limit=setTimeout(()=>{if(pending===controller)fail(new Error('Tempo esgotado.'));},BLOCK_TIMEOUT_MS);
     const wasInitial=initial;initial=false;
     const started=performance.now(),onBusy=()=>{if(pending===controller)setCrowded(true);};
@@ -90,6 +92,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     try{
       const result=await requestRef.current(court,recording.start+part.start*1000,recording.start+part.end*1000,controller.signal,undefined,onBusy);
       async function read(path:string){const response=await fetchPreviewWithRetry(path,{signal:controller.signal,referrerPolicy:'no-referrer'},undefined,undefined,undefined,onBusy);if(!response.ok)throw new Error(`HTTP ${response.status}`);return response.arrayBuffer();}
+      receiving=true;
       let data:ArrayBuffer;
       try{data=await read(result.url);}catch(e){if(!result.local_url||controller.signal.aborted)throw e;data=await read(result.local_url);}
       if(controller.signal.aborted||disposed)return;
@@ -107,7 +110,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
       if(native&&v.readyState===0){nativePage=null;replaceUrl('');}
       if(!controller.signal.aborted&&!disposed)fail(e);
     }
-    finally{clearTimeout(limit);if(pending===controller){pending=null;loading=null;forHandle=false;if(!disposed){setBusy(false);setCrowded(false);if(active||initial)schedule();}}}
+    finally{clearTimeout(limit);if(pending===controller){pending=null;loading=null;forHandle=false;receiving=false;if(!disposed){setBusy(false);setCrowded(false);if(active||initial)schedule();}}}
   }
   function tick(){
     if(disposed)return;
@@ -137,13 +140,15 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     if(ready){v.currentTime=native&&nativePage?position-nativePage.start:position;restart=false;
      // Pausing before playback starts rejects play(): that is not a failure.
      void v.play().catch(e=>{if(active&&(e as Error)?.name!=='AbortError')fail(e);});}
-    // The block of a handle may not hold the beginning of the cut: that one goes first.
-    else if(forHandle&&pending&&!covers(loading,position))pending.abort();
+    // The block on its way may not hold the beginning of the cut: that one goes first.
+    else if(pending&&!covers(loading,position))pending.abort();
     schedule();
   }
   // A handle uses the same player: seek at once inside the loaded video, or load
   // one block when the finger leaves. It never starts playback.
-  function edit(next:Range,which:Which,final:boolean){
+  function edit(next:Range,which:Which,final:boolean,late=false){
+    // Released by the keyboard after a pause: playing or jumping meanwhile replaced it.
+    if(late&&scrub.target===null)return;
     if(active)pause();
     const target=scrubTarget(next,which),loaded=inMemory(target.at);
     if(settled){settled=0;initial=false;clearTimeout(settling);}  // the handle replaces a jump still waiting
@@ -152,7 +157,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     // The definitive point does not wait for a block it does not need, and
     // nobody else depends on it: the server finishes only what already started.
     if(loaded)setBusy(false);
-    if(final&&pending&&!covers(loading,target.at))pending.abort();
+    if(final&&pending){if(covers(loading,target.at)){if(!loaded)setBusy(true);}else if(forHandle||!loaded)pending.abort();}
     follow();
   }
   function show(at:number){v.currentTime=native&&nativePage?Math.max(0,at-nativePage.start):at;}
@@ -168,7 +173,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     const ready=native?nativePage&&at>=nativePage.start&&at<nativePage.end-.04:buffer&&bufferedIntervals(buffer.buffered).some(([a,b])=>a<=at+.04&&b>at+.04);
     if(ready){v.currentTime=native&&nativePage?at-nativePage.start:at;return;}
     // A distant jump discards the old MSE window, without touching the source recording.
-    resetBuffer();initial=true;
+    pending?.abort();resetBuffer();initial=true;
     const now=performance.now();settled=now-lastJump<JUMP_SETTLE_MS?now+JUMP_SETTLE_MS:0;lastJump=now;
     clearTimeout(settling);if(settled)settling=window.setTimeout(()=>{settled=0;schedule();},JUMP_SETTLE_MS);else schedule();
   }
@@ -213,7 +218,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
   {error&&<p className="error" role="alert">{error} Toque em reproduzir para tentar novamente.</p>}
   <div className="editorTransport"><button type="button" className="editorPlay" aria-label={playing?'Pausar':'Reproduzir'} onClick={()=>controls.current.toggle()}><Icon name={playing?'pause':'play'}/></button><strong>{time(position)}</strong>
    {cutting?<div className="selectionSummary" aria-live="polite"><span><strong>{elapsed(range.end-range.start)}</strong><small>{time(range.start)} – {time(range.end)}</small></span><b>{money(editorPriceCents(range,range.end-range.start===3600))}</b></div>:<span className="rate">R$ 5 por minuto</span>}</div>
-  <EditorTimeline duration={duration} range={range} saved={saved} position={position} buffered={loadedRanges} visible={visible} cutting={cutting} time={time} onDragging={setDragging} onSeek={navigate} onDragStart={()=>controls.current.hold()} onRange={change} onRelease={(r,which)=>controls.current.edit(r,which,true)}
+  <EditorTimeline duration={duration} range={range} saved={saved} position={position} buffered={loadedRanges} visible={visible} cutting={cutting} time={time} onDragging={setDragging} onSeek={navigate} onDragStart={()=>controls.current.hold()} onRange={change} onRelease={(r,which,late)=>controls.current.edit(r,which,true,late)}
    pictures={(scroller,rail)=><Filmstrip court={court} start={recording.start/1000} duration={duration} ready={opened} scroller={scroller} rail={rail}/>}/>
   <p className="hint trimHint">{cutting?'Arraste as pontas para ajustar a jogada.':'Encontre o momento na barra e comece o recorte.'}<span className="keyHint">{cutting?<><kbd>I</kbd> início <kbd>O</kbd> fim <kbd>Espaço</kbd> reproduz</>:<><kbd>←</kbd><kbd>→</kbd> navegar <kbd>I</kbd> recortar <kbd>Espaço</kbd> reproduz</>}</span></p>
   <ExtraTime starts={error?[]:[recording.start+(cutting?range.start:position)*1000]}>{ageNotices(recording).map(text=><p className="hint ageNotice" key={text}>{text}</p>)}</ExtraTime>

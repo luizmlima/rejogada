@@ -81,6 +81,28 @@ def grab(page, name):
     return handle, x, y
 
 
+def until(page, ready, message):
+    for _ in range(100):
+        if ready():
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(message)
+
+
+def hold(page, address):
+    """Keeps the first request to this address until the test releases it; the others pass.
+    Also returns every request the page cancelled, so that a test never has to guess."""
+    held, cancelled = [], []
+    page.on('requestfailed', lambda r: cancelled.append(r) if 'ABORTED' in (r.failure or '') else None)
+
+    def keep(route):
+        held.append(route)
+        if len(held) > 1:
+            route.continue_()
+    page.route(address, keep)
+    return held, cancelled
+
+
 def summary(page, length, price):
     expect(page.locator('.selectionSummary strong').first).to_have_text(length)
     expect(page.locator('.selectionSummary b')).to_have_text(re.compile(r'R\$\s*' + re.escape(price)))
@@ -155,12 +177,7 @@ def handles(page, base, report):
     assert seen['blocks'] == [0, 30], seen['blocks']
     # The first answer is late and another point is chosen meanwhile: one download
     # at a time, and the last released point wins.
-    late = []
-    def delay(route):
-        late.append(route)
-        if len(late) > 1:
-            route.continue_()
-    page.route('**/preview', delay)
+    late, cancelled = hold(page, '**/preview')
     end, x, y = grab(page, 'Fim da jogada')
     for offset in (50, 200, 230, 60):
         page.mouse.move(min(x + offset, 370), y)
@@ -177,23 +194,27 @@ def handles(page, base, report):
     assert len(seen['blocks']) == 3, seen['blocks']
     page.mouse.up()
     where = int(end.get_attribute('aria-valuenow'))
-    try:
-        late[0].continue_()
-    except Exception:
-        pass  # already cancelled by the page
+    # That download lost its purpose: the page itself must have cancelled it.
+    until(page, lambda: late[0].request in cancelled, 'O pedido obsoleto não foi cancelado.')
+    late[0].abort()
     shows(page, where, before=True)
     page.wait_for_timeout(700)
     shows(page, where, before=True)
     page.unroute('**/preview')
     assert len(seen['blocks']) <= 4, seen['blocks']
     # Play before the block of the handle arrives: the cut starts all the same.
-    page.route('**/preview', lambda route: (page.wait_for_timeout(1500), route.continue_()))
+    late, cancelled = hold(page, '**/preview')
     end, x, y = grab(page, 'Fim da jogada')
     page.mouse.move(370, y)
     page.wait_for_timeout(1200)
     page.mouse.up()
+    until(page, lambda: late, 'A alça solta fora do trecho carregado não pediu vídeo.')
     page.get_by_role('button', name='Reproduzir', exact=True).click()
     suite.wait_media_property(page, video, '(v) => !v.paused && v.currentTime > 4.1 && v.currentTime < 14', timeout=20000)
+    # Still wanted: playing did not cancel it. Released before unroute, which
+    # would otherwise let it go by itself and make this second release fail.
+    assert late[0].request not in cancelled, 'A reprodução cancelou um bloco ainda necessário.'
+    late[0].continue_()
     page.unroute('**/preview')
     page.get_by_role('button', name='Pausar', exact=True).click()
     # Quick turns between both handles; the last one wins and memory stays bounded.
@@ -206,6 +227,54 @@ def handles(page, base, report):
     state = shows(page, int(start.get_attribute('aria-valuenow')))
     assert sum(b - a for a, b in state['buffered']) <= 121, state['buffered']
     assert not seen['other'], seen['other']
+    assert not seen['errors'], seen['errors']
+
+
+def pausing(page, base, report):
+    """Pausing to cut keeps the block already on its way, and only that one."""
+    seen = watch(page)
+    suite.open_site(page, base)
+    video = page.locator('.replayPlayer video')
+    suite.wait_media_property(page, video, '(v) => v.readyState >= 2')
+    play = page.get_by_role('button', name='Reproduzir', exact=True)
+    pause = page.get_by_role('button', name='Pausar', exact=True)
+    # Still being prepared on the server: pausing gives it up.
+    asked, cancelled = hold(page, '**/preview')
+    play.click()
+    until(page, lambda: asked, 'A reprodução não adiantou o próximo bloco.')
+    pause.click()
+    until(page, lambda: asked[0].request in cancelled, 'A pausa não cancelou o pedido na fila.')
+    asked[0].abort()
+    page.unroute('**/preview')
+    # Already coming: the pause keeps it and the handle uses it, without a second request.
+    coming, cancelled = hold(page, '**/api/previews/**')
+    before = len(seen['blocks'])
+    play.click()
+    until(page, lambda: coming, 'O próximo bloco não foi baixado.')
+    pause.click()
+    page.wait_for_timeout(300)
+    suite.start_cut(page)
+    end, x, y = grab(page, 'Fim da jogada')
+    page.mouse.move(x + 60, y, steps=4)
+    page.mouse.up()
+    expect(page.locator('.playerOverlay')).to_be_visible()
+    assert not cancelled, 'A pausa jogou fora um bloco a caminho.'
+    coming[0].continue_()
+    shows(page, int(end.get_attribute('aria-valuenow')), before=True)
+    page.wait_for_timeout(700)
+    page.unroute('**/api/previews/**')
+    assert seen['blocks'][before:] == [30], seen['blocks']
+    # A distant jump still cancels the download it replaces.
+    page.reload()
+    suite.wait_media_property(page, video, '(v) => v.readyState >= 2')
+    coming, cancelled = hold(page, '**/api/previews/**')
+    play.click()
+    until(page, lambda: coming, 'O próximo bloco não foi baixado.')
+    page.get_by_role('slider', name='Buscar horário na gravação').press('End')
+    until(page, lambda: coming[0].request in cancelled, 'O salto não cancelou o bloco anterior.')
+    coming[0].abort()
+    page.unroute('**/api/previews/**')
+    suite.wait_media_property(page, video, '(v) => v.readyState >= 2 && v.currentTime > 3590', timeout=60000)
     assert not seen['errors'], seen['errors']
 
 
@@ -262,6 +331,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--chromium')
     parser.add_argument('--dist', type=Path, default=suite.ROOT / 'frontend' / 'dist')
+    parser.add_argument('--only', choices=['celular', 'pausa', 'desktop'], nargs='+', help='repete somente estes cenários')
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
     args.report.mkdir(parents=True)
@@ -271,7 +341,8 @@ def main():
         fixture(storage)
         browser = p.chromium.launch(executable_path=args.chromium) if args.chromium else p.chromium.launch()
         with suite.server(storage, args.dist) as base:
-            for name, case, options in (('celular', handles, p.devices['Pixel 7']), ('desktop', distant, {'viewport': {'width': 1440, 'height': 900}})):
+            cases = (('celular', handles, p.devices['Pixel 7']), ('pausa', pausing, p.devices['Pixel 7']), ('desktop', distant, {'viewport': {'width': 1440, 'height': 900}}))
+            for name, case, options in (c for c in cases if c[0] in (args.only or [c[0]])):
                 context = browser.new_context(**options, locale='pt-BR', timezone_id='America/Fortaleza')
                 suite.no_external_requests(context, base)
                 page = context.new_page()
@@ -281,6 +352,7 @@ def main():
                 except Exception:
                     failed = True
                     traceback.print_exc()
+                    (args.report / f'falha-{name}.txt').write_text(traceback.format_exc())
                     page.screenshot(path=args.report / f'falha-{name}.png')
                 context.close()
         browser.close()

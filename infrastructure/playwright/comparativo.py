@@ -42,9 +42,24 @@ ARENA_ZONE = ZoneInfo('America/Fortaleza')
 
 PLAY = 'Reproduzir'
 R2_PORT = 8765  # the only origin allowed by the CORS rule of the test bucket
-SERVER = """import logging, sys, socket, uvicorn
+# The API of each version, plus one log line per encode: time without the queue and
+# the encoder really used. Only the test process is measured; no version is edited.
+SERVER = """import json, logging, sys, socket, threading, time, uvicorn
 from pathlib import Path
 logging.basicConfig(level=logging.INFO)
+from video_worker import encoding
+encode, record, mark = encoding._with_encoder, encoding._record, threading.local()
+def timed(operation, errors):
+    begun, mark.result = time.monotonic(), None
+    try:
+        return encode(operation, errors)
+    finally:
+        logging.info('Encode metric: %s', json.dumps({'s': round(time.monotonic() - begun, 3), 'resultado': mark.result,
+            'tipo': 'exportacao' if operation.__qualname__.startswith('export') else 'previa', 'antecipado': encoding._background.get()}))
+def noted(result):
+    mark.result = result
+    record(result)
+encoding._with_encoder, encoding._record = timed, noted
 from backend.pilot_server import create_pilot_app
 sock = socket.socket(fileno=int(sys.argv[3]))
 app = create_pilot_app(Path(sys.argv[1]), Path(sys.argv[2]), test_payments=True)
@@ -192,11 +207,13 @@ def services(version, storage, clip, args, log):
                 except OSError:
                     time.sleep(.2)
             # The measurement starts with the four cameras recording, not while they connect.
-            for _ in range(60):
-                if recorder is None or all(v == 'recording' for v in read_health(storage, datetime.now(UTC)).values()):
-                    break
+            # A camera is "recording" only after closing its first file, one minute in.
+            begun = time.monotonic()
+            while recorder is not None and (missing := [c for c, v in camera_states(storage).items() if v != 'recording']):
+                if recorder.poll() is not None or time.monotonic() - begun > 120:
+                    raise RuntimeError(f'Câmeras sintéticas sem gravar após {time.monotonic() - begun:.0f} s: {", ".join(missing)}; veja {log / "gravador.log"}')
                 time.sleep(.5)
-            yield {'url': url, 'api': api, 'recorder': recorder, 'started': time.monotonic()}
+            yield {'url': url, 'api': api, 'recorder': recorder, 'started': time.monotonic(), 'espera_cameras_s': round(time.monotonic() - begun, 1)}
         finally:
             sock.close()
             for child in reversed(children):
@@ -217,6 +234,38 @@ def disk_sectors():
     return read * 512, written * 512
 
 
+def camera_states(storage):
+    """State of each court. The heartbeat may be replaced between taking the time and
+    reading it, and then looks like it came from the future: read again before
+    calling every camera offline. A recorder that really stopped fails both."""
+    states = read_health(storage, datetime.now(UTC))
+    return states if set(states.values()) != {'offline'} else read_health(storage, datetime.now(UTC) + timedelta(seconds=.5))
+
+
+def cpu_mhz():
+    values = [int(p.read_text()) / 1000 for p in Path('/sys/devices/system/cpu').glob('cpu[0-9]*/cpufreq/scaling_cur_freq')]
+    return sum(values) / len(values) if values else None
+
+
+def throttled_ms():
+    """Time the whole processor spent slowed down by heat, or None. Every core repeats it."""
+    values = [int(p.read_text()) for p in Path('/sys/devices/system/cpu').glob('cpu[0-9]*/thermal_throttle/package_throttle_total_time_ms')]
+    return max(values) if values else None
+
+
+def ffmpeg_count(snapshot, roots):
+    family = set(roots) & snapshot.keys()
+    while new := {pid for pid, (parent, _) in snapshot.items() if parent in family} - family:
+        family |= new
+    count = 0
+    for pid in family:
+        try:
+            count += Path(f'/proc/{pid}/comm').read_text().strip() == 'ffmpeg'
+        except OSError:
+            continue
+    return count
+
+
 def throttle_count():
     """Times the processor slowed down because of heat, or None if not exposed."""
     counts = [int(p.read_text()) for p in Path('/sys/devices/system/cpu').glob('cpu[0-9]*/thermal_throttle/*_throttle_count')]
@@ -229,7 +278,7 @@ class Sampler(threading.Thread):
     def __init__(self, service, storage):
         super().__init__(daemon=True)
         self.service, self.storage = service, storage
-        self.stop, self.rows, self.gpu, self.hot = threading.Event(), [], GpuSampler(), False
+        self.stop, self.rows, self.gpu, self.hot, self.cameras = threading.Event(), [], GpuSampler(), False, Counter()
 
     def run(self):
         groups = {'api': [self.service['api'].pid]}
@@ -242,13 +291,16 @@ class Sampler(threading.Thread):
             if before:
                 span, total = now - before['t'], host[0] - before['host'][0]
                 row = {'cpu_pct': 100 * (1 - (host[1] - before['host'][1]) / total) if total else 0,
-                       'ram_mib': (host[2] - host[3]) / 1024, 'temperatura_c': cpu_temperature_c(),
+                       'ram_mib': (host[2] - host[3]) / 1024, 'temperatura_c': cpu_temperature_c(), 'cpu_mhz': cpu_mhz(),
+                       **{f'ffmpeg_{k}': ffmpeg_count(snap, v) for k, v in groups.items()},
                        'disco_leitura_mib_s': (state['disk'][0] - before['disk'][0]) / span / 2**20,
                        'disco_escrita_mib_s': (state['disk'][1] - before['disk'][1]) / span / 2**20,
                        **{f'{k}_cpu_pct_um_nucleo': 100 * max(0, state['ticks'][k] - before['ticks'][k]) / base_bench.HZ / span for k in groups},
                        **GpuSampler.rates(before['gpu'], state['gpu'], span)}
                 if self.service['recorder']:
-                    row['cameras_gravando'] = sum(v == 'recording' for v in read_health(self.storage, datetime.now(UTC)).values())
+                    states = camera_states(self.storage).values()
+                    self.cameras.update(states)
+                    row['cameras_gravando'] = sum(v == 'recording' for v in states)
                 self.rows.append(row)
                 if (row['temperatura_c'] or 0) >= 95:
                     self.hot = True
@@ -260,7 +312,7 @@ class Sampler(threading.Thread):
         result = {}
         for key in dict.fromkeys(k for row in self.rows for k in row):
             values = [row[key] for row in self.rows if row.get(key) is not None]
-            result[key] = {'media': round(sum(values) / len(values), 2), 'max': round(max(values), 2), 'min': round(min(values), 2)} if values else None
+            result[key] = {'media': round(sum(values) / len(values), 2), 'p95': round(sorted(values)[int(.95 * (len(values) - 1))], 2), 'max': round(max(values), 2), 'min': round(min(values), 2)} if values else None
         return result
 
 
@@ -306,16 +358,96 @@ def purchases(url, count, stop, results, errors):
 
 # --- visitors ----------------------------------------------------------------------
 
+def traffic(trace):
+    """What one visitor downloaded, by reason. A second of video is new only once.
+
+    Cancelled transfers count: their bytes left the server, though the browser
+    does not report them as finished requests.
+    """
+    result, have, last = Counter(), set(), {}
+    for item in trace:
+        span = item['faixa']
+        if item['tipo'] == 'pedido':
+            result['pedidos'] += 1
+            before = last.get(span)
+            if before and item['estado'] != 'recusado':
+                result['repetidos_apos_cancelar' if before == 'cancelado' else 'repetidos_apos_receber'] += 1
+            if item['estado'] != 'recusado':
+                last[span] = item['estado']
+            result['pedidos_cancelados'] += item['estado'] == 'cancelado'
+        elif item['estado'] != 'entregue' or span is None:
+            result['bytes_cancelados' if item['estado'] == 'cancelado' else 'bytes_sem_faixa'] += item['bytes']
+            result['videos_cancelados'] += item['estado'] == 'cancelado'
+            if span:
+                last[span] = item['estado']
+        else:
+            seconds = set(range(round(span[0]), round(span[1])))
+            fresh = item['bytes'] * len(seconds - have) / max(1, len(seconds))
+            result['bytes_repetidos'] += round(item['bytes'] - fresh)
+            result['bytes_novos_alca' if item['acao'] == 'alca' else 'bytes_novos_demais'] += round(fresh)
+            result['segundos_distintos'] += len(seconds - have)
+            have |= seconds
+    return dict(result)
+
+
 class Visitor:
     def __init__(self, page, url, index, version, seeded, args):
         self.page, self.url, self.index, self.version, self.seeded, self.args = page, url, index, version, seeded, args
         self.times, self.errors, self.kinds, self.bytes = defaultdict(list), [], Counter(), Counter()
         self.done, self.cancelled, self.failed, self.part = Counter(), Counter(), Counter(), 'normal'
         self.pending, self.videos = set(), set()
-        page.on('request', lambda r: self.videos.add(r) if self.kind(r) in ('bloco_pedido', 'bloco_video', 'r2') else None)
+        self.action, self.trace, self.entries, self.made, self.flows = 'abrir', [], {}, {}, defaultdict(list)
+        page.on('request', self.started)
         page.on('requestfinished', lambda r: self.track(self.finished(r)))
         page.on('requestfailed', self.lost)
         page.on('pageerror', lambda e: self.errors.append(f'página: {e}'))
+
+    async def observe(self, context):
+        """Bytes received so far, also of downloads the page cancels halfway."""
+        cdp, flows = await context.new_cdp_session(self.page), {}
+
+        def begun(event):
+            if '/api/previews/' in event['request']['url'] and 'redirectResponse' not in event:
+                flows[event['requestId']] = [0]
+                self.flows[event['request']['url']].append(flows[event['requestId']])
+
+        def received(event):
+            if event['requestId'] in flows:
+                flows[event['requestId']][0] += event['dataLength']
+        cdp.on('Network.requestWillBeSent', begun)
+        cdp.on('Network.dataReceived', received)
+        await cdp.send('Network.enable')
+
+    def started(self, request):
+        kind = self.kind(request)
+        if kind not in ('bloco_pedido', 'bloco_video', 'r2'):
+            return
+        self.videos.add(request)
+        item = {'tipo': 'pedido' if kind == 'bloco_pedido' else 'video', 'parte': self.part, 'acao': self.action, 'estado': 'pendente', 'faixa': None, 'inicio': time.monotonic()}
+        if kind == 'bloco_pedido':
+            body = request.post_data_json
+            item['faixa'] = tuple(datetime.fromisoformat(body[k]).timestamp() - self.seeded.timestamp() for k in ('start', 'end'))
+        elif kind == 'r2':
+            return  # the request that was redirected is already here
+        self.entries[request] = item
+        self.trace.append(item)
+
+    def settle(self, request, state):
+        if item := self.entries.get(request):
+            item['estado'] = state
+            item['ms'] = round(1000 * (time.monotonic() - item['inicio']))
+
+    def traced(self):
+        """The trace with ranges and bytes, once the visit is over."""
+        order = Counter()
+        for request, item in self.entries.items():
+            if item['tipo'] == 'video':
+                index, order[request.url] = order[request.url], order[request.url] + 1
+                flow = self.flows.get(request.url, [])
+                item['bytes'] = flow[index][0] if index < len(flow) else 0
+                item['faixa'] = self.made.get(urlsplit(request.url).path.rsplit('/', 1)[-1])
+        first = min((i['inicio'] for i in self.trace), default=0)
+        return [{**i, 'inicio': round(i['inicio'] - first, 2)} for i in self.trace]
 
     def track(self, work):
         task = asyncio.ensure_future(work)
@@ -335,22 +467,30 @@ class Visitor:
     async def finished(self, request):
         self.videos.discard(request)
         kind = self.kind(request)
+        self.settle(request, 'entregue')
         if urlsplit(request.url).scheme not in ('http', 'https'):
             return
         try:
             sizes, response = await request.sizes(), await request.response()
         except Exception:
             return
+        if kind == 'bloco_pedido' and response and response.ok:
+            try:
+                self.made[(await response.json())['url'].split('?')[0].rsplit('/', 1)[-1]] = self.entries[request]['faixa']
+            except Exception:
+                pass  # shown as "sem faixa" in the report
         self.kinds[self.part, kind] += 1
         self.bytes[self.part, kind] += sum(max(0, sizes[k]) for k in ('requestBodySize', 'requestHeadersSize', 'responseBodySize', 'responseHeadersSize'))
         if response and response.status >= 400:
             self.failed[f'{kind} HTTP {response.status}'] += 1
+            self.settle(request, 'recusado')
         elif kind in ('bloco_pedido', 'miniaturas'):
             self.done[self.part, kind, urlsplit(request.url).path, request.post_data or urlsplit(request.url).query] += 1
 
     def lost(self, request):
         self.videos.discard(request)
         kind = self.kind(request)
+        self.settle(request, 'cancelado' if 'ABORTED' in (request.failure or '') else 'falhou')
         if urlsplit(request.url).scheme in ('http', 'https'):
             (self.cancelled if 'ABORTED' in (request.failure or '') else self.failed)[kind] += 1
 
@@ -383,6 +523,7 @@ class Visitor:
         await self.page.wait_for_timeout(700)
 
     async def seek(self, second):
+        self.action = 'buscar'
         async def jump():
             await self.page.get_by_role('slider', name='Buscar horário na gravação').fill(str(second))
             await self.page.wait_for_timeout(60)
@@ -391,6 +532,7 @@ class Visitor:
         await self.page.wait_for_timeout(400)
 
     async def play(self, seconds, name='play_ms'):
+        self.action = 'reproduzir'
         await self.page.evaluate('bench.play(60000)')
         await self.page.get_by_role('button', name=PLAY, exact=True).click()
         waited = await self.page.evaluate('bench.result')
@@ -412,6 +554,7 @@ class Visitor:
 
     async def drag(self, which, steps, *, pace=16, name='alca'):
         """Moves the handle through the offsets (pixels) and releases it."""
+        self.action = 'alca'
         handle = self.page.locator(f'.editorHandle-{which}')
         await handle.scroll_into_view_if_needed()
         box = await handle.bounding_box()
@@ -475,6 +618,30 @@ class Visitor:
         await self.drag('end', [(80, 0)], name='rapida')
         await self.play(3, 'play_recorte_ms')
 
+    async def review(self, which, offset):
+        """Moves a handle and looks at the chosen moment. Before the handles moved the
+        player, that meant going there with the navigation bar."""
+        begun = time.monotonic()
+        await self.drag(which, [(offset, 250)])
+        if not self.version['pictures']:
+            at = int(await self.page.locator(f'.editorHandle-{which}').get_attribute('aria-valuenow')) - (which == 'end')
+            await self.page.get_by_role('slider', name='Buscar horário na gravação').fill(str(at))
+            await self.page.wait_for_timeout(60)
+            await self.ready()
+        self.times['conferir_ms'].append(1000 * (time.monotonic() - begun))
+        await self.page.wait_for_timeout(600)
+
+    async def equivalent(self, second):
+        """The same result in every version: both ends of the cut seen by the visitor."""
+        await self.seek(second)
+        await self.begin()
+        await self.page.wait_for_timeout(500)
+        await self.review('end', 30)
+        await self.review('start', 20)
+        await self.play(8, 'play_recorte_ms')
+        await self.page.get_by_role('button', name=re.compile('^Adicionar jogada')).click()
+        await self.page.wait_for_timeout(500)
+
     async def close(self):
         if self.pending:
             await asyncio.wait(self.pending, timeout=5)
@@ -505,13 +672,17 @@ async def group(browser, pw, service, version, seeded, users, region, args):
         context, page = await context_for(browser, pw, index, args)
         visitor = Visitor(page, service['url'], index, version, seeded, args)
         try:
+            await visitor.observe(context)
             await asyncio.sleep(.35 * index)
             await visitor.open()
             # Pairs share a stretch: cache and simultaneous generation are both exercised.
             second = region + 180 * (index // 8) + 11
-            await visitor.normal(second)
-            visitor.part = 'intenso'
-            await visitor.intense(second + 300)
+            if args.scenario == 'equivalente':
+                await visitor.equivalent(second)
+            else:
+                await visitor.normal(second)
+                visitor.part = 'intenso'
+                await visitor.intense(second + 300)
         except Exception as error:
             visitor.errors.append(f'visitante {index}: {type(error).__name__}: {str(error).splitlines()[0]}')
         try:
@@ -534,13 +705,18 @@ def log_counts(path, offset):
         handle.seek(offset)
         text = handle.read().decode(errors='replace')
     stages = base_bench.stage_metrics(text)
+    encodes = [json.loads(line.split('Encode metric: ', 1)[1]) for line in text.splitlines() if 'Encode metric: ' in line]
+    work = {}
+    for name, chosen in (('previa', lambda e: e['tipo'] == 'previa' and not e['antecipado']), ('previa_antecipada', lambda e: e['tipo'] == 'previa' and e['antecipado']), ('exportacao', lambda e: e['tipo'] == 'exportacao')):
+        if group := [e for e in encodes if chosen(e)]:
+            work[name] = {'s': percentiles([e['s'] for e in group]), 'resultado': dict(Counter(str(e['resultado']) for e in group))}
     return {'render_s': [r['render_and_finalize_s'] for r in stages['render'] if r.get('render_and_finalize_s') is not None and r.get('outcome') not in ('busy',)],
             'fila_s': [r['checkout_to_claim_s'] for r in stages['render'] if r.get('checkout_to_claim_s') is not None and r.get('outcome') not in ('busy',)],
-            'uploads_r2': len(stages['upload']), 'vaapi_fallbacks': text.count('VAAPI export failed;'), 'erros_api': text.count('ERROR')}
+            'uploads_r2': len(stages['upload']), 'vaapi_fallbacks': text.count('VAAPI export failed;'), 'erros_api': text.count('ERROR'), 'codificacoes': work}
 
 
 async def measure(browser, pw, service, storage, version, seeded, users, region, args, log):
-    offset, heat = (log / 'api.log').stat().st_size, throttle_count()
+    offset, heat, slowed = (log / 'api.log').stat().st_size, throttle_count(), throttled_ms()
     orders, problems, stop = [], [], threading.Event()
     sampler = Sampler(service, storage)
     cpu = base_bench.tree_ticks(base_bench.process_snapshot(), [service['api'].pid])
@@ -569,12 +745,17 @@ async def measure(browser, pw, service, storage, version, seeded, users, region,
                        'por_tipo': {k: {'n': sum(v.kinds[part, k] for v in visitors), 'bytes': sum(v.bytes[part, k] for v in visitors)} for k in kinds},
                        'duplicadas': {k: sum(n - 1 for v in visitors for (p, kind, *_), n in v.done.items() if p == part and kind == k) for k in ('bloco_pedido', 'miniaturas')}}
     server = log_counts(log / 'api.log', offset)
+    traces = [v.traced() for v in visitors]
+    for part in parts:
+        parts[part]['origem'] = dict(sum((Counter(traffic([i for i in t if i['parte'] == part])) for t in traces), Counter()))
+    times['pedido_bloco_ms'] = [i['ms'] for t in traces for i in t if i['tipo'] == 'pedido' and i['estado'] == 'entregue']
     return {'usuarios': users, 'duracao_s': round(span, 1), 'partes': parts,
             'canceladas': dict(sum((v.cancelled for v in visitors), Counter())), 'falhas': dict(sum((v.failed for v in visitors), Counter())),
             'tempos': {k: percentiles(v) for k, v in sorted(times.items())}, 'quadros_video_arraste': sum(v.frames for v in visitors), 'tarefas_longas': sum(v.long for v in visitors),
             'exportacoes': {'pagamento_ate_pronto_s': percentiles(orders), 'render_s': percentiles(server.pop('render_s')), 'fila_s': percentiles(server.pop('fila_s'))},
             'servidor': {**server, 'cpu_api_s': round(cpu, 1), 'arquivos_gerados': {k.lstrip('.'): created[k] - before[k] for k in ('.mp4', '.webp', '.jpg') if created[k] - before[k]}},
-            'host': sampler.summary(), 'temperatura_limite': sampler.hot, 'reducoes_por_calor': None if heat is None else throttle_count() - heat, 'erros': problems + [e for v in visitors for e in v.errors],
+            'host': sampler.summary(), 'temperatura_limite': sampler.hot, 'reducoes_por_calor': None if heat is None else throttle_count() - heat, 'reduzido_por_calor_ms': None if slowed is None else throttled_ms() - slowed,
+            'cameras_estados': dict(sampler.cameras), 'espera_cameras_s': service['espera_cameras_s'], 'rastro': traces, 'erros': problems + [e for v in visitors for e in v.errors],
             'amostras': {k: [round(x, 1) for x in v] for k, v in times.items() if k != 'quadro_interface_ms'} | {'exportacao_s': [round(x, 2) for x in orders]}}
 
 
@@ -635,7 +816,17 @@ def merged(cells):
             'temperatura_max_c': max((h['temperatura_c']['max'] for h in host if h.get('temperatura_c')), default=None),
             'cameras_min': min((h['cameras_gravando']['min'] for h in host if h.get('cameras_gravando')), default=None),
             'reducoes_por_calor': None if any(c['reducoes_por_calor'] is None for c in cells) else sum(c['reducoes_por_calor'] for c in cells),
+            'reduzido_por_calor_ms': None if any(c['reduzido_por_calor_ms'] is None for c in cells) else sum(c['reduzido_por_calor_ms'] for c in cells),
+            'picos': {k: max((h[k]['max'] for h in host if h.get(k)), default=None) for k in ('cpu_pct', 'gpu_ocupada_pct', 'gpu_video_pct', 'gpu_render_pct', 'ffmpeg_api', 'ram_mib')},
+            'cameras_estados': dict(sum((Counter(c['cameras_estados']) for c in cells), Counter())),
+            'origem': {p: {k: v / len(cells) for k, v in sum((Counter(c['partes'][p]['origem']) for c in cells), Counter()).items()} for p in ('normal', 'intenso')},
+            'codificacoes': {k: {'p50': mean_of(cells, k, 'p50'), 'p95': mean_of(cells, k, 'p95'), 'resultado': dict(sum((Counter(_get(c, ('servidor', 'codificacoes', k, 'resultado')) or {}) for c in cells), Counter()))} for k in ('previa', 'previa_antecipada', 'exportacao')},
             'uploads_r2': total(('servidor', 'uploads_r2')), 'erros': [e for c in cells for e in c['erros']]}
+
+
+def mean_of(cells, kind, point):
+    values = [v for c in cells if (v := _get(c, ('servidor', 'codificacoes', kind, 's', point))) is not None]
+    return round(sum(values) / len(values), 2) if values else None
 
 
 def _get(value, path):
@@ -696,9 +887,14 @@ def verdicts(baseline, version, rows):
     return checks
 
 
+def args_title(result):
+    return 'fluxo equivalente' if result['parametros'].get('scenario') == 'equivalente' else 'fluxo homologado'
+
+
 def markdown(result):
     text = ['# Comparativo do editor', '', f"Executado em {result['inicio']} · {result['maquina']}", '',
             '> Vídeo, câmeras e pagamentos sintéticos. ' + result['alcance'], '',
+            *(['**Cenário equivalente:** em todas as versões a pessoa vê as duas pontas do recorte. Onde a alça não movia o player, ela vai até o ponto pela barra de navegação.', ''] if result['parametros'].get('scenario') == 'equivalente' else []),
             '| Versão | Commit | Ajustes |', '|---|---|---|']
     text += [f"| {v['label']} | `{v['commit'][:12]}`{' + locais' if 'locais' in v['commit'] else ''} | {', '.join(f'{k}={x}' for k, x in v['settings'].items()) or '—'} |" for v in result['versoes']]
     baseline, rows = result['versoes'][0]['label'], result['_linhas']
@@ -732,7 +928,31 @@ def markdown(result):
                  ('GPU vídeo, média (%)', lambda r: number(r['host'].get('gpu_video_pct'), 1)), ('Temperatura máxima (°C)', lambda r: number(r['temperatura_max_c'], 1)),
                  ('Reduções de velocidade por calor', lambda r: number(r['reducoes_por_calor'])), ('Disco lido (MiB/s)', lambda r: number(r['host'].get('disco_leitura_mib_s'), 2)), ('Disco escrito (MiB/s)', lambda r: number(r['host'].get('disco_escrita_mib_s'), 2)), ('Envios ao R2', lambda r: number(r['uploads_r2'])),
                  ('Mínimo de câmeras gravando', lambda r: number(r['cameras_min'])), ('Erros funcionais', lambda r: str(len(r['erros'])))]
+        used = lambda r, k: ', '.join(f'{n} {name}' for name, n in r['codificacoes'][k]['resultado'].items()) or '—'
+        duration = lambda r, k: f"{number(r['codificacoes'][k]['p50'], 1)} / {number(r['codificacoes'][k]['p95'], 1)} · {used(r, k)}"
+        lines += [('Pedido do bloco → pronto no servidor, ms', lambda r: quant(r, 'pedido_bloco_ms')),
+                  ('Codificar uma prévia pedida, s (sem fila)', lambda r: duration(r, 'previa')), ('Codificar uma prévia antecipada, s', lambda r: duration(r, 'previa_antecipada')), ('Codificar uma exportação, s', lambda r: duration(r, 'exportacao')),
+                  ('Conferir a ponta do recorte, ms', lambda r: quant(r, 'conferir_ms')),
+                  ('Picos: CPU / GPU ocupada / motor de vídeo / motor de render (%)', lambda r: ' / '.join(number(r['picos'][k]) for k in ('cpu_pct', 'gpu_ocupada_pct', 'gpu_video_pct', 'gpu_render_pct'))),
+                  ('GPU render, média (%)', lambda r: number(r['host'].get('gpu_render_pct'), 1)), ('Frequência média CPU / GPU (MHz)', lambda r: f"{number(r['host'].get('cpu_mhz'))} / {number(r['host'].get('gpu_mhz'))}"),
+                  ('Temperatura média (°C)', lambda r: number(r['host'].get('temperatura_c'), 1)), ('Tempo com CPU reduzida por calor (ms)', lambda r: number(r['reduzido_por_calor_ms'])), ('GPU com frequência limitada / por calor (% do tempo)', lambda r: f"{number(r['host'].get('gpu_limitada_pct'), 1)} / {number(r['host'].get('gpu_limitada_calor_pct'), 1)}"),
+                  ('FFmpeg da API ao mesmo tempo, média / máximo', lambda r: f"{number(r['host'].get('ffmpeg_api'), 1)} / {number(r['picos']['ffmpeg_api'])}"),
+                  ('Leituras do estado das câmeras', lambda r: ', '.join(f'{k}: {n}' for k, n in r['cameras_estados'].items()) or '—')]
         text += [f'| {name} | ' + ' | '.join(value(rows[c][load]) for c in columns) + ' |' for name, value in lines]
+        text += ['', '**De onde vem o tráfego de vídeo** (por rodada, todas as pessoas)', '', '| Origem | ' + ' | '.join(columns) + ' |', '|---|' + '---:|' * len(columns)]
+        for part, title in (('normal', args_title(result)), ('intenso', 'arrastes intensos')):
+            if not any(rows[c][load]['origem'][part] for c in columns):
+                continue
+            field = lambda r, k: r['origem'][part].get(k, 0)
+            text += [f'| {title}: {name} | ' + ' | '.join(value(rows[c][load]) for c in columns) + ' |' for name, value in (
+                ('vídeo novo pedido ao conferir a ponta, MB (funcionalidade)', lambda r: number(field(r, 'bytes_novos_alca') / 1e6, 2)),
+                ('vídeo novo pelas demais ações, MB', lambda r: number(field(r, 'bytes_novos_demais') / 1e6, 2)),
+                ('segundos distintos de vídeo recebidos (trabalho)', lambda r: number(field(r, 'segundos_distintos'))),
+                ('vídeo baixado de novo, MB (desperdício)', lambda r: number(field(r, 'bytes_repetidos') / 1e6, 2)),
+                ('vídeo cancelado pela metade, MB (desperdício)', lambda r: number(field(r, 'bytes_cancelados') / 1e6, 2)),
+                ('vídeo sem trecho identificado, MB', lambda r: number(field(r, 'bytes_sem_faixa') / 1e6, 2)),
+                ('pedidos / cancelados', lambda r: f"{number(field(r, 'pedidos'), 1)} / {number(field(r, 'pedidos_cancelados'), 1)}"),
+                ('mesmo bloco pedido após cancelar / após receber', lambda r: f"{number(field(r, 'repetidos_apos_cancelar'), 1)} / {number(field(r, 'repetidos_apos_receber'), 1)}"))]
     if any(result['sessao_longa'].values()):
         text += ['', '## Sessão longa', '', '| Versão | Ciclos | Heap inicial → final (MiB) | Nós DOM | Vídeo na memória (s, máx.) |', '|---|---:|---:|---:|---:|']
         for label, run in result['sessao_longa'].items():
@@ -819,6 +1039,7 @@ def main():
     parser.add_argument('--users', type=int, nargs='+', default=[1, 4, 8, 16])
     parser.add_argument('--rounds', type=int, default=2)
     parser.add_argument('--cache', choices=['frio', 'quente'], nargs='+', default=['frio', 'quente'], help='"frio": só trechos que ninguém preparou')
+    parser.add_argument('--scenario', choices=['original', 'equivalente'], default='original', help='"equivalente": mesmo resultado para a pessoa em todas as versões')
     parser.add_argument('--encoder', choices=['cpu', 'vaapi', 'vaapi-strict'], default='vaapi')
     parser.add_argument('--size', choices=['1920x1080', '1280x720'], default='1920x1080')
     parser.add_argument('--bitrate-mbps', type=float, default=4)

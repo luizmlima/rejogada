@@ -11,6 +11,10 @@ Uso: bash infrastructure/scripts/benchmark-comparativo.sh [opções]
   --rapido            cerca de 1 hora, para conferir a instalação (padrão: de 6 a 8 horas)
   --cache-frio        só 4, 8 e 16 pessoas em trechos que ninguém preparou; compara
                       12f6a5e, 61915a3 e a versão atual (cerca de 2 horas, estimado)
+  --etapa a|b|c       homologação dirigida (docs/homologacao-fisica.md); tempos estimados:
+                      a: alças, compra, aceleração por operação e câmeras (25 min)
+                      b: 4 pessoas, cache frio, cenários original e equivalente (1 h 15)
+                      c: 4, 8 e 16 pessoas, cache frio e quente, gravações antigas (2 h 30)
   --allow-interrupt   para e depois religa os serviços arena-* desta máquina;
                       sem esta opção o teste recusa rodar com eles ativos
   --devolver-ate HH:MM
@@ -21,16 +25,18 @@ Uso: bash infrastructure/scripts/benchmark-comparativo.sh [opções]
 T
     exit 2
 }
-quick=0 cold=0 interrupt=0 r2=0 encoder=vaapi limit=14:00
+quick=0 cold=0 step= interrupt=0 r2=0 encoder=vaapi limit=14:00
 while (($#)); do
     case $1 in
         --devolver-ate) shift; limit=${1:-} ;;
+        --etapa) shift; step=${1:-}; [[ $step == [abc] ]] || usage ;;
         --rapido) quick=1 ;; --cache-frio) cold=1 ;; --allow-interrupt) interrupt=1 ;; --r2-test) r2=1 ;; --cpu) encoder=cpu ;; *) usage ;;
     esac
     shift || usage
 done
 [[ $limit =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || usage
 ((quick + cold < 2 && cold + r2 < 2)) || usage
+[[ -z $step ]] || ((quick + cold + r2 == 0)) || usage
 fail() { echo "ERRO: $*" >&2; exit 1; }
 [[ $EUID != 0 ]] || fail 'execute com a conta normal; sudo só é pedido se for preciso parar serviços.'
 [[ $(uname -s) == Linux ]] || fail 'somente Linux.'
@@ -40,7 +46,7 @@ encoders=$(ffmpeg -hide_banner -encoders 2>/dev/null)
 [[ $encoders == *libwebp* ]] || fail 'este FFmpeg não tem libwebp, necessário para as miniaturas.'
 [[ $encoder == cpu || -r /dev/dri/renderD128 && -w /dev/dri/renderD128 ]] || fail 'sem acesso a /dev/dri/renderD128 (grupo render); corrija ou use --cpu.'
 [[ ! -L storage ]] || fail 'storage não pode ser um link.'
-for commit in 12f6a5e 61915a3; do
+for commit in 12f6a5e 61915a3 cf07a7f; do
     git rev-parse --verify -q "$commit^{commit}" >/dev/null || fail "commit $commit ausente; use um clone completo do repositório."
 done
 [[ -z $(git status --porcelain) ]] || fail 'há alterações locais; use um clone limpo para o resultado ser reproduzível.'
@@ -182,7 +188,7 @@ stage() {
     if ((rc == 130 || rc == 143)); then exit "$rc"; fi
     if ((rc)); then failures=1; fi
     printf '%s\t%s\t%s\n' "$name" "$([[ $rc == 0 ]] && echo OK || echo "REVISAR ($rc)")" "$((SECONDS - begun))" >>"$status"
-    sleep $((quick ? 5 : 60))
+    sleep $((quick || ${#step} ? 5 : 60))
 }
 compare=infrastructure/playwright/comparativo.py
 ages=infrastructure/playwright/idades.py
@@ -196,6 +202,24 @@ if ((cold)); then
     stage 3-cache-frio "$compare" "${scope[@]}" --version "$base" --version anterior=61915a3 --version atual=HEAD --users 4 8 16 --cache frio --rounds 2 --pause 20
     exit "$failures"
 fi
+case $step in
+a)
+    stage a-alcas infrastructure/playwright/alcas.py
+    stage a-navegador infrastructure/playwright/homologar.py --optimized --encoder "$encoder" --speculative
+    stage a-aceleracao infrastructure/scripts/medir-aceleracao.py --encoder "$encoder"
+    stage a-cameras "$compare" "${scope[@]}" --version atual=HEAD --users 1 --rounds 1 --cache frio --no-exports
+    ;;
+b)
+    three=(--version "$base" --version anterior=cf07a7f --version atual=HEAD)
+    stage b-original "$compare" "${scope[@]}" "${three[@]}" --users 4 --cache frio --rounds 2 --pause 10
+    stage b-equivalente "$compare" "${scope[@]}" "${three[@]}" --scenario equivalente --users 4 --cache frio --rounds 2 --pause 10
+    ;;
+c)
+    stage c-carga "$compare" "${scope[@]}" "${pair[@]}" --users 4 8 16 --rounds 2 --pause 20
+    stage c-idades "$ages" "${scope[@]}" --users 4 16 --ages 23 36
+    ;;
+esac
+if [[ $step ]]; then exit "$failures"; fi
 stage 1-funcional infrastructure/playwright/alcas.py
 stage 1-antigas infrastructure/playwright/antigas.py
 stage 2-requisicoes infrastructure/playwright/requisicoes.py --encoder "$encoder"

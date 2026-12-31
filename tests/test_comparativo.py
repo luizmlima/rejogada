@@ -47,3 +47,27 @@ def test_version_argument():
     for bad in ('semcommit=', 'a=--output', '../x=HEAD', 'a=HEAD,HOLD'):
         with pytest.raises(argparse.ArgumentTypeError):
             comparativo.version_argument(bad)
+
+
+def test_traffic_separates_new_video_from_waste():
+    ask = lambda a, b, state='entregue', action='reproduzir': {'tipo': 'pedido', 'faixa': (a, b), 'estado': state, 'acao': action}
+    got = lambda a, b, size, state='entregue', action='reproduzir': {'tipo': 'video', 'faixa': (a, b), 'estado': state, 'acao': action, 'bytes': size}
+    result = comparativo.traffic([
+        ask(0, 30), got(0, 30, 300),
+        ask(30, 60), got(30, 60, 100, 'cancelado'),            # paused halfway: those bytes were spent
+        ask(30, 60, action='alca'), got(30, 60, 300, action='alca'),  # and the handle needed it again
+        ask(60, 90, 'cancelado'), ask(60, 67), got(60, 67, 70),  # another range: not the same block
+        ask(0, 30), got(0, 30, 300),                           # already received
+        ask(90, 120, 'recusado'), ask(90, 120), got(90, 120, 300)])  # told to wait: not a repetition
+    assert result == {'pedidos': 8, 'pedidos_cancelados': 1, 'videos_cancelados': 1, 'repetidos_apos_cancelar': 1, 'repetidos_apos_receber': 1,
+                      'bytes_novos_demais': 670, 'bytes_novos_alca': 300, 'bytes_repetidos': 300, 'bytes_cancelados': 100, 'segundos_distintos': 97}
+
+
+def test_a_heartbeat_written_during_the_reading_is_not_an_outage(tmp_path):
+    from datetime import UTC, datetime, timedelta
+    from recorder.health import publish
+    everyone = dict.fromkeys(comparativo.COURTS, 'recording')
+    publish(tmp_path, everyone, datetime.now(UTC) + timedelta(milliseconds=200))
+    assert comparativo.camera_states(tmp_path) == everyone
+    publish(tmp_path, everyone, datetime.now(UTC) - timedelta(seconds=60))  # really stopped
+    assert set(comparativo.camera_states(tmp_path).values()) == {'offline'}

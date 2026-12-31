@@ -1,6 +1,6 @@
 # Homologação no servidor físico
 
-Roteiro para a versão da branch `claude/determined-bohr-l7ivx1`. Referências: `12f6a5e` (versão homologada em 29/12) e `61915a3` (encerramento do desenvolvimento, antes dos três ajustes finais). **Os ajustes finais só passaram por revisão estática**: este roteiro é a primeira execução deles.
+Roteiro para a versão da branch `claude/determined-bohr-l7ivx1`. Referências: `12f6a5e` (versão homologada em 29/12), `61915a3` (encerramento do desenvolvimento) e `cf07a7f` (benchmark rápido já executado no servidor, em [benchmarks/fisico-2026-12-31](benchmarks/fisico-2026-12-31/README.md)). Siga a ordem A, B, C; o benchmark completo só depois da aprovação delas.
 
 Tudo roda em um clone separado, com dados sintéticos próprios. Não lê credenciais, banco nem gravações da instalação em `/home/arena/Documents/arena-replay`. Use a conta normal, não root.
 
@@ -9,8 +9,11 @@ Tudo roda em um clone separado, com dados sintéticos próprios. Não lê creden
 | Etapa | Duração estimada, não medida | Para os serviços? |
 |---|---|---|
 | Testes automatizados | minutos | não, mas disputa processamento: fora do horário de jogos |
-| Benchmark rápido | 1 h | sim |
-| Cache frio, 4, 8 e 16 pessoas | 2 h | sim |
+| Etapa A: alças, compra, aceleração e câmeras | 25 min | sim |
+| Etapa B: 4 pessoas, cache frio | 1 h 15 | sim |
+| Etapa C: 4, 8 e 16 pessoas | 2 h 30 | sim |
+| Benchmark rápido (já executado) | 45 min, medido | sim |
+| Cache frio, 4, 8 e 16 pessoas (contido na etapa C) | 2 h | sim |
 | Benchmark completo | 6 a 8 h | sim; comece entre 00:15 e 05:30 |
 
 Faça sem pedidos em aberto: com a API parada, nenhum pagamento é confirmado nem entregue até ela voltar.
@@ -63,7 +66,37 @@ Navegador. Cada execução cria uma pasta nova e termina com erro se algo falhar
 cd ~/rejogada-comparativo && R=~/rejogada-relatorios/$(date +%Y%m%d-%H%M%S) && mkdir -p "$R" && P=infrastructure/playwright && for t in "homologar --optimized --encoder vaapi --speculative" interface checkout_pix painel alcas antigas "multiplas --device mobile" "multiplas --device desktop"; do id=${t// --/_}; id=${id// /_}; .venv/bin/python $P/${t%% *}.py $([[ $t == *' '* ]] && echo "${t#* }") --report "$R/$id" >"$R/$id.log" 2>&1 && echo "OK $t" || echo "FALHOU $t"; done; echo "Relatórios: $R"
 ```
 
-## 3. Benchmark rápido
+## 3. Etapas dirigidas
+
+O `systemd-inhibit` foi recusado pela sessão SSH e não é necessário. Mantenha a sessão aberta: se ela cair, o teste é encerrado e os serviços voltam.
+
+Somente as alças, sem parar serviços (cerca de 2 minutos):
+
+```bash
+cd ~/rejogada-comparativo && .venv/bin/python infrastructure/playwright/alcas.py --only celular pausa --report ~/rejogada-relatorios/alcas-$(date +%H%M%S)
+```
+
+Configuração em execução, comparada à do benchmark. Rode com os serviços **ativos**, antes das etapas. Só lê; mostra uma lista fixa de variáveis e nunca credenciais:
+
+```bash
+cd ~/rejogada-comparativo && .venv/bin/python infrastructure/scripts/verificar-configuracao.py
+```
+
+```bash
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa a --allow-interrupt
+```
+
+```bash
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa b --allow-interrupt
+```
+
+```bash
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa c --allow-interrupt
+```
+
+A etapa B compara `12f6a5e`, `cf07a7f` e a versão atual, nos cenários original e equivalente. `61915a3` só precisa entrar se aparecer uma diferença que essas três não expliquem.
+
+## 3.1 Benchmark rápido
 
 ```bash
 cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --rapido --allow-interrupt
@@ -74,13 +107,13 @@ cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.s
 Compara `12f6a5e`, `61915a3` e a versão atual em trechos que ninguém preparou, o cenário com mais risco:
 
 ```bash
-cd ~/rejogada-comparativo && systemd-inhibit --what=sleep:idle bash infrastructure/scripts/benchmark-comparativo.sh --cache-frio --allow-interrupt
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --cache-frio --allow-interrupt
 ```
 
 ## 5. Benchmark completo
 
 ```bash
-cd ~/rejogada-comparativo && systemd-inhibit --what=sleep:idle bash infrastructure/scripts/benchmark-comparativo.sh --allow-interrupt
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --allow-interrupt
 ```
 
 Nenhum destes comandos usa o R2 real. A etapa com R2 (`--r2-test`) é opcional, gera operações na conta e exige o bucket de teste vazio.
@@ -97,17 +130,17 @@ cd ~/rejogada-comparativo/storage/benchmarks && ls -lh comparativo-*.tar.gz && s
 tar -czf ~/rejogada-relatorios.tar.gz -C ~ rejogada-relatorios
 ```
 
-No outro computador, trocando `USUARIO` e `SERVIDOR`:
+No notebook, pelo atalho SSH `arena`:
 
 ```bash
-scp 'USUARIO@SERVIDOR:rejogada-comparativo/storage/benchmarks/comparativo-*.tar.gz' USUARIO@SERVIDOR:rejogada-relatorios.tar.gz .
+scp 'arena:rejogada-comparativo/storage/benchmarks/comparativo-*.tar.gz' arena:rejogada-relatorios.tar.gz .
 ```
 
 Os arquivos `comparativo-*` têm só relatórios. O dos testes de navegador traz também capturas de tela e registros, todos com dados sintéticos.
 
 ## 7. Verificação e recuperação dos serviços
 
-Antes de parar qualquer coisa, o script cria no systemd um vigia (`rejogada-religar-<número>`), que roda como root e independe do terminal. Ele prova que iniciou; sem isso, nada é parado. Depois religa os serviços quando o teste termina, falha, é interrompido ou chega ao prazo. Se o servidor reiniciar, quem traz os serviços é o próprio `arena-replay.target`, se estiver habilitado. **O mecanismo foi validado só por simulação e revisão estática: na primeira vez, acompanhe.**
+Antes de parar qualquer coisa, o script cria no systemd um vigia (`rejogada-religar-<número>`), que roda como root e independe do terminal. Ele prova que iniciou; sem isso, nada é parado. Depois religa os serviços quando o teste termina, falha, é interrompido ou chega ao prazo. Se o servidor reiniciar, quem traz os serviços é o próprio `arena-replay.target`, se estiver habilitado. A volta após Ctrl+C foi confirmada no servidor físico em 31/12/2026; o encerramento por prazo só foi simulado.
 
 **Antes do teste**, confirme que os serviços voltam sozinhos após reinício e anote o estado:
 

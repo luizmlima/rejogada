@@ -57,6 +57,13 @@ Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmen
 - **Ajustes posteriores a `61915a3`** (cache de 48 h, carga só ao soltar a alça, descarte de pedidos obsoletos e prazo do benchmark): somente revisão estática. Testes, Playwright e benchmarks serão executados pelo responsável no servidor físico, conforme homologacao-fisica.md.
 - Resultados do commit `61915a3`, em 31/12/2026, em ambiente isolado: 586 testes Python (18 deles simulam falhas do script do servidor físico), 145 testes JavaScript, build, 11 execuções Playwright e `antigas.py` aprovados. Metas de exportação e de CPU **não** atingidas na nuvem; dependem do servidor físico.
 
+## Benchmark físico rápido (31/12/2026)
+
+- `cf07a7f` contra `12f6a5e` no servidor da arena: exportação, abertura, CPU e gravação dentro das metas. Análise, auditoria da GPU e correções em [benchmarks/fisico-2026-12-31](benchmarks/fisico-2026-12-31/README.md).
+- Correção no player: pausar não descarta mais o bloco que já está chegando.
+- Correção de regressão do `cf07a7f`: ajustar a alça pelo teclado pedia um bloco a cada toque. Agora só quando os toques param por 0,3 s.
+- Falta executar as etapas A, B e C de [homologacao-fisica.md](homologacao-fisica.md) com esta versão.
+
 ## Pendências
 
 - Confirmar bloqueio HTTP de novos downloads do pedido estornado, e configuração efetiva de duas lanes. Gate de novas cobranças e conciliação local confirmados. Intenções de Pix falhas/ambíguas em revisão não devem ser apagadas nem liberadas sem confirmação do provedor.

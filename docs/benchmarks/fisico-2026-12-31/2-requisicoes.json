@@ -1,0 +1,549 @@
+[
+ {
+  "versao": "referencia",
+  "commit": "12f6a5e871f7c45070465805b67ac2f543080406",
+  "miniaturas": false,
+  "operacoes": [
+   {
+    "operacao": "Abrir o site e o editor",
+    "requisicoes": {
+     "site": 4,
+     "configuracao": 2,
+     "gravacoes": 1,
+     "pedido_bloco": 1,
+     "bloco": 1
+    },
+    "bytes": {
+     "site": 351221,
+     "configuracao": 640,
+     "gravacoes": 369,
+     "pedido_bloco": 472,
+     "bloco": 1856452
+    },
+    "classes": {
+     "arquivo estático": 4,
+     "metadados": 3,
+     "processamento de mídia": 1,
+     "transferência de mídia": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Trocar de quadra e horário",
+    "requisicoes": {
+     "gravacoes": 1,
+     "pedido_bloco": 1,
+     "bloco": 1
+    },
+    "bytes": {
+     "gravacoes": 369,
+     "pedido_bloco": 472,
+     "bloco": 1856452
+    },
+    "classes": {
+     "metadados": 1,
+     "processamento de mídia": 1,
+     "transferência de mídia": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Saltar para um ponto distante",
+    "requisicoes": {
+     "pedido_bloco": 1,
+     "bloco": 1
+    },
+    "bytes": {
+     "pedido_bloco": 472,
+     "bloco": 1856452
+    },
+    "classes": {
+     "processamento de mídia": 1,
+     "transferência de mídia": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Avançar 10 s no trecho carregado",
+    "requisicoes": {},
+    "bytes": {},
+    "classes": {},
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Reproduzir 40 s seguidos",
+    "requisicoes": {
+     "pedido_bloco": 3,
+     "bloco": 3
+    },
+    "bytes": {
+     "pedido_bloco": 1416,
+     "bloco": 5558796
+    },
+    "classes": {
+     "processamento de mídia": 3,
+     "transferência de mídia": 3
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Pausar por 5 s",
+    "requisicoes": {},
+    "bytes": {},
+    "classes": {},
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Saltar e começar um recorte",
+    "requisicoes": {
+     "pedido_bloco": 1,
+     "bloco": 1
+    },
+    "bytes": {
+     "pedido_bloco": 472,
+     "bloco": 1856452
+    },
+    "classes": {
+     "processamento de mídia": 1,
+     "transferência de mídia": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Arrastar o início dentro do trecho carregado",
+    "requisicoes": {},
+    "bytes": {},
+    "classes": {},
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Arrastar o fim dentro do trecho carregado",
+    "requisicoes": {},
+    "bytes": {},
+    "classes": {},
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Arrastar o fim sem parar e soltar fora do trecho",
+    "requisicoes": {},
+    "bytes": {},
+    "classes": {},
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Trazer o início para perto do fim",
+    "requisicoes": {},
+    "bytes": {},
+    "classes": {},
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Levar o recorte para outro ponto",
+    "requisicoes": {
+     "pedido_bloco": 1,
+     "bloco": 1
+    },
+    "bytes": {
+     "pedido_bloco": 472,
+     "bloco": 1789240
+    },
+    "classes": {
+     "processamento de mídia": 1,
+     "transferência de mídia": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Arrastar o fim com três paradas fora do trecho",
+    "requisicoes": {},
+    "bytes": {},
+    "classes": {},
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Adicionar a jogada",
+    "requisicoes": {
+     "preco": 1
+    },
+    "bytes": {
+     "preco": 312
+    },
+    "classes": {
+     "metadados": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Editar a jogada",
+    "requisicoes": {
+     "preco": 1
+    },
+    "bytes": {
+     "preco": 312
+    },
+    "classes": {
+     "metadados": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Remover a jogada",
+    "requisicoes": {},
+    "bytes": {},
+    "classes": {},
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Adicionar de novo",
+    "requisicoes": {
+     "preco": 1
+    },
+    "bytes": {
+     "preco": 312
+    },
+    "classes": {
+     "metadados": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Comprar (pagamento simulado) até ficar pronto",
+    "requisicoes": {
+     "pedido": 4,
+     "arquivos": 1
+    },
+    "bytes": {
+     "pedido": 2825,
+     "arquivos": 469
+    },
+    "classes": {
+     "metadados": 5
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Baixar o vídeo",
+    "requisicoes": {
+     "download": 1
+    },
+    "bytes": {
+     "download": 48392058
+    },
+    "classes": {
+     "transferência de mídia": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   }
+  ],
+  "blocos_pedidos_mais_de_uma_vez": 0
+ },
+ {
+  "versao": "atual",
+  "commit": "cf07a7f50da896619cb7f3eb99fb7c82db32e972",
+  "miniaturas": true,
+  "operacoes": [
+   {
+    "operacao": "Abrir o site e o editor",
+    "requisicoes": {
+     "site": 4,
+     "configuracao": 2,
+     "gravacoes": 1,
+     "pedido_bloco": 1,
+     "bloco": 1,
+     "miniaturas": 1
+    },
+    "bytes": {
+     "site": 359892,
+     "configuracao": 640,
+     "gravacoes": 369,
+     "pedido_bloco": 569,
+     "bloco": 1856452,
+     "miniaturas": 11927
+    },
+    "classes": {
+     "arquivo estático": 4,
+     "metadados": 3,
+     "processamento de mídia": 1,
+     "transferência de mídia": 1,
+     "miniatura": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Trocar de quadra e horário",
+    "requisicoes": {
+     "gravacoes": 1,
+     "pedido_bloco": 1,
+     "bloco": 1,
+     "miniaturas": 1
+    },
+    "bytes": {
+     "gravacoes": 369,
+     "pedido_bloco": 569,
+     "bloco": 1856452,
+     "miniaturas": 11927
+    },
+    "classes": {
+     "metadados": 1,
+     "processamento de mídia": 1,
+     "transferência de mídia": 1,
+     "miniatura": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Saltar para um ponto distante",
+    "requisicoes": {
+     "miniaturas": 2,
+     "pedido_bloco": 1,
+     "bloco": 1
+    },
+    "bytes": {
+     "miniaturas": 23854,
+     "pedido_bloco": 569,
+     "bloco": 1856452
+    },
+    "classes": {
+     "miniatura": 2,
+     "processamento de mídia": 1,
+     "transferência de mídia": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Avançar 10 s no trecho carregado",
+    "requisicoes": {},
+    "bytes": {},
+    "classes": {},
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Reproduzir 40 s seguidos",
+    "requisicoes": {
+     "pedido_bloco": 3,
+     "bloco": 3
+    },
+    "bytes": {
+     "pedido_bloco": 1707,
+     "bloco": 5558796
+    },
+    "classes": {
+     "processamento de mídia": 3,
+     "transferência de mídia": 3
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Pausar por 5 s",
+    "requisicoes": {},
+    "bytes": {},
+    "classes": {},
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Saltar e começar um recorte",
+    "requisicoes": {
+     "miniaturas": 2,
+     "pedido_bloco": 1,
+     "bloco": 1
+    },
+    "bytes": {
+     "miniaturas": 23854,
+     "pedido_bloco": 569,
+     "bloco": 1856452
+    },
+    "classes": {
+     "miniatura": 2,
+     "processamento de mídia": 1,
+     "transferência de mídia": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Arrastar o início dentro do trecho carregado",
+    "requisicoes": {},
+    "bytes": {},
+    "classes": {},
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Arrastar o fim dentro do trecho carregado",
+    "requisicoes": {},
+    "bytes": {},
+    "classes": {},
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Arrastar o fim sem parar e soltar fora do trecho",
+    "requisicoes": {
+     "pedido_bloco": 1,
+     "bloco": 1
+    },
+    "bytes": {
+     "pedido_bloco": 569,
+     "bloco": 1851172
+    },
+    "classes": {
+     "processamento de mídia": 1,
+     "transferência de mídia": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Trazer o início para perto do fim",
+    "requisicoes": {},
+    "bytes": {},
+    "classes": {},
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Levar o recorte para outro ponto",
+    "requisicoes": {
+     "miniaturas": 2,
+     "pedido_bloco": 1,
+     "bloco": 1
+    },
+    "bytes": {
+     "miniaturas": 23854,
+     "pedido_bloco": 569,
+     "bloco": 1789240
+    },
+    "classes": {
+     "miniatura": 2,
+     "processamento de mídia": 1,
+     "transferência de mídia": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Arrastar o fim com três paradas fora do trecho",
+    "requisicoes": {
+     "pedido_bloco": 1,
+     "bloco": 1
+    },
+    "bytes": {
+     "pedido_bloco": 569,
+     "bloco": 1851172
+    },
+    "classes": {
+     "processamento de mídia": 1,
+     "transferência de mídia": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Adicionar a jogada",
+    "requisicoes": {
+     "preco": 1
+    },
+    "bytes": {
+     "preco": 312
+    },
+    "classes": {
+     "metadados": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Editar a jogada",
+    "requisicoes": {
+     "preco": 1
+    },
+    "bytes": {
+     "preco": 312
+    },
+    "classes": {
+     "metadados": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Remover a jogada",
+    "requisicoes": {},
+    "bytes": {},
+    "classes": {},
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Adicionar de novo",
+    "requisicoes": {
+     "preco": 1
+    },
+    "bytes": {
+     "preco": 312
+    },
+    "classes": {
+     "metadados": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Comprar (pagamento simulado) até ficar pronto",
+    "requisicoes": {
+     "pedido": 4,
+     "arquivos": 1
+    },
+    "bytes": {
+     "pedido": 2831,
+     "arquivos": 469
+    },
+    "classes": {
+     "metadados": 5
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   },
+   {
+    "operacao": "Baixar o vídeo",
+    "requisicoes": {
+     "download": 1
+    },
+    "bytes": {
+     "download": 48392058
+    },
+    "classes": {
+     "transferência de mídia": 1
+    },
+    "canceladas": 0,
+    "recusadas": 0
+   }
+  ],
+  "blocos_pedidos_mais_de_uma_vez": 0
+ }
+]
