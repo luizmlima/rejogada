@@ -167,19 +167,22 @@ def test_the_guardian_survives_systemd_expansion():
 @pytest.mark.parametrize('step, expected', [
     ('a', ['alcas.py', 'homologar.py', 'medir-aceleracao.py', 'comparativo.py']),
     ('b', ['cf07a7f', '--scenario equivalente']),
-    ('c', ['--users 4 8 16', 'idades.py'])])
+    ('c', ['--users 4 8 16', 'idades.py']),
+    ('capacidade', ['medir-capacidade.py']), ('fila', ['anterior=97d7723 --version fila=f449409']), ('editor', ['anterior=f449409 --version editor=e6ea42f']),
+    ('preparo', ['--cache preparado']), ('ritmo', ['--export-pause 120'])])
 def test_each_step_runs_only_its_own_measurements(arena, step, expected):
     state, start = arena
     process = start(mode=('--etapa', step))
     output = process.communicate(timeout=60)[0]
     assert process.returncode == 0, output
     commands = (state / 'comandos').read_text().splitlines()
-    assert len(commands) == {'a': 4, 'b': 2, 'c': 2}[step]
+    assert len(commands) == {'a': 4, 'b': 2, 'c': 2}.get(step, 1)
     assert all(any(text in command for command in commands) for text in expected), commands
     assert active(state) == UNITS
 
 
-@pytest.mark.parametrize('mode', [('--etapa', 'd'), ('--etapa',), ('--etapa', 'a', '--rapido')])
+@pytest.mark.parametrize('mode', [('--etapa', 'd'), ('--etapa',), ('--etapa', 'a', '--rapido'),
+                                  ('--etapa', 'a', '--navegador', 'ws://127.0.0.1:3333'), ('--etapa', 'fila', '--navegador', 'ws://192.168.0.9:3333')])
 def test_an_unknown_step_stops_nothing(arena, mode):
     state, start = arena
     process = start(mode=mode)

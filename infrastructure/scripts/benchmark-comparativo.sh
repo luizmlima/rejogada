@@ -15,6 +15,15 @@ Uso: bash infrastructure/scripts/benchmark-comparativo.sh [opções]
                       a: alças, compra, aceleração por operação e câmeras (25 min)
                       b: 4 pessoas, cache frio, cenários original e equivalente (1 h 15)
                       c: 4, 8 e 16 pessoas, cache frio e quente, gravações antigas (2 h 30)
+                      um grupo de otimizações de cada vez, contra o commit anterior a ele:
+                      capacidade: prévias por minuto, custo por operação e energia (5 min)
+                      fila: fila por bloco e vagas de transferência, 16 pessoas (35 min)
+                      editor: blocos pedidos nos saltos, 16 pessoas (25 min)
+                      preparo: 16 pessoas com os blocos do roteiro já prontos (15 min)
+                      ritmo: 8 e 16 pessoas com compras espaçadas (25 min)
+  --navegador ws://127.0.0.1:PORTA
+                      navegadores em outra máquina, por túnel SSH (só fila, editor,
+                      preparo e ritmo): o servidor deixa de medir o próprio teste
   --condensado        pendências de b e c em uma rodada, repetindo só o que ficar fora das
                       metas ou inconclusivo (estimativa: 60 a 75 min; no máximo 2 h)
   --manutencao-excepcional AAAA-MM-DD
@@ -33,11 +42,12 @@ Uso: bash infrastructure/scripts/benchmark-comparativo.sh [opções]
 T
     exit 2
 }
-quick=0 cold=0 condensed=0 step= interrupt=0 r2=0 encoder=vaapi limit= exceptional= closed=0 storage=
+quick=0 cold=0 condensed=0 step= interrupt=0 r2=0 encoder=vaapi limit= exceptional= closed=0 storage= browser=
 while (($#)); do
     case $1 in
         --devolver-ate) shift; limit=${1:-} ;;
-        --etapa) shift; step=${1:-}; [[ $step == [abc] ]] || usage ;;
+        --etapa) shift; step=${1:-}; [[ $step =~ ^(a|b|c|capacidade|fila|editor|preparo|ritmo)$ ]] || usage ;;
+        --navegador) shift; browser=${1:-}; [[ $browser =~ ^ws://127\.0\.0\.1:[0-9]{2,5}/?$ ]] || usage ;;
         --manutencao-excepcional) shift; exceptional=${1:-}; [[ $exceptional =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || usage ;;
         --condensado) condensed=1 ;; --arena-fechada) closed=1 ;;
         --rapido) quick=1 ;; --cache-frio) cold=1 ;; --allow-interrupt) interrupt=1 ;; --r2-test) r2=1 ;; --cpu) encoder=cpu ;; *) usage ;;
@@ -52,6 +62,7 @@ limit=${limit:-14:00}
 ((quick + cold + condensed < 2 && cold + condensed + r2 < 2)) || usage
 [[ -z $step ]] || ((quick + cold + condensed + r2 == 0)) || usage
 fail() { echo "ERRO: $*" >&2; exit 1; }
+[[ -z $browser || $step =~ ^(fila|editor|preparo|ritmo)$ ]] || usage
 [[ $EUID != 0 ]] || fail 'execute com a conta normal; sudo só é pedido se for preciso parar serviços.'
 [[ $(uname -s) == Linux ]] || fail 'somente Linux.'
 for tool in git ffmpeg ffprobe npm tar flock pgrep; do command -v "$tool" >/dev/null || fail "falta o programa $tool."; done
@@ -59,8 +70,12 @@ for tool in git ffmpeg ffprobe npm tar flock pgrep; do command -v "$tool" >/dev/
 encoders=$(ffmpeg -hide_banner -encoders 2>/dev/null)
 [[ $encoders == *libwebp* ]] || fail 'este FFmpeg não tem libwebp, necessário para as miniaturas.'
 [[ $encoder == cpu || -r /dev/dri/renderD128 && -w /dev/dri/renderD128 ]] || fail 'sem acesso a /dev/dri/renderD128 (grupo render); corrija ou use --cpu.'
+if [[ $browser ]]; then
+    port=${browser##*:} port=${port%/}
+    (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null || fail "nenhum navegador responde em $browser; confira o túnel SSH."
+fi
 [[ ! -L storage ]] || fail 'storage não pode ser um link.'
-for commit in 12f6a5e 61915a3 cf07a7f 1abb05f; do
+for commit in 12f6a5e 61915a3 cf07a7f 1abb05f 97d7723 f449409 e6ea42f; do
     git rev-parse --verify -q "$commit^{commit}" >/dev/null || fail "commit $commit ausente; use um clone completo do repositório."
 done
 [[ -z $(git status --porcelain) ]] || fail 'há alterações locais; use um clone limpo para o resultado ser reproduzível.'
@@ -238,6 +253,7 @@ base=referencia=12f6a5e
 scope=(--encoder "$encoder" --scope 'Medido no servidor físico, com câmeras, vídeo e pagamentos sintéticos.')
 rates=(--version "$base" --version atual=HEAD --version t50=HEAD,SEEK_INTERVAL_MS=50 --version t200=HEAD,SEEK_INTERVAL_MS=200)
 
+if [[ $browser ]]; then scope+=(--browser "$browser"); fi
 pair=(--version "$base" --version atual=HEAD)
 
 if ((cold)); then
@@ -278,7 +294,26 @@ c)
     stage c-carga "$compare" "${scope[@]}" "${pair[@]}" --users 4 8 16 --rounds 2 --pause 20
     stage c-idades "$ages" "${scope[@]}" --users 4 16 --ages 23 36
     ;;
+capacidade)
+    stage capacidade infrastructure/scripts/medir-capacidade.py --encoder "$encoder"
+    ;;
+fila)
+    stage fila "$compare" "${scope[@]}" --version anterior=97d7723 --version fila=f449409 --users 16 --rounds 1 --pause 20
+    ;;
+editor)
+    stage editor "$compare" "${scope[@]}" --version anterior=f449409 --version editor=e6ea42f --users 16 --cache frio --rounds 1 --pause 20
+    ;;
+preparo)
+    stage preparo "$compare" "${scope[@]}" --version atual=e6ea42f --users 16 --cache preparado --rounds 2 --pause 10
+    ;;
+ritmo)
+    stage ritmo "$compare" "${scope[@]}" --version atual=e6ea42f --users 8 16 --cache frio --rounds 1 --export-pause 120
+    ;;
 esac
+if [[ $step =~ ^(fila|editor|preparo|ritmo)$ && -e $out/$step/resultado.json ]]; then
+    .venv/bin/python infrastructure/scripts/analisar-carga.py "$out/$step/resultado.json" >"$out/$step/trabalho.md"
+    cat "$out/$step/trabalho.md"
+fi
 if [[ $step ]]; then exit "$failures"; fi
 stage 1-funcional infrastructure/playwright/alcas.py
 stage 1-antigas infrastructure/playwright/antigas.py

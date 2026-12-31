@@ -97,6 +97,11 @@ window.bench = {gaps: [], frames: 0, long: 0, drag: false};
       requestAnimationFrame(look);});};
 })();
 """
+# Why a handle did not show its moment: is the block missing, or the player late?
+HANDLE_STATE = """which => {const v = document.querySelector('.replayPlayer video');
+  const at = Number(document.querySelector('.editorHandle-' + which)?.getAttribute('aria-valuenow')) - (which === 'end' ? 1 / 60 : 0);
+  const parts = Array.from({length: v.buffered.length}, (_, i) => [v.buffered.start(i), v.buffered.end(i)]);
+  return {alvo: Math.round(at), em: Math.round(v.currentTime * 10) / 10, buscando: v.seeking, pronto: v.readyState, carregado: parts.some(([a, b]) => a <= at + .04 && b > at)};}"""
 
 
 # --- versions -------------------------------------------------------------
@@ -318,7 +323,7 @@ class Sampler(threading.Thread):
 
 # --- purchases during the edition ------------------------------------------------
 
-def purchases(url, count, stop, results, errors):
+def purchases(url, count, stop, results, errors, pause=4):
     """Paid (simulated) exports in sequence; one address per buyer."""
     def call(path, buyer, body=None, token=None):
         headers = {'CF-Connecting-IP': f'10.9.0.{buyer + 1}'}
@@ -349,7 +354,7 @@ def purchases(url, count, stop, results, errors):
                 errors.append(f'compra: {type(error).__name__}: {error}')
                 stop.wait(2)
             turn += 1
-            stop.wait(4)
+            stop.wait(pause)
     threads = [threading.Thread(target=buyer, args=(i,), daemon=True) for i in range(count)]
     for thread in threads:
         thread.start()
@@ -375,6 +380,9 @@ def traffic(trace):
             if item['estado'] != 'recusado':
                 last[span] = item['estado']
             result['pedidos_cancelados'] += item['estado'] == 'cancelado'
+            result['pedidos_recusados'] += item['estado'] == 'recusado'
+        elif item['estado'] == 'recusado':
+            result['videos_recusados'] += 1  # the server answered "busy": no video was sent
         elif item['estado'] != 'entregue' or span is None:
             result['bytes_cancelados' if item['estado'] == 'cancelado' else 'bytes_sem_faixa'] += item['bytes']
             result['videos_cancelados'] += item['estado'] == 'cancelado'
@@ -387,7 +395,7 @@ def traffic(trace):
             result['bytes_novos_alca' if item['acao'] == 'alca' else 'bytes_novos_demais'] += round(fresh)
             result['segundos_distintos'] += len(seconds - have)
             have |= seconds
-    return dict(result)
+    return {k: v for k, v in result.items() if v or not k.endswith('_recusados')}
 
 
 class Visitor:
@@ -396,10 +404,13 @@ class Visitor:
         self.times, self.errors, self.kinds, self.bytes = defaultdict(list), [], Counter(), Counter()
         self.done, self.cancelled, self.failed, self.part = Counter(), Counter(), Counter(), 'normal'
         self.pending, self.videos = set(), set()
+        self.answers, self.steps, self.completed = {}, [], False
+        self.begun = time.monotonic()
         self.action, self.trace, self.entries, self.made, self.flows = 'abrir', [], {}, {}, defaultdict(list)
         page.on('request', self.started)
         page.on('requestfinished', lambda r: self.track(self.finished(r)))
         page.on('requestfailed', self.lost)
+        page.on('response', lambda r: self.answers.__setitem__(r.request, r.status))
         page.on('pageerror', lambda e: self.errors.append(f'página: {e}'))
 
     async def observe(self, context):
@@ -436,6 +447,8 @@ class Visitor:
         if item := self.entries.get(request):
             item['estado'] = state
             item['ms'] = round(1000 * (time.monotonic() - item['inicio']))
+            if request in self.answers:
+                item['http'] = self.answers[request]
 
     def traced(self):
         """The trace with ranges and bytes, once the visit is over."""
@@ -489,7 +502,13 @@ class Visitor:
 
     def lost(self, request):
         self.videos.discard(request)
-        kind = self.kind(request)
+        kind, status = self.kind(request), self.answers.get(request, 0)
+        if status >= 400:
+            # The page gives up the body of a refusal before trying again, and the browser
+            # reports that as an aborted request. It was refused by the server, not cancelled.
+            self.settle(request, 'recusado')
+            self.failed[f'{kind} HTTP {status}'] += 1
+            return
         self.settle(request, 'cancelado' if 'ABORTED' in (request.failure or '') else 'falhou')
         if urlsplit(request.url).scheme in ('http', 'https'):
             (self.cancelled if 'ABORTED' in (request.failure or '') else self.failed)[kind] += 1
@@ -497,10 +516,19 @@ class Visitor:
     async def ready(self, timeout=90000):
         await self.page.wait_for_function("""() => {const v = document.querySelector('.replayPlayer video'); return v && v.readyState >= 2 && !document.querySelector('.playerOverlay');}""", timeout=timeout)
 
+    def step(self, name):
+        """Something the visitor tries to do. It stays unfinished if the visit stops here."""
+        self.steps.append({'etapa': name, 'parte': self.part, 'inicio_s': round(time.monotonic() - self.begun, 1), 'concluida': False})
+        return self.steps[-1]
+
+    def finish(self, step, **details):
+        step |= {'concluida': True, 's': round(time.monotonic() - self.begun - step['inicio_s'], 1), **details}
+
     async def timed(self, name, work):
-        begun = time.monotonic()
+        begun, step = time.monotonic(), self.step(name.removesuffix('_ms'))
         await work
         self.times[name].append(1000 * (time.monotonic() - begun))
+        self.finish(step)
 
     async def open(self):
         """From the QR code of the court to the first picture of the seeded hour."""
@@ -532,13 +560,14 @@ class Visitor:
         await self.page.wait_for_timeout(400)
 
     async def play(self, seconds, name='play_ms'):
-        self.action = 'reproduzir'
+        self.action, step = 'reproduzir', self.step(name.removesuffix('_ms'))
         await self.page.evaluate('bench.play(60000)')
         await self.page.get_by_role('button', name=PLAY, exact=True).click()
         waited = await self.page.evaluate('bench.result')
         if waited is None:
             raise RuntimeError('A reprodução não começou em 60 s.')
         self.times[name].append(waited)
+        self.finish(step)
         deadline = time.monotonic()
         await self.page.wait_for_timeout(1000 * seconds)
         # Pausing cancels a block halfway. Wait for the read-ahead to complete, so the
@@ -554,7 +583,7 @@ class Visitor:
 
     async def drag(self, which, steps, *, pace=16, name='alca'):
         """Moves the handle through the offsets (pixels) and releases it."""
-        self.action = 'alca'
+        self.action, step = 'alca', self.step(f'alca {which} {name}')
         handle = self.page.locator(f'.editorHandle-{which}')
         await handle.scroll_into_view_if_needed()
         box = await handle.bounding_box()
@@ -578,11 +607,17 @@ class Visitor:
         if self.version['pictures']:
             seen = await self.page.evaluate('bench.result')
             if seen is None:
-                self.errors.append('A alça não mostrou o ponto escolhido em 60 s.')
+                state = await self.page.evaluate(HANDLE_STATE, which)
+                waiting = [i for i in self.trace if i['estado'] == 'pendente']
+                step |= {'s': 60, 'player': state, 'esperando': waiting and waiting[-1]['tipo'], 'recusas': sum(i['estado'] == 'recusado' and i['inicio'] >= step['inicio_s'] + self.begun for i in self.trace)}
+                self.errors.append(f"visitante {self.index}: a alça ({which}, {name}, {self.part}) não mostrou {state['alvo']} s em 60 s; "
+                                   + ('o bloco já estava no player' if state['carregado'] else 'bloco pedido e ainda sem resposta' if waiting and waiting[-1]['tipo'] == 'pedido' else 'vídeo em transferência' if waiting else 'entre duas tentativas'))
             else:
                 self.times[name + '_ms'].append(seen)
+                self.finish(step)
         else:
             await self.page.wait_for_timeout(300)
+            self.finish(step, sem_conferir=True)
 
     async def begin(self):
         discard = self.page.get_by_role('button', name=re.compile('^Descartar recorte'))
@@ -683,6 +718,7 @@ async def group(browser, pw, service, version, seeded, users, region, args):
                 await visitor.normal(second)
                 visitor.part = 'intenso'
                 await visitor.intense(second + 300)
+            visitor.completed = True
         except Exception as error:
             visitor.errors.append(f'visitante {index}: {type(error).__name__}: {str(error).splitlines()[0]}')
         try:
@@ -692,6 +728,20 @@ async def group(browser, pw, service, version, seeded, users, region, args):
         await context.close()
         return visitor
     return await asyncio.gather(*(one(i) for i in range(users)))
+
+
+def prepare(url, seeded, users, region):
+    """What the preparation in advance would have left ready: the clock blocks of this route.
+    The usual warm pass only repeats the cold one, and lacks what its visitors never reached."""
+    for group in range((users + 7) // 8):
+        at = region + 180 * group + 11
+        starts = sorted({0, 30} | {(at + jump) // 30 * 30 + 30 * k for jump in (0, 300, 1000) for k in range(3)})
+        for court in COURTS[:users]:
+            for start in starts:
+                body = {k: (seeded + timedelta(seconds=start + n)).isoformat() for k, n in (('start', 0), ('end', 30))}
+                request = Request(f'{url}/api/courts/{court}/preview', data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', 'CF-Connecting-IP': '10.7.0.1'})
+                with urlopen(request, timeout=120) as response:
+                    response.read()
 
 
 def percentiles(values):
@@ -722,7 +772,7 @@ async def measure(browser, pw, service, storage, version, seeded, users, region,
     cpu = base_bench.tree_ticks(base_bench.process_snapshot(), [service['api'].pid])
     before = Counter(p.suffix for p in (storage / 'previews' / 'api').glob('*'))
     sampler.start()
-    buyers = purchases(service['url'], max(1, users // 4), stop, orders, problems) if args.exports else []
+    buyers = purchases(service['url'], args.buyers or max(1, users // 4), stop, orders, problems, args.export_pause) if args.exports else []
     begun = time.monotonic()
     visitors = await group(browser, pw, service, version, seeded, users, region, args)
     span = time.monotonic() - begun
@@ -749,13 +799,13 @@ async def measure(browser, pw, service, storage, version, seeded, users, region,
     for part in parts:
         parts[part]['origem'] = dict(sum((Counter(traffic([i for i in t if i['parte'] == part])) for t in traces), Counter()))
     times['pedido_bloco_ms'] = [i['ms'] for t in traces for i in t if i['tipo'] == 'pedido' and i['estado'] == 'entregue']
-    return {'usuarios': users, 'duracao_s': round(span, 1), 'partes': parts,
+    return {'usuarios': users, 'nucleos': os.cpu_count(), 'duracao_s': round(span, 1), 'partes': parts,
             'canceladas': dict(sum((v.cancelled for v in visitors), Counter())), 'falhas': dict(sum((v.failed for v in visitors), Counter())),
             'tempos': {k: percentiles(v) for k, v in sorted(times.items())}, 'quadros_video_arraste': sum(v.frames for v in visitors), 'tarefas_longas': sum(v.long for v in visitors),
             'exportacoes': {'pagamento_ate_pronto_s': percentiles(orders), 'render_s': percentiles(server.pop('render_s')), 'fila_s': percentiles(server.pop('fila_s'))},
             'servidor': {**server, 'cpu_api_s': round(cpu, 1), 'arquivos_gerados': {k.lstrip('.'): created[k] - before[k] for k in ('.mp4', '.webp', '.jpg') if created[k] - before[k]}},
             'host': sampler.summary(), 'temperatura_limite': sampler.hot, 'reducoes_por_calor': None if heat is None else throttle_count() - heat, 'reduzido_por_calor_ms': None if slowed is None else throttled_ms() - slowed,
-            'cameras_estados': dict(sampler.cameras), 'espera_cameras_s': service['espera_cameras_s'], 'rastro': traces, 'erros': problems + [e for v in visitors for e in v.errors],
+            'cameras_estados': dict(sampler.cameras), 'espera_cameras_s': service['espera_cameras_s'], 'rastro': traces, 'visitantes': [{'indice': v.index, 'terminou': v.completed, 'etapas': v.steps, 'erros': v.errors} for v in visitors], 'ritmo_exportacao': {'compradores': len(buyers), 'pausa_s': args.export_pause}, 'erros': problems + [e for v in visitors for e in v.errors],
             'amostras': {k: [round(x, 1) for x in v] for k, v in times.items() if k != 'quadro_interface_ms'} | {'exportacao_s': [round(x, 2) for x in orders]}}
 
 
@@ -951,7 +1001,7 @@ def markdown(result):
                 ('vídeo baixado de novo, MB (desperdício)', lambda r: number(field(r, 'bytes_repetidos') / 1e6, 2)),
                 ('vídeo cancelado pela metade, MB (desperdício)', lambda r: number(field(r, 'bytes_cancelados') / 1e6, 2)),
                 ('vídeo sem trecho identificado, MB', lambda r: number(field(r, 'bytes_sem_faixa') / 1e6, 2)),
-                ('pedidos / cancelados', lambda r: f"{number(field(r, 'pedidos'), 1)} / {number(field(r, 'pedidos_cancelados'), 1)}"),
+                ('pedidos / cancelados pela página / recusados pelo servidor', lambda r: f"{number(field(r, 'pedidos'), 1)} / {number(field(r, 'pedidos_cancelados'), 1)} / {number(field(r, 'pedidos_recusados'), 1)}"),
                 ('mesmo bloco pedido após cancelar / após receber', lambda r: f"{number(field(r, 'repetidos_apos_cancelar'), 1)} / {number(field(r, 'repetidos_apos_receber'), 1)}"))]
     if any(result['sessao_longa'].values()):
         text += ['', '## Sessão longa', '', '| Versão | Ciclos | Heap inicial → final (MiB) | Nós DOM | Vídeo na memória (s, máx.) |', '|---|---:|---:|---:|---:|']
@@ -1044,10 +1094,16 @@ async def run(args, work):
                 seeded = seed(storage, minute)
                 with exclusive_bucket(test_environment(R2_ENV)) if args.r2_test else nullcontext(), services(version, storage, clip, args, log) as service:
                     (storage / 'previews' / 'api').mkdir(parents=True, exist_ok=True)
-                    browser = await pw.chromium.launch(executable_path=args.chromium)
+                    if args.browser:
+                        # Only the pages run elsewhere; their requests come back through this connection.
+                        browser = await pw.chromium.connect(args.browser, expose_network='<loopback>')
+                    else:
+                        browser = await pw.chromium.launch(executable_path=args.chromium)
                     try:
                         for step, users in enumerate(args.users):
                             for state in (s for s in args.cache if (users, s) in loads):
+                                if state == 'preparado':
+                                    await asyncio.to_thread(prepare, service['url'], seeded, users, 60 + step * 560)
                                 cell = await measure(browser, pw, service, storage, version, seeded, users, 60 + step * 560, args, log)
                                 cell |= {'versao': label, 'cache': state, 'rodada': turn + 1}
                                 result['celulas'].append(cell)
@@ -1097,7 +1153,7 @@ def main():
     parser.add_argument('--version', type=version_argument, action='append', help='nome=commit[,SEEK_INTERVAL_MS=100]; a primeira é a referência')
     parser.add_argument('--users', type=int, nargs='+', default=[1, 4, 8, 16])
     parser.add_argument('--rounds', type=int, default=2)
-    parser.add_argument('--cache', choices=['frio', 'quente'], nargs='+', default=['frio', 'quente'], help='"frio": só trechos que ninguém preparou')
+    parser.add_argument('--cache', choices=['frio', 'quente', 'preparado'], nargs='+', default=['frio', 'quente'], help='"frio": só trechos que ninguém preparou; "quente": repete a passagem fria; "preparado": blocos do roteiro prontos antes')
     parser.add_argument('--skip', type=load_argument, nargs='+', default=[], help='cargas a pular, por exemplo 8:quente')
     parser.add_argument('--repeat-of', type=Path, help='relatório anterior com os mesmos parâmetros: mede de novo só o que ficou fora ou inconclusivo e junta as rodadas')
     parser.add_argument('--finish-by', type=int, default=0, help='instante (epoch) depois do qual uma repetição não deve começar')
@@ -1109,6 +1165,9 @@ def main():
     parser.add_argument('--cpu-slowdown', type=float, default=1)
     parser.add_argument('--no-recording', dest='recording', action='store_false', help='sem as quatro câmeras sintéticas (dispensa MediaMTX)')
     parser.add_argument('--no-exports', dest='exports', action='store_false')
+    parser.add_argument('--buyers', type=int, default=0, help='compradores em sequência (padrão: um para cada quatro pessoas)')
+    parser.add_argument('--export-pause', type=float, default=4, help='segundos entre um vídeo pronto e a compra seguinte do mesmo comprador')
+    parser.add_argument('--browser', help='endereço ws:// de um navegador do Playwright em outra máquina, para não medir os navegadores junto com o servidor')
     parser.add_argument('--long-minutes', type=float, default=0)
     parser.add_argument('--pause', type=float, default=20, help='segundos de descanso entre versões')
     parser.add_argument('--shared-ip', action='store_true', help='todos os visitantes no mesmo Wi-Fi (um só endereço público)')
@@ -1119,8 +1178,8 @@ def main():
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
     args.version = args.version or [('referencia', '12f6a5e', {}), ('atual', 'HEAD', {})]
-    if args.cache not in (['frio'], ['frio', 'quente']):
-        parser.error('Use --cache frio, ou frio quente nesta ordem: o cache só fica quente depois da primeira passagem.')
+    if args.cache not in (['frio'], ['frio', 'quente'], ['preparado']):
+        parser.error('Use --cache frio, preparado, ou frio quente nesta ordem: o cache só fica quente depois da primeira passagem.')
     if len({v[0] for v in args.version}) != len(args.version) or not all(1 <= u <= 16 for u in args.users) or len(args.users) > 5 or not 1 <= args.rounds <= 10:
         parser.error('Nomes repetidos ou parâmetros fora dos limites (1 a 16 usuários).')
     if args.repeat_of and not (args.repeat_of / 'resultado.json').is_file():
