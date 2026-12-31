@@ -115,7 +115,8 @@ def test_still_preview_counts_toward_preview_bandwidth():
     asyncio.run(run())
 
 
-def test_r2_redirect_not_blocked_by_local_transfer_slots():
+def test_r2_redirect_not_blocked_by_local_transfer_slots(monkeypatch):
+    monkeypatch.setattr('backend.media_delivery.SLOT_WAIT_SECONDS', .1)
     async def run():
         from starlette.responses import RedirectResponse
         media = MediaDelivery()
@@ -146,4 +147,61 @@ def test_r2_redirect_not_blocked_by_local_transfer_slots():
         assert media.active=={'preview':0,'download':0}
         for _ in range(8): assert guard.media_slots.acquire(blocking=False)
         for _ in range(5): assert guard.download_slots.acquire(blocking=False)
+    asyncio.run(run())
+
+
+def test_a_transfer_waits_briefly_for_a_slot_instead_of_being_refused():
+    from threading import BoundedSemaphore
+
+    async def run():
+        media, slots = MediaDelivery(), BoundedSemaphore(1)
+
+        async def app(scope, receive, send):
+            await Response(b'x' * 1000, media_type='video/mp4')(scope, receive, send)
+
+        async def call(incoming):
+            sent = []
+
+            async def send(message):
+                sent.append(message)
+            await media.serve(app, {'type': 'http', 'method': 'GET'}, incoming.get, send, 'preview', slots=slots)
+            return sent
+        assert slots.acquire(blocking=False)
+        waiting = asyncio.create_task(call(asyncio.Queue()))
+        await asyncio.sleep(.2)
+        assert not waiting.done() and media.active['preview'] == 0
+        # Who leaves while waiting takes no slot and counts as no transfer.
+        left = asyncio.Queue()
+        left.put_nowait({'type': 'http.disconnect'})
+        assert await asyncio.wait_for(call(left), 1) == []
+        assert media.interrupted['preview'] == 0
+        slots.release()
+        sent = await asyncio.wait_for(waiting, 2)
+        assert sent[0]['status'] == 200 and b''.join(m.get('body', b'') for m in sent) == b'x' * 1000
+        assert slots.acquire(blocking=False) and media.completed['preview'] == 1
+    asyncio.run(run())
+
+
+def test_optional_total_ceiling_covers_previews_and_downloads_together(monkeypatch):
+    import time
+    assert MediaDelivery().total is None
+    monkeypatch.setenv('ARENA_MEDIA_TOTAL_MBPS', '8')
+    monkeypatch.setenv('ARENA_MEDIA_PREVIEW_STREAM_MBPS', '100')
+    monkeypatch.setenv('ARENA_MEDIA_PREVIEW_MBPS', '100')
+    monkeypatch.setenv('ARENA_MEDIA_DOWNLOAD_STREAM_MBPS', '100')
+    monkeypatch.setenv('ARENA_MEDIA_DOWNLOAD_MBPS', '100')
+
+    async def run():
+        media = MediaDelivery()
+
+        async def app(scope, receive, send):
+            await Response(b'x' * 250_000, media_type='video/mp4')(scope, receive, send)
+
+        async def send(_):
+            pass
+        begun = time.monotonic()
+        await asyncio.gather(*(media.serve(app, {'type': 'http', 'method': 'GET'}, asyncio.Queue().get, send, kind) for kind in ('preview', 'download')))
+        # 500 kB at 8 Mbps take 0.5 s; each limit alone would allow 0.02 s.
+        assert .45 < time.monotonic() - begun < 1.5
+        assert media.completed == {'preview': 1, 'download': 1}
     asyncio.run(run())

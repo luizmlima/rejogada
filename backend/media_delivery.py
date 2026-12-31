@@ -13,6 +13,9 @@ from starlette.responses import JSONResponse
 LOG = logging.getLogger(__name__)
 METRICS_FILE = '.media-delivery.json'
 CHUNK = 64 * 1024
+# With every transfer taken, the next one normally ends in under a second (30 s of
+# preview take 5 s). Waiting a little here replaces a refusal and a new try 5 s later.
+SLOT_WAIT_SECONDS = 4
 
 
 def positive_env(name, default):
@@ -62,6 +65,10 @@ class MediaDelivery:
         self.per_stream = {'preview': positive_env('ARENA_MEDIA_PREVIEW_STREAM_MBPS', 3),
                            'download': positive_env('ARENA_MEDIA_DOWNLOAD_STREAM_MBPS', 10)}
         self.pacers = {k: Pacer(v) for k, v in self.rates.items()}
+        # Optional ceiling for previews and downloads together (docs/banda-e-upload.md).
+        # Unset, only the two limits above apply.
+        total = os.getenv('ARENA_MEDIA_TOTAL_MBPS')
+        self.total = Pacer(positive_env('ARENA_MEDIA_TOTAL_MBPS', 0)) if total else None
         self.bytes = dict.fromkeys(self.rates, 0)
         self.active = dict.fromkeys(self.rates, 0)
         self.completed = dict.fromkeys(self.rates, 0)
@@ -92,12 +99,15 @@ class MediaDelivery:
                              and (headers.get(b'content-type', b'').startswith(b'video/')
                                   or (kind == 'preview' and headers.get(b'content-type') == b'image/jpeg')))
                 if streaming:
-                    if slots is not None and not slots.acquire(blocking=False):
-                        streaming = False
-                        raise MediaBusy()
-                    admitted = slots is not None
-                    self.active[kind] += 1
+                    streaming = False  # not before the transfer is admitted
                     monitor = asyncio.create_task(watch())
+                    limit = time.monotonic() + SLOT_WAIT_SECONDS
+                    while slots is not None and not slots.acquire(blocking=False):
+                        if time.monotonic() >= limit:
+                            raise MediaBusy()
+                        await wait_until(time.monotonic() + .05, disconnected)
+                    admitted, streaming = slots is not None, True
+                    self.active[kind] += 1
                 await send(message)
                 return
             if not streaming or message['type'] != 'http.response.body':
@@ -108,6 +118,8 @@ class MediaDelivery:
                 part = data[offset:offset + CHUNK]
                 await wait_until(stream.reserve(len(part)), disconnected)
                 await wait_until(self.pacers[kind].reserve(len(part)), disconnected)
+                if self.total is not None:
+                    await wait_until(self.total.reserve(len(part)), disconnected)
                 await send({'type': 'http.response.body', 'body': part, 'more_body': True})
                 self.bytes[kind] += len(part)
                 if self.usage is not None:
