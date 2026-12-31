@@ -1,0 +1,7 @@
+2026-12-31T14:46:43-03:00
+Linux 6.8.0-163-generic
+8
+model name	: 11th Gen Intel(R) Core(TM) i5-1145G7 @ 2.60GHz
+ffmpeg version 6.1.1-3ubuntu5+esm15 Copyright (c) 2000-2023 the FFmpeg developers
+43c80ae72882d301761c56d180d946fd051e0f96 Bateria condensada e manutenção excepcional no benchmark físico
+powersave

@@ -111,8 +111,8 @@ def markdown(cells, title):
 def main():
     if len(sys.argv) < 2 or not all(Path(p).is_file() for p in sys.argv[1:]):
         sys.exit('Uso: python infrastructure/scripts/analisar-carga.py <resultado.json> [...]')
-    cells = [c for path in sys.argv[1:] for c in json.loads(Path(path).read_text())['celulas']]
-    print(markdown(cells, 'Trabalho realizado sob carga'))
+    for path in map(Path, sys.argv[1:]):  # each file is one scenario
+        print(markdown(json.loads(path.read_text())['celulas'], f'Trabalho realizado sob carga: {path.parent.name if path.name == "resultado.json" else path.stem}'))
 
 
 if __name__ == '__main__':

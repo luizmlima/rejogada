@@ -72,6 +72,12 @@ Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmen
 - Resultados em ambiente isolado, com provedor simulado: 372 testes Python ligados a pagamento, painel, pedidos e manutenção; 145 testes JavaScript; `painel.py` e `checkout_pix.py` aprovados. Nenhuma cobrança ou reembolso real.
 - Falta confirmar com a API real os itens listados naquele documento. Sem mudanças em player, miniaturas, vídeo, cache, limites ou scripts do benchmark.
 
+## Desempenho após a bateria condensada (31/12/2026)
+
+- Com 4 e 8 pessoas não há regressão. Com 16, a versão atual concluiu mais visitas que a referência, mas a fila de vídeo ainda causa esperas longas. Ver [desempenho-2026-12-31.md](desempenho-2026-12-31.md).
+- Correções: fila por bloco, espera por vaga de transferência, bloco comum nos saltos. Preparo de trechos antigos e teto único de banda existem, **desligados**.
+- Os ganhos ainda não foram medidos no servidor físico: rodar as etapas curtas de [homologacao-fisica.md](homologacao-fisica.md).
+
 ## Pendências
 
 - Confirmar bloqueio HTTP de novos downloads do pedido estornado, e configuração efetiva de duas lanes. Gate de novas cobranças e conciliação local confirmados. Intenções de Pix falhas/ambíguas em revisão não devem ser apagadas nem liberadas sem confirmação do provedor.

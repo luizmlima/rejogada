@@ -127,6 +127,97 @@ Fica pendente: repetibilidade do que passou com uma só rodada, cenário equival
 cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --rapido --allow-interrupt
 ```
 
+## 3.2 Testes curtos por grupo de otimização
+
+Um grupo de cada vez, contra o commit anterior a ele. Tempos estimados. Param e religam os serviços com o mesmo vigia; valem as mesmas regras de horário. Contexto em [desempenho-2026-12-31.md](desempenho-2026-12-31.md).
+
+| Etapa | Mede | Tempo |
+|---|---|---|
+| `capacidade` | prévias por minuto (uma e duas por vez), custo por operação, frequência, calor | 5 min |
+| `fila` | fila por bloco e vagas de transferência, 16 pessoas, frio e quente | 35 min |
+| `editor` | blocos pedidos nos saltos, 16 pessoas, frio | 25 min |
+| `preparo` | 16 pessoas com os blocos do roteiro prontos: o melhor que o preparo antecipado pode entregar | 15 min |
+| `ritmo` | 8 e 16 pessoas com 2 minutos entre as compras de cada comprador | 25 min |
+
+```bash
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa capacidade --allow-interrupt
+```
+
+```bash
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa fila --allow-interrupt
+```
+
+```bash
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa preparo --allow-interrupt
+```
+
+```bash
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa ritmo --allow-interrupt
+```
+
+```bash
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa editor --allow-interrupt
+```
+
+Se só houver tempo para duas, faça `capacidade` e `fila`. O resumo por pessoa e por minuto é o `trabalho.md` da etapa.
+
+**Navegadores no notebook (opcional).** Tira do servidor a CPU dos navegadores. As duas versões da comparação precisam usar o mesmo modo. No notebook, com Node instalado e na mesma rede, em um terminal:
+
+```bash
+npx playwright@1.57.0 install chromium && npx playwright@1.57.0 run-server --host 127.0.0.1 --port 3333
+```
+
+Em outro terminal do notebook, mantenha o túnel aberto:
+
+```bash
+ssh -N -R 127.0.0.1:3333:127.0.0.1:3333 arena
+```
+
+No servidor, acrescente a opção à etapa:
+
+```bash
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa fila --allow-interrupt --navegador ws://127.0.0.1:3333/
+```
+
+O modo foi testado na nuvem com uma pessoa, no mesmo computador; entre duas máquinas, ainda não.
+
+### Energia: ler antes de mudar
+
+Só leitura, com os serviços ativos:
+
+```bash
+cd /sys/devices/system/cpu && grep -H . intel_pstate/status intel_pstate/no_turbo cpu0/cpufreq/{scaling_driver,scaling_governor,energy_performance_preference,energy_performance_available_preferences,scaling_max_freq,cpuinfo_max_freq} /sys/firmware/acpi/platform_profile /sys/class/powercap/intel-rapl:0/constraint_*_{name,power_limit_uw} 2>/dev/null
+```
+
+Potência média em 60 segundos (repita durante a etapa `capacidade`, em outro terminal):
+
+```bash
+sudo bash -c 'f=/sys/class/powercap/intel-rapl:0/energy_uj; a=$(cat $f); sleep 60; b=$(cat $f); echo "$(( (b - a) / 60000000 )) W"'
+```
+
+- Potência perto do limite `long_term`: o aparelho está no máximo. Mudar o perfil não ajuda.
+- Potência bem abaixo do limite, com frequência baixa: vale o teste a seguir.
+
+**Teste temporário**, somente se a segunda situação aparecer e se `energy_performance_preference` existir. O próprio systemd devolve o valor original em 40 minutos, mesmo que a sessão caia; reiniciar também devolve. Primeiro, agende a volta:
+
+```bash
+V=$(cat /sys/devices/system/cpu/cpu0/cpufreq/energy_performance_preference) && echo "valor atual: $V" && sudo systemd-run --unit=rejogada-energia-volta --on-active=40min /bin/bash -c "echo $V | tee /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference"
+```
+
+Só depois de aparecer `Running timer as unit`, aplique:
+
+```bash
+echo balance_performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference
+```
+
+Se o valor atual já for `balance_performance`, use `performance`. Rode a etapa `capacidade` de novo e compare prévias por minuto, watts e temperatura. Abaixo de 5% de ganho, não vale mudar. Para voltar antes do prazo:
+
+```bash
+sudo systemctl start rejogada-energia-volta.service
+```
+
+Não altere limites de potência, tensão ou relógio.
+
 ## 4. Cache frio com 4, 8 e 16 pessoas
 
 Compara `12f6a5e`, `61915a3` e a versão atual em trechos que ninguém preparou, o cenário com mais risco:

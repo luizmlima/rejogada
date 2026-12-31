@@ -16,11 +16,11 @@ Levantamento de 31/12/2026, feito no código desta versão. Nenhum limite foi al
 | Catálogo e preço simultâneos | 12 | dentro das 32 | 503 |
 | Escritas / pedidos / consultas de pedido simultâneas | 12 / 8 / 8 | dentro das 32 | 503 |
 | Miniaturas simultâneas | 8 | vagas próprias | 503 |
-| Codificação de prévia | 1 por vez; espera até 60 s | blocos ainda não preparados | 429, `Retry-After: 5` |
+| Codificação de prévia | 1 por vez, na ordem de chegada; espera até 60 s. Quem espera por um bloco que ficou pronto é atendido na hora | blocos ainda não preparados | 429, `Retry-After: 5` |
 | Vídeo pesado ao mesmo tempo | 2 (`ARENA_VIDEO_CONCURRENCY`) | prévias e exportações | espera; a preparação antecipada desiste |
 | Exportações em paralelo | 1, ou 2 com `ARENA_EXPORT_WORKERS=2` | compras | fila gravada no banco |
-| Banda de prévias pelo servidor | 3 Mbps por transferência, 24 Mbps no total, 8 transferências | somente entrega local | 503 na nona |
-| Banda de compras pelo servidor | 10 Mbps por transferência, 50 Mbps no total, 5 transferências | somente entrega local | 503 na sexta |
+| Banda de prévias pelo servidor | 3 Mbps por transferência, 24 Mbps no total, 8 transferências | somente entrega local; `ARENA_MEDIA_TOTAL_MBPS` soma as duas (banda-e-upload.md) | a nona espera até 4 s, depois 503 |
+| Banda de compras pelo servidor | 10 Mbps por transferência, 50 Mbps no total, 5 transferências | somente entrega local | a sexta espera até 4 s, depois 503 |
 | Envio ao R2 | 3 Mbps para prévias e 5 Mbps para compras | envio em segundo plano | espera |
 | Pedidos sem pagamento | 60 por endereço, 300 no total | abuso do checkout | recusa de novo pedido |
 
@@ -80,7 +80,7 @@ A sessão medida leva cerca de 3 minutos e pede 10 blocos e 36 requisições sem
 ## Primeiros gargalos, em ordem
 
 1. **Codificar blocos que ninguém preparou.** É um por vez. Com a geração antecipada em dia, quase tudo já está pronto (até 97% nos testes do servidor físico); o risco é um grupo grande procurar trechos antigos ao mesmo tempo.
-2. **Transferências locais de prévia.** São oito de cada vez, a 3 Mbps: um bloco de 1,9 MB leva cerca de 5 s. Pelo R2, esse limite não existe. Se o R2 cair, oito pessoas carregando ao mesmo tempo ocupam tudo e a nona espera 5 s.
+2. **Transferências locais de prévia.** São oito de cada vez, a 3 Mbps: um bloco de 1,9 MB leva cerca de 5 s. Pelo R2, esse limite não existe. Se o R2 cair, oito pessoas carregando ao mesmo tempo ocupam tudo e a nona espera uma vaga por até 4 s; sem vaga, tenta de novo em cerca de 5 s.
 3. **Envio ao R2.** Na projeção abaixo, durante o jogo as prévias usam 2 a 3 dos 3 Mbps reservados. Acima disso, os blocos demoram mais a chegar ao R2 e são entregues pelo servidor.
 4. **Exportações**, com uma ou duas de cada vez.
 
