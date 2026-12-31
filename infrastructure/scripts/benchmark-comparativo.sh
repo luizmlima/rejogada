@@ -63,13 +63,27 @@ export TMPDIR=$out/tmp
 status=$out/etapas.tsv
 printf 'etapa\tresultado\tsegundos\n' >"$status"
 stopped=0
+# Arguments: pid of this script, file that announces a normal end, services.
+# systemd expands ${name}, $$ and percent signs in commands: do not use them here.
+guardian='pid=$1 done=$2; shift 2
+# Start time of the process, empty if it ended: a zombie or a reused pid is not it.
+started() { awk "\$3 != \"Z\" {print \$22}" "/proc/$pid/stat" 2>/dev/null; }
+first=$(started)
+for ((i = 0; i < 21600; i++)); do  # 12 hours at most, even if the test hangs
+    [[ -z $first || -e $done || $(started) != "$first" ]] && break
+    sleep 2
+done
+for unit in "$@"; do
+    for _ in {1..5}; do systemctl start "$unit" && break; sleep 5; done
+done'
 finish() {
     local rc=$?
-    trap - EXIT INT TERM
+    trap - EXIT INT TERM HUP
     set +e
     if ((stopped)); then
-        sudo systemctl start "${units[@]}"
+        : >"$out/religar"  # the guardian does it, without asking for a password
         for unit in "${units[@]}"; do
+            for _ in {1..60}; do systemctl is-active --quiet "$unit" && break; sleep 1; done
             systemctl is-active --quiet "$unit" || { echo "ATENÇÃO: $unit não voltou; execute: sudo systemctl start $unit" >&2; rc=1; }
         done
     fi
@@ -83,6 +97,7 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+trap 'exit 129' HUP
 
 port_open() { (exec 3<>/dev/tcp/127.0.0.1/8554) 2>/dev/null; }
 if ! port_open; then
@@ -91,7 +106,15 @@ if ! port_open; then
     for _ in {1..20}; do if port_open; then break; fi; sleep 1; done
     port_open || fail 'MediaMTX não respondeu em 127.0.0.1:8554.'
 fi
-if ((${#units[@]})); then sudo -v; stopped=1; sudo systemctl stop "${units[@]}"; fi
+if ((${#units[@]})); then
+    # The guardian belongs to systemd, runs as root and starts before anything is
+    # stopped. It brings the services back when this script ends for any reason:
+    # success, error, Ctrl+C, closed terminal, kill -9 or an expired sudo.
+    sudo systemd-run --quiet --collect --unit="rejogada-religar-$$" /bin/bash -c "$guardian" religar "$$" "$out/religar" "${units[@]}" ||
+        fail 'não foi possível garantir a volta dos serviços; nada foi parado.'
+    stopped=1
+    sudo systemctl stop "${units[@]}"
+fi
 
 {
     date -Is; uname -sr; nproc; grep -m1 'model name' /proc/cpuinfo; ffmpeg -version | head -1

@@ -54,8 +54,7 @@ Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmen
 - Sobrecarga: fila de prévias por ordem de chegada, desistência libera o lugar, e a página espera até 2 minutos avisando o cliente (capacidade-e-limites.md).
 - **Aguarda decisão:** prévias locais guardadas por 48 h (gravacoes-24-48h.md).
 - Medições e roteiro para o servidor físico em benchmarks/editor-alcas/README.md. Resultados de nuvem são preliminares.
-<!-- pendente:TESTS -->
-_Medição em andamento; resultado ainda não registrado._
+- Resultados em 31/12/2026, em ambiente isolado: 583 testes Python (15 deles simulam falhas do script do servidor físico), 145 testes JavaScript, build, 11 execuções Playwright e `antigas.py` aprovados. Metas de exportação e de CPU **não** atingidas na nuvem; dependem do servidor físico.
 
 ## Pendências
 

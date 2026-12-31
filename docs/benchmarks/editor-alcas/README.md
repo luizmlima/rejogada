@@ -22,8 +22,25 @@ Resultado negativo que precisa ficar registrado: **a alternativa escolhida é a 
 - **100 ms entre buscas dentro do trecho carregado.** Com 50, 100 e 200 ms o vídeo mostrou 26, 17 e 11 quadros durante os mesmos arrastes, sem travar a interface em nenhum caso.
 - **300 ms de descanso antes de pedir um bloco.** Com 150, 300 e 500 ms, em celular simulado (CPU 4 vezes mais lenta), foram pedidos os mesmos blocos: 5 com cache vazio e 6 com cache cheio no uso intenso, 8,3 MB. O tempo até a imagem também não mudou fora da variação normal. Ficaram 300 ms, por não haver ganho em mudar. Uma rodada.
 
-<!-- pendente:RESULT -->
-_Medição em andamento; resultado ainda não registrado._
+## Versão final contra `12f6a5e`
+
+Uma pessoa editando, quatro câmeras sintéticas gravando, compras simuladas ao mesmo tempo, duas rodadas. Relatório completo em [nuvem-1-pessoa.md](nuvem-1-pessoa.md).
+
+| Meta | Limite | Pior resultado | Situação |
+|---|---:|---:|---|
+| Tráfego do fluxo homologado, com miniaturas | +2% | +0,4% | Atingida |
+| Abertura do player (p50) | +5% | +3,3% | Atingida |
+| Requisições duplicadas evitáveis | 0 | 0 | Atingida |
+| Gravação sem interrupção | 100% | 100% | Atingida |
+| Erros funcionais | 0 | 0 | Atingida |
+| **Exportação (p95)** | +5% | **+7,5%** (10,7 → 11,5 s) | **Não atingida** |
+| **CPU média** | +5 p.p. | **+8,1 p.p.** (73,5 → 81,7%) | **Não atingida** |
+
+As duas metas perdidas têm a mesma origem: arrastar a alça para fora do trecho carregado agora traz vídeo, o que não acontecia. O roteiro exagera esse uso de propósito, e nele foram 8,33 MB contra 4,89 MB. Nesta máquina cada bloco é codificado pela CPU; na arena, pela GPU. Por isso o resultado não decide nada sobre o servidor, mas também **não é aprovação**. Se a exportação ou a CPU passarem do limite no equipamento físico, a mudança precisa ser revista.
+
+O item "Câmeras gravando: 0" daquele relatório é falso alarme do script, que começava a medir antes de as câmeras conectarem. Foi corrigido depois; a cobertura das gravações foi de 100%.
+
+Não medidos com a versão final: 4, 8 e 16 pessoas no navegador, celular lento, sessão longa, entrega rápida e R2 real. As tentativas na nuvem com câmeras falharam por dois defeitos do próprio script, corrigidos: procurava a hora pelo fuso da máquina e esperava um vídeo que, no celular, só abre depois da escolha do horário. As versões experimentais, com 4 e 8 pessoas e cache vazio, tiveram 6 e 26 erros de espera com a alça pelo player, contra 0 e 3 da referência; é o cenário que mais precisa ser conferido na arena.
 
 ## Gravações de 6 a 47 horas
 
@@ -70,7 +87,7 @@ cd ~/rejogada-comparativo && systemd-inhibit --what=sleep:idle bash infrastructu
 cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --allow-interrupt --r2-test
 ```
 
-O script religa ao final os serviços que parou, mesmo se for interrompido com Ctrl+C, e avisa se algum não voltar. O arquivo a enviar aparece na última linha: `storage/benchmarks/comparativo-XXXXXXXX.tar.gz`. Contém relatórios, sem vídeos nem logs.
+Antes de parar os serviços, o script deixa um vigia no systemd (`rejogada-religar-<número>`), que os religa quando o teste terminar por qualquer motivo: sucesso, erro, Ctrl+C, terminal fechado, `kill -9` ou autorização do `sudo` vencida. Se o vigia não puder ser criado, nada é parado. Se o teste travar, eles voltam em até 12 horas. O arquivo a enviar aparece na última linha: `storage/benchmarks/comparativo-XXXXXXXX.tar.gz`. Contém relatórios, sem vídeos nem logs.
 
 As câmeras do teste são sintéticas: quatro fluxos RTSP publicados no MediaMTX local. Ele mede o servidor, não as câmeras, o PoE nem a internet da arena.
 

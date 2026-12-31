@@ -73,8 +73,7 @@ A sessão medida leva cerca de 3 minutos e pede 10 blocos e 36 requisições sem
 - **16 pessoas no mesmo Wi-Fi cabem**, com folga pequena no limite geral (192 de 240). O primeiro limite por endereço a apertar é esse, perto de 20 pessoas ativas no mesmo minuto; o de blocos aperta perto de 22.
 - Isso só vale com `ARENA_TRUST_CLOUDFLARE=1`, que faz o servidor enxergar o endereço de cada visitante. Sem essa opção, todos contam como um só, com 24 blocos por minuto: seis pessoas já chegam perto do limite. O arquivo `30-cloudflare-tunnel.conf` precisa estar ativo na arena; confira antes de abrir.
 - Quem salta de um ponto a outro sem parar pode pedir 15 a 20 blocos por minuto. Cinco pessoas assim no mesmo Wi-Fi atingem o limite de blocos, e o site espera e tenta de novo.
-<!-- pendente:SHARED -->
-_Medição em andamento; resultado ainda não registrado._
+- Estes números são **cálculo** a partir da contagem por operação. A rodada de 16 pessoas no mesmo endereço foi interrompida na nuvem por defeito do script de medição, já corrigido, e está no roteiro do servidor físico (`7-mesmo-wifi`).
 
 ## Primeiros gargalos, em ordem
 
@@ -102,9 +101,9 @@ Sem aumentar vaga, processamento ou banda:
 |---|---:|---:|
 | Desistiram com erro | 2 | 0 |
 | Blocos entregues | 14 | 16 |
-| Primeiro bloco, p50 / p95 (s) | 37,1 / 57,7 | @@OVER@@ |
+| Primeiro bloco, p50 / p95 (s) | 37,1 / 57,7 | 74,6 / 119,5 |
 
-Os tempos de "antes" excluem quem desistiu, por isso parecem melhores. A espera continua longa: a mudança evita o erro, não acelera o processamento. Quem resolve a demora é ter o bloco pronto, pela preparação antecipada ou pela GPU do servidor da arena.
+Os dois tempos não são comparáveis: "antes" exclui quem desistiu, e a medição de "depois" dividiu a máquina com outro teste. A espera continua longa: a mudança evita o erro, não acelera o processamento. Quem resolve a demora é ter o bloco pronto, pela preparação antecipada ou pela GPU do servidor da arena.
 
 ## R2
 
