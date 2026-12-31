@@ -26,7 +26,7 @@ from backend.public_security import (PublicGuard, private_file, safe_validation_
 from backend.edit_pass import EditPasses, GRACE_SECONDS, HEADER as EDIT_PASS
 from backend.filmstrips import FILMSTRIP_SECONDS, Filmstrips
 from backend.preview_cache import PreviewCache
-from backend.preview_turn import PreviewTurn
+from backend.preview_turn import AHEAD_DELAY, PreviewTurn
 from backend.preview_warm import BACKLOG_SECONDS, QUIET_SECONDS, Backlog, PairTimes, pair_of, warm_ranges
 from backend.preview_upload import PreviewUploads
 from backend.r2_cache import R2Cache, make_cache
@@ -60,6 +60,7 @@ class TimeRange(BaseModel):
 
 class PreviewRequest(TimeRange):
     kind: Literal["video", "still"] = "video"
+    ahead: bool = False  # the player still has another block to show meanwhile
 
 
 class QuoteRequest(BaseModel):
@@ -237,6 +238,10 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
     # A visitor's request always encodes just the block asked for.
     pair_enabled = os.environ.get('ARENA_PREVIEW_PAIR', '0') == '1' and os.environ.get('ARENA_USE_SUBSTREAM') != '1'
     pair_times = PairTimes()
+    # Visitors and purchases stop optional work halfway instead of waiting for it, and
+    # who needs a block now goes before who is only filling the player's memory.
+    priority = os.environ.get('ARENA_PREVIEW_PRIORITY', '0') == '1'
+    stopped = set()  # blocks already stopped once: the next time they are finished
     backlog_enabled = os.environ.get('ARENA_PREVIEW_BACKLOG', '0') == '1'
     # A weekend within 48 hours has 8,640 blocks and 2,160 filmstrips.
     preview_cache = PreviewCache(storage, previews, max_entries=16384 if warm_enabled else 4096)
@@ -585,7 +590,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         preparation['pairs'] += 1
         return tuple(zip(keys, names, pieces))
 
-    def prepare_preview(court, segments, ranges, *, still=False, background=False, abandoned=None, ready_only=False, evict=True, partner=None):
+    def prepare_preview(court, segments, ranges, *, still=False, background=False, abandoned=None, ready_only=False, evict=True, partner=None, ahead=False):
         if previews.is_symlink() or previews.parent.is_symlink():
             raise HTTPException(503, 'Preview storage unavailable')
         pieces = select_range(segments, *ranges[0])
@@ -599,8 +604,9 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         cached = preview_cache.lookup(key, extension=extension, touch=not background)
         if cached is not None:
             return cached, False
+        delay = AHEAD_DELAY if ahead and priority else 0
         if ready_only:
-            preview_turn.keep(key)
+            preview_turn.keep(key, delay)
             raise HTTPException(503, BUSY_DETAIL, headers={'Retry-After': '5'})
         if background:
             acquired = preview_turn.try_acquire()
@@ -609,7 +615,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             # misses wait in workers; warmed hits can complete independently.
             # Who closed the page leaves the queue instead of being encoded for.
             # Who asked for the block being prepared now is served as soon as it is ready.
-            acquired = preview_turn.acquire(60, abandoned, key)
+            acquired = preview_turn.acquire(60, abandoned, key, delay)
             if acquired is None:
                 cached = preview_cache.lookup(key, extension=extension)
                 if cached is not None:
@@ -649,7 +655,18 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                     return both[0][1], True
             identifier, begun = uuid4(), time.monotonic()
             output = previews / f'{identifier}.{extension}'
-            encode_preview(court, segments, ranges, pieces, output, still)
+            block = court, ranges[0][0]
+            if background and priority and block not in stopped:
+                try:
+                    with give_way(lambda: video_wanted() or preview_turn.wanted((key,))[1]):
+                        encode_preview(court, segments, ranges, pieces, output, still)
+                except VideoBusy:
+                    if len(stopped) >= 1024:
+                        stopped.clear()
+                    stopped.add(block)
+                    raise
+            else:
+                encode_preview(court, segments, ranges, pieces, output, still)
             if not still:
                 pair_times.add(1, time.monotonic() - begun)
             if not preview_room(background, evict):
@@ -769,7 +786,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         try:
             abandoned = connection.scope.get(ABANDONED)
             identifier, generated = prepare_preview(court, segments, ranges, still=still, abandoned=abandoned,
-                                                    ready_only=connection.scope.get(READY_ONLY, False))
+                                                    ready_only=connection.scope.get(READY_ONLY, False), ahead=request.ahead)
             if not still:
                 usage.add('preview_misses' if generated else 'preview_hits')
             # What already left the public window never goes to R2 again. Nobody

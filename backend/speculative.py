@@ -66,6 +66,10 @@ class Speculative:
         with self.store.connection() as db:
             db.execute("UPDATE speculative SET state='queued' WHERE order_id=? AND state='attempted' AND order_id IN (SELECT id FROM orders WHERE status='pending_payment')", (identifier,))
 
+    def unpaid(self, identifier):
+        with self.store.connection() as db:
+            return db.execute("SELECT 1 FROM orders WHERE id=? AND status='pending_payment'", (identifier,)).fetchone() is not None
+
     def done(self, identifier):
         with self.store.connection() as db:
             db.execute("UPDATE speculative SET state='done' WHERE order_id=? AND state='attempted'", (identifier,))

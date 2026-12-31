@@ -1,7 +1,7 @@
 """Single-server development fulfillment worker and temporary download tickets."""
 import hashlib
 import fcntl
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hmac
 import logging
 import json
@@ -18,7 +18,7 @@ from uuid import UUID
 from backend.orders import OrderStore
 from recorder.catalog import export_ranges, load_catalog
 from recorder.storage_lock import StorageBusy, storage_lock
-from video_worker.encoding import VideoBusy, background_video
+from video_worker.encoding import VideoBusy, VideoPreempted, background_video, give_way, video_wanted
 
 log = logging.getLogger(__name__)
 
@@ -72,6 +72,13 @@ def worker(storage: Path, store: OrderStore, stop: Event, speculative=None, clou
         raise ValueError('ARENA_EXPORT_WORKERS must be between 1 and 2')
     dispatch = Lock()
     active = set()
+    # Optional exports give way to people once; the second time they are finished, so
+    # that a busy hour does not keep repeating the same half.
+    priority, stopped = os.getenv('ARENA_PREVIEW_PRIORITY', '0') == '1', set()
+
+    def needed(identifier):
+        # Never when it was paid meanwhile: it became somebody's purchase.
+        return video_wanted() and speculative.unpaid(identifier)
 
     def lane():
         while not stop.is_set():
@@ -107,16 +114,21 @@ def worker(storage: Path, store: OrderStore, stop: Event, speculative=None, clou
                                 if speculative is not None:
                                     speculative.forget(identifier)
                             else:
-                                with background_video():
+                                once = priority and identifier not in stopped
+                                with background_video(), give_way(lambda: needed(identifier)) if once else nullcontext():
                                     fulfill(storage, order)
                                 speculative.done(identifier)
                             outcome = 'ready'
-                        except VideoBusy:
+                        except VideoBusy as busy:
                             if paid:
                                 store.retry_export(identifier)
                             else:
                                 speculative.defer_busy(identifier)
                                 outcome = 'busy'
+                                if isinstance(busy, VideoPreempted):
+                                    if len(stopped) >= 1024:
+                                        stopped.clear()
+                                    stopped.add(identifier)
                                 stop.wait(.3)
                         except Exception:
                             if paid:

@@ -10,13 +10,13 @@ import Filmstrip from './Filmstrip';
 import ExtraTime from './ExtraTime';
 import {scrubSchedule,scrubTarget} from './scrub.mjs';
 import {previewSession,releaseVideo} from './previewSession.mjs';
-import {nextEditorBlock,selectedPosition,editorPriceCents,bufferedIntervals,avcCodec,seekSelection,startCut,playbackBounds,editorBufferTarget,editorEvictBefore,editorPrune,finishedCut,seekBlock} from './editorBuffer.mjs';
+import {nextEditorBlock,selectedPosition,editorPriceCents,bufferedIntervals,avcCodec,seekSelection,startCut,playbackBounds,editorBufferTarget,editorEvictBefore,editorPrune,finishedCut,seekBlock,blockAhead} from './editorBuffer.mjs';
 type Range={start:number;end:number};
 type Which='start'|'end';
 // Longer than every wait the server admits; then the visitor may try again.
 const BLOCK_TIMEOUT_MS=150000;
 const JUMP_SETTLE_MS=300;
-type Props={court:string;window:Range;range:Range;cart:Range[];place:string;visible:boolean;cutting:boolean;onPlace:()=>void;onMove:(range:Range)=>void;onRange:(range:Range)=>void;actions:(begin:()=>void)=>ReactNode;requestPreview:(court:string,start:number,end:number,signal:AbortSignal,kind?:'still',onBusy?:(waiting:boolean)=>void)=>Promise<{url:string;local_url?:string}>};
+type Props={court:string;window:Range;range:Range;cart:Range[];place:string;visible:boolean;cutting:boolean;onPlace:()=>void;onMove:(range:Range)=>void;onRange:(range:Range)=>void;actions:(begin:()=>void)=>ReactNode;requestPreview:(court:string,start:number,end:number,signal:AbortSignal,kind?:'still',onBusy?:(waiting:boolean)=>void,ahead?:boolean)=>Promise<{url:string;local_url?:string}>};
 const elapsed=(s:number)=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 const money=(cents:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
 function eventDone(target:EventTarget,success:string,failure:string,signal:AbortSignal){return new Promise<void>((resolve,reject)=>{
@@ -91,7 +91,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     const started=performance.now(),onBusy=()=>{if(pending===controller)setCrowded(true);};
     if(handle!==null||!loaded.some(([a,b])=>a<=current+.1&&b>current+.1))setBusy(true);
     try{
-      const result=await requestRef.current(court,recording.start+part.start*1000,recording.start+part.end*1000,controller.signal,undefined,onBusy);
+      const result=await requestRef.current(court,recording.start+part.start*1000,recording.start+part.end*1000,controller.signal,undefined,onBusy,handle===null&&blockAhead(current,loaded));
       async function read(path:string){const response=await fetchPreviewWithRetry(path,{signal:controller.signal,referrerPolicy:'no-referrer'},undefined,undefined,undefined,onBusy);if(!response.ok)throw new Error(`HTTP ${response.status}`);return response.arrayBuffer();}
       receiving=true;waitMs=performance.now()-started;
       let data:ArrayBuffer;

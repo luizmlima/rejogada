@@ -9,6 +9,9 @@ import time
 
 # Longer than the pause between two tries of the page (previewRetry.mjs).
 KEEP_SECONDS = 30
+# A block asked while the player still has 30 s to show counts as if asked this much
+# later. It never waits forever: after that, it is as old as the others.
+AHEAD_DELAY = 15
 MAX_KEPT = 64
 
 
@@ -23,25 +26,25 @@ class PreviewTurn:
         self.asked = float('-inf')  # last time a visitor needed an encode
         self.kept = {}  # block: (arrival, until when the place is kept)
 
-    def _arrival(self, key):
+    def _arrival(self, key, delay=0):
         """Called with the lock held. The oldest claim still valid for this block."""
         now = self.clock()
         self.kept = {k: v for k, v in self.kept.items() if v[1] > now}
         if key is None:
-            return now
+            return now + delay
         known = [w.arrival for w in self.queue if w.key == key]
         if key in self.kept:
             known.append(self.kept[key][0])
-        return min(known, default=now)
+        return min([*known, now + delay])
 
     def _keep(self, key, arrival):
         if key is not None and (key in self.kept or len(self.kept) < MAX_KEPT):
             self.kept[key] = arrival, self.clock() + KEEP_SECONDS
 
-    def keep(self, key):
+    def keep(self, key, delay=0):
         """For who could not even wait here: remember when the block was first asked."""
         with self.lock:
-            self._keep(key, self._arrival(key))
+            self._keep(key, self._arrival(key, delay))
 
     def quiet(self, seconds):
         """Nobody served, waiting, or needing an encode for this long."""
@@ -62,11 +65,14 @@ class PreviewTurn:
             self.busy = True
             return True
 
-    def acquire(self, timeout, abandoned=None, key=None):
+    def acquire(self, timeout, abandoned=None, key=None, delay=0):
         """True: it is this caller's turn, to be released. None: somebody else has just
         prepared the same block. False: gave up or waited too long."""
         with self.lock:
-            arrival = self._arrival(key)
+            arrival = self._arrival(key, delay)
+            for other in self.queue:
+                if key is not None and other.key == key:
+                    other.arrival = min(other.arrival, arrival)
             self.asked = self.clock()
             if not self.busy and not self.queue:
                 self.busy = True

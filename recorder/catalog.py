@@ -18,7 +18,7 @@ from tempfile import TemporaryDirectory
 
 from recorder.continuous import ARENA_ZONE, COURTS
 from video_worker import probe_video
-from video_worker.encoding import h264_command, with_encoder, subprocess_command
+from video_worker.encoding import h264_command, run_process, with_encoder, subprocess_command
 from video_worker.exceptions import VideoProcessingError
 
 
@@ -245,7 +245,7 @@ def select_range(segments: list[Segment], start: datetime, end: datetime) -> lis
 
 def _run(*args: str, timeout=180) -> None:
     try:
-        subprocess.run(subprocess_command(args), check=True, capture_output=True, text=True, timeout=timeout)
+        run_process(subprocess_command(args), timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
         raise CatalogError(getattr(exc, "stderr", None) or str(exc)) from exc
 

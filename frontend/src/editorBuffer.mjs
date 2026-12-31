@@ -13,6 +13,14 @@ export const QUEUED_MS=15000;
 export function editorBufferTarget(loadMs,saveData=false,waitMs=0){
   return !saveData&&waitMs<QUEUED_MS&&Number.isFinite(loadMs)&&loadMs>=4000?MAX_AHEAD_SECONDS:AHEAD_SECONDS;
 }
+/** Playback has another whole block to show: the request is only filling the memory
+ * and the server may attend first who is looking at an empty screen.
+ * @param {number} position @param {number[][]} buffered */
+export function blockAhead(position,buffered){
+  let cursor=position;
+  for(const [a,b] of buffered)if(a<=cursor+.12&&b>cursor)cursor=b;
+  return cursor>=position+BLOCK_SECONDS-.12;
+}
 export function editorEvictBefore(position){
   return Math.max(0,Math.floor((position-BEHIND_SECONDS)/BLOCK_SECONDS)*BLOCK_SECONDS);
 }
