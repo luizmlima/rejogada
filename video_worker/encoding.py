@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
+import time
 from collections.abc import Callable, Sequence
 from typing import TypeVar
 from threading import BoundedSemaphore, Lock
@@ -14,7 +16,9 @@ logger = logging.getLogger(__name__)
 _slots_lock = Lock()
 _slots = None
 _running = 0
+_waiting = 0
 _background = ContextVar('background_video', default=False)
+_give_way = ContextVar('give_way', default=None)
 
 
 # Completed operations since this process started, for the private panel only.
@@ -41,6 +45,47 @@ class VideoBusy(RuntimeError):
     pass
 
 
+class VideoPreempted(VideoBusy):
+    """Optional work stopped halfway because somebody needs the machine now."""
+
+
+@contextmanager
+def give_way(needed: Callable[[], bool]):
+    """Optional work inside may be stopped, and discarded, as soon as `needed()` is true."""
+    token = _give_way.set(needed)
+    try:
+        yield
+    finally:
+        _give_way.reset(token)
+
+
+def run_process(args, *, timeout):
+    """subprocess.run for media commands; the same exceptions, plus VideoPreempted."""
+    needed = _give_way.get()
+    if needed is None:
+        return subprocess.run(args, check=True, capture_output=True, text=True, timeout=timeout)
+    if needed():
+        raise VideoPreempted('Video processing gave way')
+    deadline = time.monotonic() + timeout
+    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
+        try:
+            while True:
+                try:
+                    out, err = process.communicate(timeout=.1)
+                    break
+                except subprocess.TimeoutExpired:
+                    if needed():
+                        raise VideoPreempted('Video processing gave way') from None
+                    if time.monotonic() >= deadline:
+                        raise subprocess.TimeoutExpired(args, timeout) from None
+        except BaseException:
+            process.kill()
+            raise
+    if process.returncode:
+        raise subprocess.CalledProcessError(process.returncode, args, out, err)
+    return subprocess.CompletedProcess(args, 0, out, err)
+
+
 @contextmanager
 def background_video():
     token = _background.set(True)
@@ -64,10 +109,16 @@ def video_idle() -> bool:
         return _running == 0
 
 
+def video_wanted() -> bool:
+    """A purchase or a visitor is waiting for a slot."""
+    with _slots_lock:
+        return _waiting > 0
+
+
 @contextmanager
 def video_slot():
     """Bound expensive work per process; never hold a slot across nested operations."""
-    global _slots, _running
+    global _slots, _running, _waiting
     with _slots_lock:
         if _slots is None:
             limit = int(os.environ.get('ARENA_VIDEO_CONCURRENCY', '2'))
@@ -75,8 +126,16 @@ def video_slot():
                 raise ValueError('ARENA_VIDEO_CONCURRENCY must be between 1 and 8')
             _slots = BoundedSemaphore(limit)
         slot = _slots
-    if not slot.acquire(blocking=not _background.get()):
-        raise VideoBusy('Video processing busy')
+    if not slot.acquire(blocking=False):
+        if _background.get():
+            raise VideoBusy('Video processing busy')
+        with _slots_lock:
+            _waiting += 1
+        try:
+            slot.acquire()
+        finally:
+            with _slots_lock:
+                _waiting -= 1
     with _slots_lock:
         _running += 1
     try:

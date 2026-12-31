@@ -40,6 +40,37 @@ def warm_ranges(segments, now, *, lookback=600):
             for a, b in sorted(ranges, reverse=True)]
 
 
+def pair_of(block, offset, blocks):
+    """The neighbour whose files are mostly the same, if it is also to be prepared.
+
+    `offset` is where the block begins inside its (one minute) file. A block beginning
+    in the first half shares its file with the next one; otherwise, with the previous."""
+    step = timedelta(seconds=30) if offset < 30 else timedelta(seconds=-30)
+    other = block[0] + step, block[1] + step
+    return other if other in blocks else None
+
+
+class PairTimes:
+    """How long encodes have taken here, to decide if a pair is worth waiting for."""
+
+    def __init__(self):
+        self.average = {1: None, 2: None}
+
+    def add(self, blocks, seconds):
+        last = self.average[blocks]
+        self.average[blocks] = seconds if last is None else .7 * last + .3 * seconds
+
+    def stop(self, elapsed, mine, others):
+        """Somebody waits: for a block of this pair (mine) or for another one (others).
+        A visitor never waits for the second block when starting over is faster."""
+        if others:
+            return True
+        single, pair = self.average[1], self.average[2]
+        if not mine:
+            return False
+        return elapsed < 2 if single is None or pair is None else pair - elapsed > single
+
+
 # A visitor who needed an encode a moment ago is probably still choosing.
 QUIET_SECONDS = 30
 RESCAN_SECONDS = 120

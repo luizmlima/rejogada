@@ -48,6 +48,12 @@ class PreviewTurn:
         with self.lock:
             return not self.busy and not self.queue and self.clock() - self.asked >= seconds
 
+    def wanted(self, keys):
+        """(somebody waits for one of these blocks, somebody waits for another one)"""
+        with self.lock:
+            mine = any(w.key in keys for w in self.queue)
+            return mine, any(w.key not in keys for w in self.queue)
+
     def try_acquire(self):
         """For optional work: never while somebody is being served or waiting."""
         with self.lock:
@@ -87,12 +93,12 @@ class PreviewTurn:
             return False
         return True
 
-    def release(self, prepared=None):
-        """`prepared` is the block that is now ready: nobody else needs a turn for it."""
+    def release(self, *prepared):
+        """`prepared` are the blocks now ready: nobody else needs a turn for them."""
         with self.lock:
-            if prepared is not None:
-                self.kept.pop(prepared, None)
-                for waiter in [w for w in self.queue if w.key == prepared]:
+            for key in prepared:
+                self.kept.pop(key, None)
+                for waiter in [w for w in self.queue if w.key == key]:
                     self.queue.remove(waiter)
                     waiter.prepared = True
                     waiter.event.set()

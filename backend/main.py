@@ -27,7 +27,7 @@ from backend.edit_pass import EditPasses, GRACE_SECONDS, HEADER as EDIT_PASS
 from backend.filmstrips import FILMSTRIP_SECONDS, Filmstrips
 from backend.preview_cache import PreviewCache
 from backend.preview_turn import PreviewTurn
-from backend.preview_warm import Backlog, BACKLOG_SECONDS, QUIET_SECONDS, warm_ranges
+from backend.preview_warm import BACKLOG_SECONDS, QUIET_SECONDS, Backlog, PairTimes, pair_of, warm_ranges
 from backend.preview_upload import PreviewUploads
 from backend.r2_cache import R2Cache, make_cache
 from backend.usage import Usage
@@ -40,8 +40,9 @@ from backend.order_upload import upload_loop
 from recorder.catalog import CatalogError, export_ranges, load_catalog, select_range, utc
 from recorder.continuous import ARENA_ZONE, COURTS
 from video_worker import ClipRange, generate_preview
-from video_worker.processor import generate_preview_pieces
-from video_worker.encoding import background_video, encoder_status, video_idle, VideoBusy
+from video_worker.exceptions import VideoError
+from video_worker.processor import generate_preview_pair, generate_preview_pieces
+from video_worker.encoding import background_video, encoder_status, give_way, video_idle, video_wanted, VideoBusy
 from recorder.substreams import alternate_pieces
 from video_worker.thumbnail import generate_thumbnail
 from recorder.storage_lock import StorageBusy, storage_lock
@@ -139,7 +140,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         cloud.usage = usage
     media = MediaDelivery(usage)
     # Previews prepared before anybody asked, since this process started.
-    preparation = {'recent': 0, 'last_delay_s': None, 'backlog': 0, 'backlog_left': None}
+    preparation = {'pairs': 0, 'recent': 0, 'last_delay_s': None, 'backlog': 0, 'backlog_left': None}
 
     def service_state():
         # Read by the private panel from the local metrics file, never published.
@@ -232,6 +233,10 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
     parallel_hits = os.environ.get('ARENA_PREVIEW_PARALLEL_HITS') == '1'
     reuse_previews = os.environ.get("ARENA_PREVIEW_REUSE", "1") == "1"
     warm_enabled = reuse_previews and os.environ.get('ARENA_PREVIEW_WARM', '0') == '1'
+    # Work in advance only: two neighbouring blocks from one reading of their file.
+    # A visitor's request always encodes just the block asked for.
+    pair_enabled = os.environ.get('ARENA_PREVIEW_PAIR', '0') == '1' and os.environ.get('ARENA_USE_SUBSTREAM') != '1'
+    pair_times = PairTimes()
     backlog_enabled = os.environ.get('ARENA_PREVIEW_BACKLOG', '0') == '1'
     # A weekend within 48 hours has 8,640 blocks and 2,160 filmstrips.
     preview_cache = PreviewCache(storage, previews, max_entries=16384 if warm_enabled else 4096)
@@ -552,7 +557,35 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             return False
         return preview_capacity(previews, reserve_bytes=reserve)
 
-    def prepare_preview(court, segments, ranges, *, still=False, background=False, abandoned=None, ready_only=False, evict=True):
+    def prepare_pair(court, segments, first, first_key, second):
+        """Two blocks in advance; the caller holds the turn and has checked the first one.
+        None when alone is better or possible only alone. Returns ((key, identifier), ...)."""
+        try:
+            pieces = [select_range(segments, *block) for block in (first, second)]
+        except CatalogError:
+            return None
+        if any(not private_file(storage, piece.segment.path) for piece in pieces[1]):
+            return None
+        keys = first_key, preview_cache.key(court, pieces[1])
+        if None in keys or preview_cache.lookup(keys[1], touch=False) is not None:
+            return None
+        names, begun = (uuid4(), uuid4()), time.monotonic()
+        outputs = [previews / f'{name}.mp4' for name in names]
+        try:
+            with give_way(lambda: video_wanted() or pair_times.stop(time.monotonic() - begun, *preview_turn.wanted(keys))):
+                generate_preview_pair(pieces, outputs)
+        except VideoBusy:
+            raise
+        except (VideoError, OSError, ValueError):
+            log.warning('Preview pair unavailable; preparing one block: %s %s', court, first[0].isoformat())
+            for output in outputs:
+                output.unlink(missing_ok=True)
+            return None
+        pair_times.add(2, time.monotonic() - begun)
+        preparation['pairs'] += 1
+        return tuple(zip(keys, names, pieces))
+
+    def prepare_preview(court, segments, ranges, *, still=False, background=False, abandoned=None, ready_only=False, evict=True, partner=None):
         if previews.is_symlink() or previews.parent.is_symlink():
             raise HTTPException(503, 'Preview storage unavailable')
         pieces = select_range(segments, *ranges[0])
@@ -585,12 +618,12 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             acquired = preview_turn.acquire(0)
         if not acquired:
             raise HTTPException(429, 'Another preview is being generated.', headers={'Retry-After': '5'})
-        output = prepared = None
+        output, prepared = None, []
         try:
             previews.mkdir(parents=True, exist_ok=True)
             cached = preview_cache.lookup(key, extension=extension)
             if cached is not None:
-                prepared = key
+                prepared = [key]
                 return cached, False
             try:
                 require_recording_capacity(storage)
@@ -598,9 +631,27 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 raise HTTPException(503, "Recording storage reserve protected") from None
             if not preview_room(background, evict):
                 raise HTTPException(503, 'Preview storage temporarily unavailable')
-            identifier = uuid4()
+            if partner is not None and background and not still and key is not None:
+                both = prepare_pair(court, segments, ranges[0], key, partner)
+                if both is not None:
+                    if not preview_room(background, evict):
+                        for _, name, _ in both:
+                            (previews / f'{name}.mp4').unlink(missing_ok=True)
+                        raise HTTPException(503, 'Preview storage temporarily unavailable')
+                    for each, name, sources in both:
+                        if preview_cache.key(court, sources) == each:
+                            preview_cache.remember(each, name)
+                            prepared.append(each)
+                        else:
+                            (previews / f'{name}.mp4').unlink(missing_ok=True)
+                    if both[0][0] not in prepared:
+                        raise HTTPException(503, 'Recording changed')
+                    return both[0][1], True
+            identifier, begun = uuid4(), time.monotonic()
             output = previews / f'{identifier}.{extension}'
             encode_preview(court, segments, ranges, pieces, output, still)
+            if not still:
+                pair_times.add(1, time.monotonic() - begun)
             if not preview_room(background, evict):
                 output.unlink(missing_ok=True)
                 raise HTTPException(503, 'Preview storage temporarily unavailable')
@@ -609,17 +660,25 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 current_key = ('still', current_key)
             if key is not None and key == current_key:
                 preview_cache.remember(key, identifier)
-                prepared = key
+                prepared = [key]
             return identifier, True
         except Exception:
             if output is not None:
                 output.unlink(missing_ok=True)
             raise
         finally:
-            preview_turn.release(prepared)
+            preview_turn.release(*(k for k in prepared if k is not None))
 
     def cloud_loop(store, stop):
         upload_loop(storage, store, cloud, stop)
+
+    def partner_of(segments, block, blocks):
+        if not pair_enabled:
+            return None
+        try:
+            return pair_of(block, select_range(segments, *block)[0].start, blocks)
+        except CatalogError:
+            return None
 
     def backlog_step(backlog, stop):
         """A few encodes, each one only with nothing else to do. Never evicts a preview to
@@ -639,7 +698,8 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 try:
                     if court not in catalogs:
                         catalogs[court] = load_catalog(storage / 'recordings', court)
-                    _, generated = prepare_preview(court, catalogs[court], [block], background=True, evict=False)
+                    partner = partner_of(catalogs[court], block, backlog.missing[court])
+                    _, generated = prepare_preview(court, catalogs[court], [block], background=True, evict=False, partner=partner)
                 except (CatalogError, ValueError, RuntimeError, HTTPException) as exc:
                     if isinstance(exc, VideoBusy) or (isinstance(exc, HTTPException) and exc.status_code != 404):
                         raise
@@ -672,11 +732,13 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 with storage_lock(storage), background_video():
                     segments = load_catalog(storage / 'recordings', court)
                     now = datetime.now(UTC)
-                    for start, end in warm_ranges(segments, now):
+                    blocks = warm_ranges(segments, now)
+                    for start, end in blocks:
                         if stop.is_set():
                             break
                         try:
-                            identifier, generated = prepare_preview(court, segments, [(start, end)], background=True)
+                            identifier, generated = prepare_preview(court, segments, [(start, end)], background=True,
+                                                                    partner=partner_of(segments, (start, end), blocks))
                             if cloud is not None:
                                 preview_uploads.offer(identifier, previews/f"{identifier}.mp4", start)
                         except CatalogError:
