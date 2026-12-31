@@ -13,6 +13,7 @@ T = TypeVar('T')
 logger = logging.getLogger(__name__)
 _slots_lock = Lock()
 _slots = None
+_running = 0
 _background = ContextVar('background_video', default=False)
 
 
@@ -57,10 +58,16 @@ def subprocess_command(args):
 
 
 
+def video_idle() -> bool:
+    """No encode of any kind running in this process now."""
+    with _slots_lock:
+        return _running == 0
+
+
 @contextmanager
 def video_slot():
     """Bound expensive work per process; never hold a slot across nested operations."""
-    global _slots
+    global _slots, _running
     with _slots_lock:
         if _slots is None:
             limit = int(os.environ.get('ARENA_VIDEO_CONCURRENCY', '2'))
@@ -70,9 +77,13 @@ def video_slot():
         slot = _slots
     if not slot.acquire(blocking=not _background.get()):
         raise VideoBusy('Video processing busy')
+    with _slots_lock:
+        _running += 1
     try:
         yield
     finally:
+        with _slots_lock:
+            _running -= 1
         slot.release()
 
 

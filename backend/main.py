@@ -27,7 +27,7 @@ from backend.edit_pass import EditPasses, GRACE_SECONDS, HEADER as EDIT_PASS
 from backend.filmstrips import FILMSTRIP_SECONDS, Filmstrips
 from backend.preview_cache import PreviewCache
 from backend.preview_turn import PreviewTurn
-from backend.preview_warm import warm_ranges
+from backend.preview_warm import Backlog, BACKLOG_SECONDS, QUIET_SECONDS, warm_ranges
 from backend.preview_upload import PreviewUploads
 from backend.r2_cache import R2Cache, make_cache
 from backend.usage import Usage
@@ -41,7 +41,7 @@ from recorder.catalog import CatalogError, export_ranges, load_catalog, select_r
 from recorder.continuous import ARENA_ZONE, COURTS
 from video_worker import ClipRange, generate_preview
 from video_worker.processor import generate_preview_pieces
-from video_worker.encoding import background_video, encoder_status, VideoBusy
+from video_worker.encoding import background_video, encoder_status, video_idle, VideoBusy
 from recorder.substreams import alternate_pieces
 from video_worker.thumbnail import generate_thumbnail
 from recorder.storage_lock import StorageBusy, storage_lock
@@ -138,13 +138,15 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
     if isinstance(cloud, R2Cache):
         cloud.usage = usage
     media = MediaDelivery(usage)
+    # Previews prepared before anybody asked, since this process started.
+    preparation = {'recent': 0, 'last_delay_s': None, 'backlog': 0, 'backlog_left': None}
 
     def service_state():
         # Read by the private panel from the local metrics file, never published.
         r2 = cloud.status() if isinstance(cloud, R2Cache) else None
         if r2 is not None and r2['synced']:
             usage.peak('r2_peak_bytes', r2['preview_bytes'] + r2['order_bytes'])
-        return {'encoder': encoder_status(), 'r2': r2}
+        return {'encoder': encoder_status(), 'r2': r2, 'preparation': dict(preparation) if warm_enabled else None}
 
     def served(group, remote, local):
         # Local answers include those the browser asked for after R2 failed.
@@ -230,6 +232,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
     parallel_hits = os.environ.get('ARENA_PREVIEW_PARALLEL_HITS') == '1'
     reuse_previews = os.environ.get("ARENA_PREVIEW_REUSE", "1") == "1"
     warm_enabled = reuse_previews and os.environ.get('ARENA_PREVIEW_WARM', '0') == '1'
+    backlog_enabled = os.environ.get('ARENA_PREVIEW_BACKLOG', '0') == '1'
     # A weekend within 48 hours has 8,640 blocks and 2,160 filmstrips.
     preview_cache = PreviewCache(storage, previews, max_entries=16384 if warm_enabled else 4096)
     filmstrips = Filmstrips(storage, previews, preview_cache)
@@ -539,17 +542,17 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 log.warning('Secondary preview unavailable; using original: %s', court)
         encode(pieces)
 
-    def preview_room(background):
+    def preview_room(background, evict=True):
         # Warming is optional: it may displace expired files and those older
         # than a day, never the recent ones.
         reserve = 512*1024**2 if background else 0
         if preview_capacity(previews, reserve_bytes=reserve):
             return True
-        if not preview_cache.reclaim(preview_budget() - reserve, background=background):
+        if not evict or not preview_cache.reclaim(preview_budget() - reserve, background=background):
             return False
         return preview_capacity(previews, reserve_bytes=reserve)
 
-    def prepare_preview(court, segments, ranges, *, still=False, background=False, abandoned=None, ready_only=False):
+    def prepare_preview(court, segments, ranges, *, still=False, background=False, abandoned=None, ready_only=False, evict=True):
         if previews.is_symlink() or previews.parent.is_symlink():
             raise HTTPException(503, 'Preview storage unavailable')
         pieces = select_range(segments, *ranges[0])
@@ -560,7 +563,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         if still and key is not None:
             key = ('still', key)
         # Already prepared media must not wait behind an unrelated warm encode.
-        cached = preview_cache.lookup(key, extension=extension)
+        cached = preview_cache.lookup(key, extension=extension, touch=not background)
         if cached is not None:
             return cached, False
         if ready_only:
@@ -593,12 +596,12 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 require_recording_capacity(storage)
             except StorageUnavailable:
                 raise HTTPException(503, "Recording storage reserve protected") from None
-            if not preview_room(background):
+            if not preview_room(background, evict):
                 raise HTTPException(503, 'Preview storage temporarily unavailable')
             identifier = uuid4()
             output = previews / f'{identifier}.{extension}'
             encode_preview(court, segments, ranges, pieces, output, still)
-            if not preview_room(background):
+            if not preview_room(background, evict):
                 output.unlink(missing_ok=True)
                 raise HTTPException(503, 'Preview storage temporarily unavailable')
             current_key = preview_cache.key(court, pieces)
@@ -618,11 +621,51 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
     def cloud_loop(store, stop):
         upload_loop(storage, store, cloud, stop)
 
+    def backlog_step(backlog, stop):
+        """A few encodes, each one only with nothing else to do. Never evicts a preview to
+        make room and never sends anything to R2: a visitor who opens the block does."""
+        limit, catalogs = time.monotonic() + BACKLOG_SECONDS, {}
+        for court in COURTS:
+            if backlog.due(court):
+                with storage_lock(storage):
+                    backlog.refresh(court, load_catalog(storage / 'recordings', court), datetime.now(UTC))
+        while time.monotonic() < limit:  # then recent blocks get their turn again
+            found = backlog.next()
+            preparation['backlog_left'] = backlog.left()
+            if found is None or stop.is_set() or not (preview_turn.quiet(QUIET_SECONDS) and video_idle()):
+                return
+            court, block = found
+            with storage_lock(storage), background_video():
+                try:
+                    if court not in catalogs:
+                        catalogs[court] = load_catalog(storage / 'recordings', court)
+                    _, generated = prepare_preview(court, catalogs[court], [block], background=True, evict=False)
+                except (CatalogError, ValueError, RuntimeError, HTTPException) as exc:
+                    if isinstance(exc, VideoBusy) or (isinstance(exc, HTTPException) and exc.status_code != 404):
+                        raise
+                    log.warning('Preview backlog skipped one block: %s %s', court, block[0].isoformat())
+                    generated = False
+                backlog.visit(court, block)
+            if generated:
+                preparation['backlog'] += 1
+                preparation['backlog_left'] = backlog.left()
+
     def warm_loop(stop):
-        # Only recent finalized blocks; never walk the entire 48h after restart.
+        # Recent finalized blocks first. The rest of the 48 h only by explicit option.
         log.info('Preview warming enabled')
-        cursor = 0
+        backlog = Backlog(COURTS, public_window, time.monotonic) if backlog_enabled and public_window is not None else None
+        cursor = served_courts = 0
         while not stop.wait(1):
+            if backlog is not None and served_courts >= len(COURTS):
+                served_courts = 0
+                try:
+                    backlog_step(backlog, stop)
+                except (StorageBusy, VideoBusy, HTTPException):
+                    pass  # somebody needs the machine, or the disk budget is full
+                except OSError:
+                    log.exception('Optional preview backlog failed; main service continues')
+                    stop.wait(5)
+            served_courts += 1
             court = COURTS[cursor % len(COURTS)]
             cursor += 1
             try:
@@ -639,6 +682,9 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                         except CatalogError:
                             continue
                         if generated:
+                            served_courts = 0  # recent blocks first, on every court
+                            preparation['recent'] += 1
+                            preparation['last_delay_s'] = round((datetime.now(UTC) - end).total_seconds(), 1)
                             log.info('Warm preview ready: %s %s', court, start.isoformat())
                             break
             except (StorageBusy, VideoBusy, HTTPException):

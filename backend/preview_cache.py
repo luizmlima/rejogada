@@ -152,7 +152,7 @@ class PreviewCache:
             while len(self.entries) > self.max_entries:
                 self.entries.popitem(last=False)
 
-    def lookup(self, key, *, extension='mp4'):
+    def lookup(self, key, *, extension='mp4', touch=True):
         if key is None:
             return None
         with self.lock:
@@ -166,7 +166,8 @@ class PreviewCache:
                 stat = path.stat()
                 if stat.st_size > 0 and stat.st_mtime > time.time() - PREVIEW_TTL_SECONDS:
                     self._remember_memory(key, identifier)
-                    self.touch(identifier)
+                    if touch:  # checking what is already prepared is not using it
+                        self.touch(identifier)
                     return identifier
         except OSError:
             pass

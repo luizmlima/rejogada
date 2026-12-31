@@ -20,6 +20,7 @@ class Waiter:
 class PreviewTurn:
     def __init__(self, clock=time.monotonic):
         self.lock, self.busy, self.queue, self.clock = Lock(), False, [], clock
+        self.asked = float('-inf')  # last time a visitor needed an encode
         self.kept = {}  # block: (arrival, until when the place is kept)
 
     def _arrival(self, key):
@@ -42,6 +43,11 @@ class PreviewTurn:
         with self.lock:
             self._keep(key, self._arrival(key))
 
+    def quiet(self, seconds):
+        """Nobody served, waiting, or needing an encode for this long."""
+        with self.lock:
+            return not self.busy and not self.queue and self.clock() - self.asked >= seconds
+
     def try_acquire(self):
         """For optional work: never while somebody is being served or waiting."""
         with self.lock:
@@ -55,6 +61,7 @@ class PreviewTurn:
         prepared the same block. False: gave up or waited too long."""
         with self.lock:
             arrival = self._arrival(key)
+            self.asked = self.clock()
             if not self.busy and not self.queue:
                 self.busy = True
                 self.kept.pop(key, None)
