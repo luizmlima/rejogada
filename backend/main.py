@@ -22,7 +22,7 @@ from backend.pix_live import MercadoPagoProduction, LivePixService
 from backend.orders import OrderCapacity, OrderConflict, OrderStore
 from backend.pix_sandbox import PixService, PixError, require_sandbox, MARKER, AMOUNT_CENTS
 from backend.public_security import (PublicGuard, private_file, safe_validation_error,
-                                     preview_budget, preview_capacity, ABANDONED, OrderQuota, PREVIEW_LINK_SECONDS, PREVIEW_TTL_SECONDS)
+                                     preview_budget, preview_capacity, ABANDONED, BUSY_DETAIL, READY_ONLY, OrderQuota, PREVIEW_LINK_SECONDS, PREVIEW_TTL_SECONDS)
 from backend.edit_pass import EditPasses, GRACE_SECONDS, HEADER as EDIT_PASS
 from backend.filmstrips import FILMSTRIP_SECONDS, Filmstrips
 from backend.preview_cache import PreviewCache
@@ -549,7 +549,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             return False
         return preview_capacity(previews, reserve_bytes=reserve)
 
-    def prepare_preview(court, segments, ranges, *, still=False, background=False, abandoned=None):
+    def prepare_preview(court, segments, ranges, *, still=False, background=False, abandoned=None, ready_only=False):
         if previews.is_symlink() or previews.parent.is_symlink():
             raise HTTPException(503, 'Preview storage unavailable')
         pieces = select_range(segments, *ranges[0])
@@ -563,22 +563,31 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         cached = preview_cache.lookup(key, extension=extension)
         if cached is not None:
             return cached, False
+        if ready_only:
+            preview_turn.keep(key)
+            raise HTTPException(503, BUSY_DETAIL, headers={'Retry-After': '5'})
         if background:
             acquired = preview_turn.try_acquire()
         elif parallel_hits:
             # The ASGI guard still bounds admitted requests to ten. Only cache
             # misses wait in workers; warmed hits can complete independently.
             # Who closed the page leaves the queue instead of being encoded for.
-            acquired = preview_turn.acquire(60, abandoned)
+            # Who asked for the block being prepared now is served as soon as it is ready.
+            acquired = preview_turn.acquire(60, abandoned, key)
+            if acquired is None:
+                cached = preview_cache.lookup(key, extension=extension)
+                if cached is not None:
+                    return cached, False
         else:
             acquired = preview_turn.acquire(0)
         if not acquired:
             raise HTTPException(429, 'Another preview is being generated.', headers={'Retry-After': '5'})
-        output = None
+        output = prepared = None
         try:
             previews.mkdir(parents=True, exist_ok=True)
             cached = preview_cache.lookup(key, extension=extension)
             if cached is not None:
+                prepared = key
                 return cached, False
             try:
                 require_recording_capacity(storage)
@@ -597,13 +606,14 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 current_key = ('still', current_key)
             if key is not None and key == current_key:
                 preview_cache.remember(key, identifier)
+                prepared = key
             return identifier, True
         except Exception:
             if output is not None:
                 output.unlink(missing_ok=True)
             raise
         finally:
-            preview_turn.release()
+            preview_turn.release(prepared)
 
     def cloud_loop(store, stop):
         upload_loop(storage, store, cloud, stop)
@@ -650,7 +660,8 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             raise HTTPException(422, 'Preview is limited to 60 seconds in this prototype.')
         try:
             abandoned = connection.scope.get(ABANDONED)
-            identifier, generated = prepare_preview(court, segments, ranges, still=still, abandoned=abandoned)
+            identifier, generated = prepare_preview(court, segments, ranges, still=still, abandoned=abandoned,
+                                                    ready_only=connection.scope.get(READY_ONLY, False))
             if not still:
                 usage.add('preview_misses' if generated else 'preview_hits')
             # What already left the public window never goes to R2 again. Nobody

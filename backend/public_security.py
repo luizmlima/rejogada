@@ -94,6 +94,11 @@ CATALOG_ADMISSION_SLOTS = 12
 PREVIEW_ADMISSION_SLOTS = 10
 PREVIEW_WAIT_SECONDS = 60
 ABANDONED = 'arena.abandoned'  # scope key: set when the visitor disconnects
+# With every waiting place taken, a few requests may still look for a block that is
+# already prepared. They never wait nor encode: a miss is answered as busy at once.
+READY_ONLY = 'arena.ready_only'  # scope key
+READY_ADMISSION_SLOTS = 4
+BUSY_DETAIL = 'Server busy. Please retry.'
 # Optional editor pictures: they only ever wait for each other.
 IMAGE_ADMISSION_SLOTS = 8
 IMAGE = re.compile(r'/api/courts/[^/]+/filmstrip/[^/]+')
@@ -207,6 +212,7 @@ class PublicGuard:
         self.slots = BoundedSemaphore(32)
         self.catalog_slots = BoundedSemaphore(CATALOG_ADMISSION_SLOTS)
         self.preview_slots = BoundedSemaphore(PREVIEW_ADMISSION_SLOTS)
+        self.ready_slots = BoundedSemaphore(READY_ADMISSION_SLOTS)
         self.image_slots = BoundedSemaphore(IMAGE_ADMISSION_SLOTS)
         self.preview_turn = asyncio.Lock()
         self.parallel_hits = os.environ.get('ARENA_PREVIEW_PARALLEL_HITS') == '1'
@@ -245,7 +251,11 @@ class PublicGuard:
         try:
             for semaphore in needed:
                 if not semaphore.acquire(blocking=False):
-                    return await JSONResponse({'detail': 'Server busy. Please retry.'}, status_code=503,
+                    if semaphore is self.preview_slots and self.parallel_hits and self.ready_slots.acquire(blocking=False):
+                        acquired.append(self.ready_slots)
+                        scope = scope | {READY_ONLY: True}
+                        continue
+                    return await JSONResponse({'detail': BUSY_DETAIL}, status_code=503,
                         headers={'Retry-After': '5', 'Cache-Control': 'no-store',
                                  'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
                                  'X-Frame-Options': 'DENY'})(scope, receive, send)
