@@ -11,6 +11,7 @@ from pathlib import Path
 
 from backend.orders import OrderStore, effective_status
 from backend.media_delivery import read_metrics
+from backend.pix_sandbox import ALERTS
 from recorder.catalog import damaged_sessions
 from recorder.continuous import ARENA_ZONE, COURTS
 from recorder.settings import load_settings
@@ -86,16 +87,91 @@ def attention(db, now: datetime) -> dict:
     for table in ('pix_live', 'pix_sandbox'):
         if not has_table(db, table):
             continue
-        for row in db.execute(f"""SELECT o.id,o.selection,o.price_cents,p.provider_id,p.started_at AS since
-                FROM orders o JOIN {table} p ON p.order_id=o.id
+        for row in db.execute(f"""SELECT o.id,o.selection,o.price_cents,p.provider_id,p.started_at AS since,c.outcome,c.checked_at
+                FROM orders o JOIN {table} p ON p.order_id=o.id LEFT JOIN payment_checks c ON c.order_id=o.id
                 WHERE o.status='pending_payment' AND o.payment_hold=1 AND (p.state='review' OR p.started_at<=?)""",
                 ((now - ATTENTION_AFTER).isoformat(),)):
             items.append({'id': row['id'], 'kind': 'payment', 'court': json.loads(row['selection'])['court'],
                           'price_cents': row['price_cents'], 'payment_source': table,
                           'state': 'unverified' if row['provider_id'] else 'unbound', 'since': row['since'],
-                          'action_required': datetime.fromisoformat(row['since']) <= now - ATTENTION_AFTER})
+                          'outcome': row['outcome'], 'checked_at': row['checked_at'],
+                          'action_required': row['outcome'] in ALERTS or datetime.fromisoformat(row['since']) <= now - ATTENTION_AFTER})
+    items += payment_alerts(db, now, {item['id'] for item in items})
     items.sort(key=lambda item: (not item['action_required'], item['since'], item['id']))
     return {'total': len(items), 'action_required': sum(i['action_required'] for i in items), 'items': items[:ATTENTION_LIMIT]}
+
+
+# Alerts on already delivered orders leave the first screen after this; the order keeps them.
+ALERT_WINDOW = timedelta(days=30)
+CHECK_INTERVAL = timedelta(seconds=30)
+# Without an answer after this, the API was not running; another request is accepted.
+CHECK_TIMEOUT = timedelta(minutes=2)
+CHECKS_PER_MINUTE = 10
+
+
+def payment_alerts(db, now: datetime, listed: set[str]) -> list[dict]:
+    """Disputes, partial refunds and money without a matching order state."""
+    rows = db.execute("""SELECT o.id,o.selection,o.price_cents,o.payment_source,c.alert,c.alert_at FROM payment_checks c
+        JOIN orders o ON o.id=c.order_id WHERE c.alert IS NOT NULL AND c.alert_at>?""", ((now - ALERT_WINDOW).isoformat(),))
+    return [{'id': r['id'], 'kind': 'alert', 'court': json.loads(r['selection'])['court'], 'price_cents': r['price_cents'],
+             'payment_source': r['payment_source'] if r['payment_source'] != 'unknown' else 'pix_live',
+             'state': r['alert'], 'since': r['alert_at'], 'action_required': True} for r in rows if r['id'] not in listed]
+
+
+def provider_alert(db) -> dict | None:
+    row = db.execute('SELECT kind,since,last_at FROM provider_health').fetchone()
+    return dict(row) if row else None
+
+
+def payment_label(row) -> str | None:
+    """One word for the badge. `row` joins the order, its Pix record and the last answer."""
+    if row['refund_state'] in ('confirmed', 'simulated'):
+        return 'refunded'
+    if row['alert']:
+        return row['alert']
+    if row['status'] == 'failed':
+        return 'refunding' if row['refund_state'] in ('queued', 'submitted') else 'reconcile'
+    if row['pix_state'] is None:
+        return None
+    if row['status'] == 'expired' and not row['ready_at']:
+        return row['outcome'] if row['outcome'] in ('refused', 'refunded', 'not_created') else 'closed'
+    if row['status'] == 'pending_payment' and row['pix_state'] != 'pending':
+        return 'analysis' if row['outcome'] == 'analysis' else 'reconcile'
+    return None
+
+
+def payment_rows(db, identifiers) -> dict:
+    """Order, charge and last provider answer of each order, by id."""
+    if not identifiers:
+        return {}
+    charges = ' UNION ALL '.join(f"SELECT order_id,state,provider_id,'{t}' AS ledger FROM {t}" for t in ('pix_live', 'pix_sandbox') if has_table(db, t))
+    charges = charges or 'SELECT NULL AS order_id,NULL AS state,NULL AS provider_id,NULL AS ledger'
+    rows = db.execute(f"""SELECT o.id,o.status,o.ready_at,o.payment_hold,o.payment_source,o.refund_state,p.state AS pix_state,p.provider_id,p.ledger,
+            c.outcome,c.detail,c.checked_at,c.alert,c.requested_at,c.answer,c.answered_at
+        FROM orders o LEFT JOIN ({charges}) p ON p.order_id=o.id LEFT JOIN payment_checks c ON c.order_id=o.id
+        WHERE o.id IN ({','.join('?' for _ in identifiers)})""", tuple(identifiers)).fetchall()
+    return {row['id']: row for row in rows}
+
+
+def can_check(row) -> bool:
+    """Only real charges that still need reconciliation; the API does the consulting."""
+    return row['ledger'] == 'pix_live' and bool(
+        row['alert'] or (row['status'] == 'pending_payment' and row['payment_hold'])
+        or (row['status'] == 'failed' and row['payment_source'] == 'pix_live' and row['refund_state'] in ('queued', 'submitted', 'review')))
+
+
+def waiting_answer(row, now: datetime) -> bool:
+    return bool(row['requested_at'] and (row['answered_at'] is None or row['answered_at'] < row['requested_at'])
+                and datetime.fromisoformat(row['requested_at']) > now - CHECK_TIMEOUT)
+
+
+def payment_view(row, now: datetime) -> dict:
+    # The payment's own reason, already restricted to a plain word by the API.
+    reason = (row['detail'] or '').split('/')[-1]
+    answered = row['answered_at'] and row['requested_at'] and row['answered_at'] >= row['requested_at']
+    return {'label': payment_label(row), 'outcome': row['outcome'], 'reason': reason or None, 'checked_at': row['checked_at'],
+            'can_check': can_check(row), 'waiting': waiting_answer(row, now), 'requested_at': row['requested_at'],
+            'answer': row['answer'] if answered else None, 'answered_at': row['answered_at'] if answered else None}
 
 
 def snapshot(storage: Path, store: OrderStore, limit: int, now: datetime | None = None) -> dict:
@@ -117,6 +193,7 @@ def snapshot(storage: Path, store: OrderStore, limit: int, now: datetime | None 
         rows = db.execute('SELECT id, selection, duration_seconds, price_cents, CASE WHEN payment_hold=1 THEN status ELSE effective_status(status, ready_at, created_at) END AS status, created_at '
                           'FROM orders ORDER BY created_at DESC, id DESC LIMIT ?', (limit,)).fetchall()
         unsettled = attention(db, now)
+        provider = provider_alert(db)
         # Created only when the API runs with production Pix credentials.
         live_ledger = has_table(db, 'pix_live')
         orders = []
@@ -144,7 +221,7 @@ def snapshot(storage: Path, store: OrderStore, limit: int, now: datetime | None 
     return {'as_of': local.isoformat(), 'orders': orders, 'counts': counts,
             'simulated_paid_cents': paid_cents, 'live_paid_cents': live_cents,
             'refunds': {'test_refunded_cents': refunds['cents'], 'live_refunded_cents': refunds['live'], 'pending_review': refunds['pending']},
-            'attention': unsettled, 'payment_environment': 'production' if live_ledger else 'test',
+            'attention': unsettled, 'payment_provider': provider, 'payment_environment': 'production' if live_ledger else 'test',
             'media': read_metrics(storage, now.timestamp()),
             'disk': {'total_bytes': disk.total, 'used_bytes': disk.used, 'free_bytes': disk.free},
             'cameras': cameras, 'last_maintenance': last_maintenance, 'backup': backup_status(storage),

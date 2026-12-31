@@ -103,6 +103,67 @@ def operation(storage, now):
     (storage / USAGE_FILE).write_text(json.dumps({'days': days}))
 
 
+def provider(storage, stop):
+    """Answers the panel's requests as the API does, with a refused charge."""
+    store = OrderStore(storage / 'database' / 'orders.sqlite3')
+    while not stop.wait(1):
+        with store.connection() as db:
+            for (oid,) in db.execute('SELECT order_id FROM payment_checks WHERE requested_at IS NOT NULL AND answered_at IS NULL').fetchall():
+                now = datetime.now(UTC).isoformat()
+                db.execute("UPDATE orders SET status='expired',payment_hold=0 WHERE id=?", (oid,))
+                db.execute("""UPDATE payment_checks SET outcome='refused',detail='failed/failed/failed/processing_error',checked_at=?,answer='refused',answered_at=?
+                    WHERE order_id=?""", (now, now, oid))
+                for event in ('payment_refused', 'payment_check_refused'):
+                    store.event(db, oid, event)
+
+
+def payments(page, storage, report):
+    """Each situation reads as itself; consulting tells what happened; provider alerts."""
+    now, store = datetime.now(UTC), OrderStore(storage / 'database' / 'orders.sqlite3')
+    with store.connection() as db:
+        held = db.execute("SELECT id FROM orders WHERE status='pending_payment' AND payment_hold=1").fetchone()[0]
+        ready = db.execute("SELECT id FROM orders WHERE status='ready' LIMIT 1").fetchone()[0]
+        old = (now - timedelta(hours=3)).isoformat()
+        db.execute("UPDATE pix_live SET state='review',started_at=? WHERE order_id=?", (old, held))
+        db.execute("INSERT INTO payment_checks(order_id,outcome,detail,checked_at) VALUES (?,'analysis','processing/in_process/processing/in_process',?)", (held, now.isoformat()))
+        db.execute("INSERT INTO payment_checks(order_id,outcome,checked_at,alert,alert_at) VALUES (?,'disputed',?,'disputed',?)", (ready, now.isoformat(), now.isoformat()))
+        db.execute("INSERT INTO provider_health VALUES (1,'auth',?,?)", (now.isoformat(), now.isoformat()))
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    page.get_by_role('button', name='Visão geral', exact=True).click()
+    page.get_by_role('button', name='Atualizar').click()
+    expect(page.locator('#alerts')).to_contain_text('não está aceitando a credencial')
+    expect(page.locator('#attention')).to_contain_text('Pagamento contestado')
+    expect(page.locator('#attention')).to_contain_text('Pagamento em análise')
+    fits(page)
+    page.screenshot(path=report / '7-pagamentos-atencao.png', full_page=True)
+    page.locator('#attention .order', has_text='Pagamento em análise').get_by_role('button').click()
+    detail = page.locator('#detail')
+    expect(detail).to_contain_text('Pagamento em análise')
+    page.screenshot(path=report / '8-consultar-pagamento.png')
+    detail.get_by_role('button', name='Consultar pagamento').click()
+    expect(detail.get_by_role('button', name='Consultando…')).to_be_disabled()
+    expect(page.locator('#detailStatus')).to_contain_text('O pagamento foi recusado e nada foi recebido', timeout=15000)
+    expect(detail).to_contain_text('Motivo informado: erro no processamento')
+    expect(detail).to_contain_text('Resultado da consulta: recusado')
+    expect(detail.get_by_role('button', name='Consultar pagamento')).to_have_count(0)
+    text = detail.inner_text()
+    assert not re.search(r'refused|failed|processing_error|payment_|review', text), text
+    page.locator('#detail').screenshot(path=report / '9-resultado-consulta.png')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    fits(page)
+    page.locator('#detail').screenshot(path=report / 'mobile-8-resultado.png')
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    page.get_by_role('button', name='Limpar').click()
+    for name in ('Pagamento recusado', 'Reembolsado', 'Reembolso em andamento', 'Pagamento contestado'):
+        expect(page.locator('#orders .tag', has_text=name).first).to_be_visible()
+    page.set_viewport_size({'width': 390, 'height': 844})
+    page.wait_for_timeout(250)
+    fits(page)
+    page.locator('#orders').screenshot(path=report / 'mobile-7-pedidos.png')
+    with store.connection() as db:
+        db.execute('DELETE FROM provider_health')
+
+
 def heartbeat(storage, state, stop):
     """What the site, recorder and maintenance write by themselves."""
     while not stop.is_set():
@@ -228,6 +289,7 @@ def panel(page, base, password, expected, state, report):
           .map(e => [e.innerText || e.id, e.getBoundingClientRect().height]).filter(([, h]) => h < 32)""")
         assert not small, small
         page.screenshot(path=report / f'mobile-{number}.png', full_page=name != 'Pedidos')
+    payments(page, state['storage'], report)
     page.get_by_role('button', name='Sair', exact=True).click()
     expect(page.locator('#login')).to_be_visible()
     # Signing out leaves no business data in the page.
@@ -253,6 +315,8 @@ def main():
         state, stop = {'court03': 'stalled', 'r2': 6_300_000_000, 'site': True, 'storage': storage}, Event()
         writer = Thread(target=heartbeat, args=(storage, state, stop))
         writer.start()
+        answers = Thread(target=provider, args=(storage, stop))
+        answers.start()
         browser = pw.chromium.launch(**({'executable_path': args.chromium} if args.chromium else {}))
         try:
             with suite.server(storage, suite.ROOT / 'frontend' / 'dist', admin=True) as base:
@@ -263,6 +327,7 @@ def main():
         finally:
             stop.set()
             writer.join()
+            answers.join()
             browser.close()
     (args.report / 'resultado.json').write_text(json.dumps({'painel': 'passed', 'synthetic': True}))
 

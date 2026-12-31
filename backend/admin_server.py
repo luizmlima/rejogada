@@ -13,7 +13,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from backend.admin import ASSETS, SECURITY, STATUSES, snapshot, register_order_status, PAID_CENTS_SQL
+from backend.admin import (ASSETS, SECURITY, STATUSES, snapshot, register_order_status, PAID_CENTS_SQL, CHECK_INTERVAL,
+                           CHECKS_PER_MINUTE, can_check, payment_label, payment_rows, payment_view, waiting_answer)
 from backend import reports
 from backend.admin_auth import load_credentials, verify
 from backend.orders import OrderStore, OrderConflict, OrderCapacity
@@ -167,7 +168,8 @@ def create_admin_app(storage=Path('storage'), *, testing=False, local_port=8001)
             register_order_status(db, now)
             summary=db.execute(f"SELECT COUNT(*) n, COALESCE(SUM(CASE WHEN payment_source!='pix_live' THEN {PAID_CENTS_SQL} ELSE 0 END),0) paid, COALESCE(SUM(CASE WHEN payment_source='pix_live' THEN {PAID_CENTS_SQL} ELSE 0 END),0) live FROM orders"+where,args).fetchone()
             rows=db.execute('SELECT * FROM orders'+where+' ORDER BY created_at DESC,id DESC LIMIT 20 OFFSET ?',args+[(page-1)*20]).fetchall()
-        data=[{k:v for k,v in OrderStore.public(row, now=now).items() if k!='ranges'} for row in rows]
+            payments=payment_rows(db,[row['id'] for row in rows])
+        data=[{k:v for k,v in OrderStore.public(row, now=now).items() if k!='ranges'} | {'payment_label':payment_label(payments[row['id']])} for row in rows]
         return response({'orders':data,'total':summary['n'],'simulated_paid_cents':summary['paid'],'live_paid_cents':summary['live'],'page':page,'page_size':20})
     @app.get('/api/admin/orders/{identifier}')
     def detail(request: Request,identifier: UUID):
@@ -184,9 +186,37 @@ def create_admin_app(storage=Path('storage'), *, testing=False, local_port=8001)
                     if payment:
                         pix = dict(payment) | {'environment': label}
                         break
+            payment = payment_view(payment_rows(db, [str(identifier)])[str(identifier)], datetime.now(UTC))
         return response(OrderStore.public(row) | {'payment_source': row['payment_source'], 'payment_hold': bool(row['payment_hold']),
                         'export_failures': row['export_failures'], 'export_retry_at': row['export_retry_at'],
-                        'can_requeue': OrderStore.can_admin_requeue(row), 'pix_admin': pix, 'events': events})
+                        'payment': payment, 'can_requeue': OrderStore.can_admin_requeue(row), 'pix_admin': pix, 'events': events})
+    @app.post('/api/admin/orders/{identifier}/check-payment', status_code=202)
+    def check_payment(request: Request, identifier: UUID):
+        """Ask the API to consult the provider. This service holds no payment credential
+        and cannot set a payment state; it only registers the request."""
+        auth(request)
+        oid, now = str(identifier), datetime.now(UTC)
+        with get_store().connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row = payment_rows(db, [oid]).get(oid)
+            if row is None:
+                raise HTTPException(404, 'Pedido não encontrado.')
+            if not can_check(row):
+                raise HTTPException(409, 'Este pedido não tem pagamento pendente de conciliação.')
+            if waiting_answer(row, now):
+                raise HTTPException(409, 'Já existe uma consulta em andamento para este pedido.')
+            latest = max(filter(None, (row['requested_at'], row['answered_at'])), default=None)
+            wait = CHECK_INTERVAL - (now - datetime.fromisoformat(latest)) if latest else timedelta(0)
+            if wait > timedelta(0):
+                seconds = max(1, round(wait.total_seconds()))
+                raise HTTPException(429, f'Aguarde {seconds} s para consultar este pedido novamente.', headers={'Retry-After': str(seconds)})
+            if db.execute('SELECT COUNT(*) FROM payment_checks WHERE requested_at>?', ((now-timedelta(minutes=1)).isoformat(),)).fetchone()[0] >= CHECKS_PER_MINUTE:
+                raise HTTPException(429, 'Muitas consultas seguidas. Aguarde um minuto.', headers={'Retry-After': '60'})
+            db.execute("""INSERT INTO payment_checks(order_id,requested_at) VALUES (?,?)
+                ON CONFLICT(order_id) DO UPDATE SET requested_at=excluded.requested_at""", (oid, now.isoformat()))
+            OrderStore.event(db, oid, 'admin_payment_check')
+        LOG.info('Administrative payment check requested for %s', identifier)
+        return response({'requested_at': now.isoformat()}, status_code=202)
     @app.post('/api/admin/orders/{identifier}/requeue')
     def requeue(request: Request, identifier: UUID):
         auth(request)
