@@ -113,6 +113,12 @@ confirmation. It is never submitted twice; the system keeps checking by GET ever
 editing the database. Uncertain charges are listed from the start and require
 action after 35 minutes. The panel cannot approve, cancel or refund.
 
+`Consultar pagamento`, in the order details, registers a request that the API answers
+with one GET; the panel service never receives the Mercado Pago credential. Badges
+tell refused, expired, under review, refunded, disputed and unreconciled payments
+apart. A rejected credential, a rate limit or a provider outage is also an alert on
+the first screen. Rules, limits and texts: [Pix states and errors](pix-estados-e-erros.md).
+
 The banner states the environment from the ledger: production once the API has run
 with production Pix credentials on this database, test otherwise.
 

@@ -23,6 +23,10 @@ fixture de R$ 50,00. A compra permanece sem conta de cliente.
   O admin autenticado pode colocá-los na fila uma única vez, sem nova cobrança.
   Pedidos em reembolso, já reembolsados ou vinculados ao sandbox não admitem essa
   ação. O limite de fila existente permanece válido.
+- Exceção: se o provedor negar o pedido de reembolso sem executá-lo (401, 403, 429),
+  ele volta à fila e repete a mesma chave de idempotência, no máximo cinco vezes.
+  Havendo reembolso parcial ou contestação, nada é enviado; ver
+  [estados e erros](pix-estados-e-erros.md).
 - O painel mostra reembolsos de teste, falhas sem resolução, detalhes da
   conciliação e eventos recentes. Nenhum código de recuperação ou credencial
   é exibido ao administrador. Os valores históricos continuam brutos e simulados.

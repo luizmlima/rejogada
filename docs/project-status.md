@@ -64,6 +64,14 @@ Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmen
 - Correção de regressão do `cf07a7f`: ajustar a alça pelo teclado pedia um bloco a cada toque. Agora só quando os toques param por 0,3 s.
 - Etapa A aprovada no servidor físico, conforme o operador. Falta a bateria condensada de [homologacao-fisica.md](homologacao-fisica.md), que reúne as etapas B e C.
 
+## Pagamentos e painel: estados e erros completos (31/12/2026)
+
+- Todos os estados e erros documentados pelo Mercado Pago têm tratamento definido, com pausas e intervalos progressivos. Ver [pix-estados-e-erros.md](pix-estados-e-erros.md).
+- Painel: "Consultar pagamento", situação do pagamento em cada pedido e alerta de credencial, limite ou queda do provedor.
+- Cliente: um Pix recusado ou não criado informa que nada foi cobrado.
+- Resultados em ambiente isolado, com provedor simulado: 372 testes Python ligados a pagamento, painel, pedidos e manutenção; 145 testes JavaScript; `painel.py` e `checkout_pix.py` aprovados. Nenhuma cobrança ou reembolso real.
+- Falta confirmar com a API real os itens listados naquele documento. Sem mudanças em player, miniaturas, vídeo, cache, limites ou scripts do benchmark.
+
 ## Pendências
 
 - Confirmar bloqueio HTTP de novos downloads do pedido estornado, e configuração efetiva de duas lanes. Gate de novas cobranças e conciliação local confirmados. Intenções de Pix falhas/ambíguas em revisão não devem ser apagadas nem liberadas sem confirmação do provedor.
