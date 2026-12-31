@@ -11,10 +11,9 @@ import {frames,strips} from './editorImages';
 import {stripPath,tileAt} from './filmstrip.mjs';
 import {framePath,scrubSchedule,scrubTarget} from './scrub.mjs';
 import {previewSession,releaseVideo} from './previewSession.mjs';
-import {nextEditorBlock,selectedPosition,editorPriceCents,bufferedIntervals,avcCodec,seekSelection,startCut,playbackBounds,editorBufferTarget,editorEvictBefore,finishedCut,seekBlock} from './editorBuffer.mjs';
+import {nextEditorBlock,selectedPosition,editorPriceCents,bufferedIntervals,avcCodec,seekSelection,startCut,playbackBounds,editorBufferTarget,editorEvictBefore,finishedCut} from './editorBuffer.mjs';
 type Range={start:number;end:number};
 type Which='start'|'end';
-const MODE:string=(import.meta as unknown as {env:Record<string,string>}).env.VITE_SCRUB??'video';
 /** A picture over the video: the exact frame, or the nearest one of the timeline until it arrives. */
 type Still={url:string;index?:number};
 type Props={court:string;window:Range;range:Range;cart:Range[];place:string;visible:boolean;cutting:boolean;onPlace:()=>void;onMove:(range:Range)=>void;onRange:(range:Range)=>void;actions:(begin:()=>void)=>ReactNode;requestPreview:(court:string,start:number,end:number,signal:AbortSignal,kind?:'still')=>Promise<{url:string;local_url?:string}>};
@@ -33,20 +32,20 @@ export default function ReplaySelection({court,window:recording,range,cart,place
  const rangeRef=useRef(bounds),cuttingRef=useRef(cutting),requestRef=useRef(requestPreview);rangeRef.current=bounds;cuttingRef.current=cutting;requestRef.current=requestPreview;
  const [position,setPosition]=useState(0),[playing,setPlaying]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[loadedRanges,setLoadedRanges]=useState<number[][]>([]);
  const [dragging,setDragging]=useState<Which|null>(null),[still,setStill]=useState<Still|null>(null),[opened,setOpened]=useState(false);
- const controls=useRef<{toggle:()=>void;pause:()=>void;hold:()=>void;edit:(r:Range,which:Which,final:boolean)=>void;seek:(r:Range,n:number)=>void}>({toggle:()=>{},pause:()=>{},hold:()=>{},edit:()=>{},seek:()=>{}});
+ const controls=useRef<{toggle:()=>void;pause:()=>void;edit:(r:Range,which:Which,final:boolean)=>void;seek:(r:Range,n:number)=>void}>({toggle:()=>{},pause:()=>{},edit:()=>{},seek:()=>{}});
  useEffect(()=>{
   const v=video.current!;
   let disposed=false,active=false,restart=true,initial=true,position=0,pending:AbortController|null=null;
   let source:MediaSource|null=null,buffer:SourceBuffer|null=null,mime='',url='',native=false,nativePage:Range|null=null;
   let frame=0,evicting=false,scheduled=false,loadMs=0;
-  let covered=false,wanted='',released=false,aim:number|null=null,aimed:Range|null=null;
+  let covered=false,wanted='';
   const scrub=scrubSchedule(),origin=recording.start/1000;
   const saveData=()=>Boolean((navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData);
   const updateLoaded=()=>setLoadedRanges(native?(nativePage?[[nativePage.start,nativePage.end]]:[]):buffer?bufferedIntervals(buffer.buffered):[]);
   const MSE=(window as typeof window & {ManagedMediaSource?:typeof MediaSource}).ManagedMediaSource??window.MediaSource;
   const inMemory=(at:number)=>native?!!nativePage&&at>=nativePage.start&&at<nativePage.end:!!buffer&&bufferedIntervals(buffer.buffered).some(([a,b])=>a<=at+.04&&b>at);
   const cover=(next:Still|null)=>{covered=!!next;setStill(next);};
-  function forget(){scrub.clear();aim=null;if(wanted){frames.cancel(wanted);wanted='';}}
+  function forget(){scrub.clear();if(wanted){frames.cancel(wanted);wanted='';}}
   const replaceUrl=(next:string)=>{releaseVideo(v);if(url)URL.revokeObjectURL(url);url=next;if(next)v.src=next;};
   const positionNow=()=>native&&nativePage?nativePage.start+v.currentTime:v.currentTime;
   function pause(){active=false;initial=false;v.pause();pending?.abort();setPlaying(false);setBusy(false);}
@@ -70,19 +69,18 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     if(Math.abs(v.currentTime-position)>.15&&(restart||v.paused))v.currentTime=position;
   }
   async function pump(){
-    if(disposed||pending||evicting||document.hidden||(!active&&!initial&&aim===null))return;
-    const handle=!active&&aim!==null;
+    if(disposed||pending||evicting||document.hidden||(!active&&!initial))return;
     const bounds=rangeRef.current;
     const current=Math.max(bounds.start,Math.min(bounds.end,position));
     const loaded=native?(nativePage?[[nativePage.start,nativePage.end]]:[]):buffer?bufferedIntervals(buffer.buffered):[];
     // Native fallback loads only when the previous block finishes; MSE prefetches while playing.
     if(native&&active&&nativePage&&current<nativePage.end-.08&&current>=nativePage.start&&!restart)return;
-    const part=handle?(inMemory(aim!)?null:seekBlock({start:0,end:duration},aim!)):nextEditorBlock(bounds,current,loaded,active,initial,editorBufferTarget(loadMs,saveData()));
-    if(!part){initial=false;aim=null;return;}
-    const controller=new AbortController();pending=controller;aimed=active?null:part;
+    const part=nextEditorBlock(bounds,current,loaded,active,initial,editorBufferTarget(loadMs,saveData()));
+    if(!part){initial=false;return;}
+    const controller=new AbortController();pending=controller;
     const wasInitial=initial;initial=false;
     const started=performance.now();
-    if(handle||!loaded.some(([a,b])=>a<=current+.1&&b>current+.1))setBusy(true);
+    if(!loaded.some(([a,b])=>a<=current+.1&&b>current+.1))setBusy(true);
     try{
       const result=await requestRef.current(court,recording.start+part.start*1000,recording.start+part.end*1000,controller.signal);
       async function read(path:string){const response=await fetchPreviewWithRetry(path,{signal:controller.signal,referrerPolicy:'no-referrer'});if(!response.ok)throw new Error(`HTTP ${response.status}`);return response.arrayBuffer();}
@@ -91,17 +89,14 @@ export default function ReplaySelection({court,window:recording,range,cart,place
       if(controller.signal.aborted||disposed)return;
       await append(data,part,controller.signal);if(controller.signal.aborted||disposed)return;
       const elapsedLoad=performance.now()-started;loadMs=loadMs===0?elapsedLoad:loadMs*.7+elapsedLoad*.3;updateLoaded();setOpened(true);
-      // A handle's block may not hold the start of the cut: play waits for its own.
-      if(aim!==null&&!active&&inMemory(aim)){show(aim);aim=null;}
-      if(active&&handle&&!inMemory(position)){/* pumped below */}
-      else if(active){if(restart||wasInitial){v.currentTime=native?Math.max(0,position-part.start):position;restart=false;}if(v.paused)await v.play();}
+      if(active){if(restart||wasInitial){v.currentTime=native?Math.max(0,position-part.start):position;restart=false;}if(v.paused)await v.play();}
       else if(wasInitial){setPosition(position);}
     }catch(e){
       if(source&&!buffer){source=null;mime='';replaceUrl('');}
       if(native&&v.readyState===0){nativePage=null;replaceUrl('');}
       if(!controller.signal.aborted&&!disposed)fail(e);
     }
-    finally{if(pending===controller){pending=null;aimed=null;if(!disposed){setBusy(false);if(active||initial||aim!==null)schedule();}}}
+    finally{if(pending===controller){pending=null;if(!disposed){setBusy(false);if(active||initial)schedule();}}}
   }
   // Show the handle's moment with what is already here; ask for one picture only
   // when the finger rests or leaves. Video is never transferred by a handle.
@@ -111,7 +106,6 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     const now=performance.now();
     if(scrub.seekDue(now,v.seeking))show(target.at);
     if(scrub.fetchDue(now)){
-      if(MODE==='video'||MODE==='hybrid'&&released){aim=target.at;schedule();return;}
       const path=framePath(court,origin,target);
       if(wanted&&wanted!==path)frames.cancel(wanted);
       wanted=path;
@@ -143,7 +137,6 @@ export default function ReplaySelection({court,window:recording,range,cart,place
   function loop(){tick();if(!disposed)frame=requestAnimationFrame(loop);}
   function toggle(){
     if(active){pause();return;}
-    aim=null;
     if(disposed||document.hidden)return;
     previewSession.claim(owner.current,close);setError('');
     const bounds=rangeRef.current;position=selectedPosition(bounds,position,restart&&cuttingRef.current);setPosition(position);
@@ -155,11 +148,8 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     schedule();
   }
   function edit(next:Range,which:Which,final:boolean){
-    const target=scrubTarget(next,which);released=final;aim=null;initial=false;
-    // A block on its way still serves every position inside it.
-    if(active||pending&&!(aimed&&target.at>=aimed.start&&target.at<aimed.end))pause();
-    if(aimed&&pending)aim=target.at;
-    const path=framePath(court,origin,target),loaded=inMemory(target.at),ready=MODE==='video'||loaded?undefined:frames.peek(path);
+    if(active||pending)pause();initial=false;
+    const target=scrubTarget(next,which),path=framePath(court,origin,target),loaded=inMemory(target.at),ready=loaded?undefined:frames.peek(path);
     rangeRef.current=next;restart=true;position=target.second;setPosition(position);setError('');setOpened(true);
     scrub.move(target,{loaded,cached:!!ready,final,now:performance.now()});
     if(ready)cover({url:ready});
@@ -176,7 +166,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     // A distant jump discards the old MSE window, without touching the source recording.
     resetBuffer();initial=true;schedule();
   }
-  controls.current={toggle,pause,hold:()=>{if(active||!aimed)pause();},edit,seek};
+  controls.current={toggle,pause,edit,seek};
   const ended=()=>{if(!active)return;if(native&&nativePage){position=nativePage.end;if(position>=rangeRef.current.end-.04)stopAtEnd();else{restart=true;schedule();}}else stopAtEnd();};
   // The video shows the handle's moment: uncover it, unless the target moved on.
   const seeked=()=>{if(covered&&!active&&scrub.target&&inMemory(scrub.target.at)&&Math.abs(positionNow()-scrub.target.at)<.05)cover(null);};
@@ -220,7 +210,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
   {error&&<p className="error" role="alert">{error} Toque em reproduzir para tentar novamente.</p>}
   <div className="editorTransport"><button type="button" className="editorPlay" aria-label={playing?'Pausar':'Reproduzir'} onClick={()=>controls.current.toggle()}><Icon name={playing?'pause':'play'}/></button><strong>{time(position)}</strong>
    {cutting?<div className="selectionSummary" aria-live="polite"><span><strong>{elapsed(range.end-range.start)}</strong><small>{time(range.start)} – {time(range.end)}</small></span><b>{money(editorPriceCents(range,range.end-range.start===3600))}</b></div>:<span className="rate">R$ 5 por minuto</span>}</div>
-  <EditorTimeline duration={duration} range={range} saved={saved} position={position} buffered={loadedRanges} visible={visible} cutting={cutting} time={time} onDragging={setDragging} onSeek={navigate} onDragStart={()=>controls.current.hold()} onRange={change} onRelease={(r,which)=>controls.current.edit(r,which,true)}
+  <EditorTimeline duration={duration} range={range} saved={saved} position={position} buffered={loadedRanges} visible={visible} cutting={cutting} time={time} onDragging={setDragging} onSeek={navigate} onDragStart={()=>controls.current.pause()} onRange={change} onRelease={(r,which)=>controls.current.edit(r,which,true)}
    pictures={(scroller,rail)=><Filmstrip court={court} start={recording.start/1000} duration={duration} ready={opened} scroller={scroller} rail={rail}/>}/>
   <p className="hint trimHint">{cutting?'Arraste as pontas para ajustar a jogada.':'Encontre o momento na barra e comece o recorte.'}<span className="keyHint">{cutting?<><kbd>I</kbd> início <kbd>O</kbd> fim <kbd>Espaço</kbd> reproduz</>:<><kbd>←</kbd><kbd>→</kbd> navegar <kbd>I</kbd> recortar <kbd>Espaço</kbd> reproduz</>}</span></p>
   {actions(begin)}

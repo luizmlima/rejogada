@@ -195,6 +195,11 @@ def distant(page, base, report):
     seek.press('End')
     suite.wait_media_property(page, video, '(v) => v.readyState >= 2 && v.currentTime > 3590', timeout=60000)
     page.wait_for_timeout(1200)
+    seen_part = page.evaluate("""() => {const box = q => document.querySelector(q).getBoundingClientRect(), strip = box('.editorScroll'), head = box('.editorPlayhead');
+      const last = Math.max(...[...document.querySelectorAll('.editorTile')].map(t => t.getBoundingClientRect().right));
+      return {head: head.left - strip.left, width: strip.width, covered: last - strip.left, end: box('.editorRail').right - strip.left};}""")
+    assert 0 <= seen_part['head'] <= seen_part['width'], f'Posição fora da faixa visível: {seen_part}'
+    assert seen_part['covered'] >= min(seen_part['width'], seen_part['end']) - 2, f'Faixa visível sem miniaturas: {seen_part}'
     # A fast fling across the hour does not ask for what only passed by.
     before = len(seen['filmstrip'])
     page.evaluate("""() => new Promise(done => {const el = document.querySelector('.editorScroll'); let n = 0;

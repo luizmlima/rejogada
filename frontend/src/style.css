@@ -106,7 +106,7 @@ main{flex:1;display:flex;flex-direction:column}
 /* Trim strip: a ruler while browsing; the lime frame and its two 44px handles
    exist only after a cut is started. Tick spacing is set inline from the duration. */
 .editorTimeline{min-width:0;display:grid;gap:6px}
-.editorScroll{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+.editorScroll{position:relative;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
 .editorScroll::-webkit-scrollbar{display:none}
 .editorWidth{padding:0 44px}
 .editorRail{position:relative;height:86px;cursor:pointer}

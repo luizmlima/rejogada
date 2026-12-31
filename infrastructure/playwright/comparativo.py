@@ -299,7 +299,8 @@ class Visitor:
         self.page, self.url, self.index, self.version, self.seeded, self.args = page, url, index, version, seeded, args
         self.times, self.errors, self.kinds, self.bytes = defaultdict(list), [], Counter(), Counter()
         self.done, self.cancelled, self.failed, self.part = Counter(), Counter(), Counter(), 'normal'
-        self.pending = set()
+        self.pending, self.videos = set(), set()
+        page.on('request', lambda r: self.videos.add(r) if self.kind(r) in ('bloco_pedido', 'bloco_video', 'r2') else None)
         page.on('requestfinished', lambda r: self.track(self.finished(r)))
         page.on('requestfailed', self.lost)
         page.on('pageerror', lambda e: self.errors.append(f'página: {e}'))
@@ -320,6 +321,7 @@ class Visitor:
         return 'pedido' if method == 'POST' else 'site'
 
     async def finished(self, request):
+        self.videos.discard(request)
         kind = self.kind(request)
         if urlsplit(request.url).scheme not in ('http', 'https'):
             return
@@ -335,6 +337,7 @@ class Visitor:
             self.done[self.part, kind, urlsplit(request.url).path, request.post_data or urlsplit(request.url).query] += 1
 
     def lost(self, request):
+        self.videos.discard(request)
         kind = self.kind(request)
         if urlsplit(request.url).scheme in ('http', 'https'):
             (self.cancelled if 'ABORTED' in (request.failure or '') else self.failed)[kind] += 1
@@ -355,7 +358,6 @@ class Visitor:
         await self.timed('abertura_ms', first())
         if self.args.recording:  # the newest hour opened; the comparison uses the seeded one
             hours = self.page.get_by_role('button', name=re.compile(rf'^Das {self.seeded.astimezone():%H}:00'))
-            await self.page.evaluate("history.length")
             step = self.page.locator('.steps').get_by_role('button', name='Encontrar', exact=True)
             if await step.count() and await step.is_visible():
                 await step.click()
@@ -382,7 +384,15 @@ class Visitor:
         if waited is None:
             raise RuntimeError('A reprodução não começou em 60 s.')
         self.times[name].append(waited)
+        deadline = time.monotonic()
         await self.page.wait_for_timeout(1000 * seconds)
+        # Pausing cancels a block halfway. Wait for the read-ahead to complete, so the
+        # traffic compared does not depend on the instant of the pause.
+        quiet = time.monotonic()
+        while time.monotonic() - quiet < .5 and time.monotonic() - deadline < 60:
+            if self.videos:
+                quiet = time.monotonic()
+            await self.page.wait_for_timeout(50)
         pause = self.page.get_by_role('button', name='Pausar', exact=True)
         if await pause.count():
             await pause.click(timeout=2000)
@@ -598,7 +608,9 @@ def merged(cells):
     return {'bytes_normal': total(('partes', 'normal', 'bytes')), 'bytes_intenso': total(('partes', 'intenso', 'bytes')),
             'requisicoes': total(('partes', 'normal', 'requisicoes')) + total(('partes', 'intenso', 'requisicoes')),
             'blocos': sum(_get(c, ('partes', p, 'por_tipo', 'bloco_pedido', 'n')) or 0 for c in cells for p in ('normal', 'intenso')) / len(cells),
-            'duplicadas': {k: sum(c['partes'][p]['duplicadas'][k] for c in cells for p in ('normal', 'intenso')) for k in ('bloco_pedido', 'miniaturas', 'quadro')},
+            'imagens': {k: sum(_get(c, ('partes', p, 'por_tipo', k, 'n')) or 0 for c in cells for p in ('normal', 'intenso')) / len(cells) for k in ('miniaturas', 'quadro')},
+            'bytes_imagens': sum(_get(c, ('partes', p, 'por_tipo', k, 'bytes')) or 0 for c in cells for p in ('normal', 'intenso') for k in ('miniaturas', 'quadro')) / len(cells),
+            'tarefas_longas': total(('tarefas_longas',)), 'duplicadas': {k: sum(c['partes'][p]['duplicadas'][k] for c in cells for p in ('normal', 'intenso')) for k in ('bloco_pedido', 'miniaturas', 'quadro')},
             'canceladas': sum(sum(c['canceladas'].values()) for c in cells) / len(cells), 'falhas': dict(sum((Counter(c['falhas']) for c in cells), Counter())),
             'tempos': {k: percentiles(v) for k, v in samples.items()}, 'cpu_api_s': total(('servidor', 'cpu_api_s')),
             'gerados': {k: round(sum(c['servidor']['arquivos_gerados'].get(k, 0) for c in cells) / len(cells), 1) for k in ('mp4', 'webp')},
@@ -669,6 +681,8 @@ def markdown(result):
                  ('Abertura até o primeiro quadro, ms', lambda r: quant(r, 'abertura_ms')), ('Salto até o quadro, ms', lambda r: quant(r, 'salto_ms')),
                  ('Alça solta → imagem próxima, ms', lambda r: quant(r, 'alca_imagem_ms')), ('Alça solta → ponto exato, ms', lambda r: quant(r, 'alca_exata_ms')),
                  ('Arraste rápido → ponto exato, ms', lambda r: quant(r, 'rapida_exata_ms')), ('Play do recorte → vídeo, ms', lambda r: quant(r, 'play_recorte_ms')),
+                 ('Quadros de vídeo mostrados nos arrastes', lambda r: number(r['video_arraste'])), ('Miniaturas / quadros pedidos', lambda r: f"{number(r['imagens']['miniaturas'], 1)} / {number(r['imagens']['quadro'], 1)}"),
+                 ('Tráfego das imagens (kB)', lambda r: number(r['bytes_imagens'] / 1000)), ('Tarefas longas nos arrastes', lambda r: number(r['tarefas_longas'])),
                  ('Interface no arraste, intervalo p95 (ms)', lambda r: number(r['interface_p95_ms'], 1)), ('Exportação paga → pronta, s', lambda r: quant(r, 'exportacao_s', 1)),
                  ('CPU da máquina, média (%)', lambda r: number(r['host'].get('cpu_pct'), 1)), ('CPU da API e FFmpeg (s)', lambda r: number(r['cpu_api_s'], 1)),
                  ('Blocos / imagens gerados', lambda r: f"{number(r['gerados']['mp4'], 1)} / {number(r['gerados']['webp'], 1)}"),
@@ -696,7 +710,6 @@ def markdown(result):
 async def run(args, work):
     result = {'inicio': datetime.now(UTC).isoformat(timespec='seconds'), 'maquina': f'{os.cpu_count()} núcleos, encoder {args.encoder}, rede {args.network}, CPU do celular ÷{args.cpu_slowdown:g}' + (f', entrega rápida simulada de {args.fast_delivery_mbps} Mbps' if args.fast_delivery_mbps else ''),
               'alcance': args.scope, 'parametros': {k: v for k, v in vars(args).items() if k not in ('report', 'chromium')} , 'celulas': [], 'sessao_longa': {}, 'cobertura': defaultdict(list)}
-    result['parametros']['version'] = args.version
     versions = [export(label, revision, settings, work) for label, revision, settings in args.version]
     result['versoes'] = [{k: v for k, v in version.items() if k != 'tree'} for version in versions]
     clip, minute = source_media(work, args)
