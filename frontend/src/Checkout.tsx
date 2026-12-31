@@ -16,7 +16,7 @@ type Delivery='combined'|'individual'|'both';
 type Quality='original'|'social';
 type Body={mode:Mode;delivery:Delivery;quality?:Quality;ranges:{start:string;end:string}[]};
 type Entry={token:string;court:string;body:Body;id:string|null;lastStatus?:string};
-type Pix={state:string;expires_at?:string;qr_code?:string|null;qr_code_base64?:string|null};
+type Pix={reason?:'refused'|'not_created';state:string;expires_at?:string;qr_code?:string|null;qr_code_base64?:string|null};
 type Order={payment_source?:string;refund_state?:string;refund_at?:string|null;quality?:Quality;pix?:Pix|null;id:string;court:string;mode:Mode;delivery:Delivery;price_cents:number;duration_seconds:number;status:string;download_expires_at?:string|null;payment_expires_at?:string|null};
 type Props={court:string;mode:Mode;ranges:Body['ranges'];quote:{price_cents:number;duration_seconds:number}|null;revision:number;libraryRequest:number;payment:PaymentConfig|null;wide:boolean;children:ReactNode;closeRequest:number;onOpen:(open:boolean,library:boolean)=>void;onShow:(replace?:boolean)=>void;onNew:(clear:boolean)=>void};
 const money=(cents:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
@@ -186,7 +186,7 @@ export default function Checkout({court,mode,ranges,quote,revision,libraryReques
     {files.length>0?<DownloadFiles key={order.id} files={files} onBusy={setTransferring} renewFile={renewFile}/>:loadingLinks?<Skeleton kind="files" label="Consultando arquivos…"/>:<button type="button" className="primary" disabled={busy} onClick={()=>void getFiles(active)}>Consultar arquivos</button>}
    </>}
    {order?.status==='expired'&&<>
-    <Notice kind="info">{order.download_expires_at?'O prazo de 2 horas para baixar este vídeo terminou. Arquivos já salvos no aparelho não são afetados.':'O prazo para pagamento terminou. Nenhum vídeo foi liberado. Você pode criar um novo pedido.'}</Notice>
+    <Notice kind="info">{order.download_expires_at?'O prazo de 2 horas para baixar este vídeo terminou. Arquivos já salvos no aparelho não são afetados.':order.pix?.reason==='refused'?'O pagamento foi recusado. Nada foi cobrado. Você pode tentar de novo com um novo pedido.':order.pix?.reason==='not_created'?'O Pix não pôde ser gerado. Nada foi cobrado. Confira o e-mail e crie um novo pedido.':'O prazo para pagamento terminou. Nenhum vídeo foi liberado. Você pode criar um novo pedido.'}</Notice>
     {quote&&sameSelection&&active.body.delivery===chosenDelivery&&(active.body.quality??'original')===quality&&<>{pixLive&&payment&&<PixFields payment={payment} cents={quote.price_cents} email={email} onEmail={setEmail} disabled={busy}/>}<button type="button" className="primary" disabled={busy||downloading||!(testEnabled||!pixBlock(payment,quote.price_cents,email))} onClick={()=>{if(window.confirm('Criar um novo pedido para esta seleção expirada?'))void create(active.token);}}>Criar novo pedido</button></>}
    </>}
    {refundText&&<Notice kind="error">{refundText}</Notice>}

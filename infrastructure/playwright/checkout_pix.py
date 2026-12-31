@@ -26,7 +26,7 @@ EMAIL = 'comprador@example.com'
 class Provider(MercadoPagoProduction):
     def __init__(self):
         super().__init__('APP_USR' + 'x' * 20, SELLER, APPLICATION, accept_new=True)
-        self.references, self.paid, self.creates, self.lose_next = {}, False, 0, False
+        self.references, self.paid, self.creates, self.lose_next, self.refused = {}, False, 0, False, False
 
     def _request(self, path, body=None, key=None):
         if path == '/v1/orders':
@@ -40,6 +40,7 @@ class Provider(MercadoPagoProduction):
             return {'data': [], 'paging': {'total': '0'}}  # reference search still unaware
         identifier = path.rsplit('/', 1)[1]
         status, detail, paid = ('processed', 'accredited', '2.50') if self.paid else ('action_required', 'waiting_transfer', '0.00')
+        status, detail = ('failed', 'failed') if self.refused else (status, detail)
         return {'id': identifier, 'external_reference': self.references[identifier], 'country_code': 'BRA', 'type': 'online',
                 'currency_id': 'BRL', 'user_id': SELLER, 'integration_data': {'application_id': APPLICATION},
                 'total_amount': '2.50', 'total_paid_amount': paid, 'status': status, 'status_detail': detail,
@@ -115,6 +116,19 @@ def main():
             assert provider.creates == 1 and not errors, errors
             context.close()
 
+            # Refused by the provider: the order closes by itself and says nothing was charged.
+            provider.paid = False
+            context = browser.new_context(**device); base_suite.no_external_requests(context, base)
+            page = context.new_page()
+            choose(page, base, []).click()
+            expect(page.get_by_label('Pix Copia e Cola')).to_be_visible(timeout=20000)
+            provider.refused = True
+            expect(page.get_by_text('O pagamento foi recusado. Nada foi cobrado.', exact=False)).to_be_visible(timeout=30000)
+            page.screenshot(path=args.report / 'recusado.png', full_page=True)
+            assert provider.creates == 2 and rows("SELECT payment_hold FROM orders WHERE status='expired'") == [(0,)]
+            provider.refused = False
+            context.close()
+
             # Lost response: the buyer is told to wait and cannot charge twice.
             provider.paid, provider.lose_next = False, True
             context = browser.new_context(**device); base_suite.no_external_requests(context, base)
@@ -123,7 +137,7 @@ def main():
             expect(page.get_by_text('não crie outra cobrança', exact=False).first).to_be_visible(timeout=20000)
             expect(page.get_by_role('button', name='Pagar com Pix')).to_have_count(0)
             page.screenshot(path=args.report / 'resultado-incerto.png', full_page=True)
-            assert provider.creates == 2 and rows('SELECT COUNT(*) FROM orders') == [(2,)]
+            assert provider.creates == 3 and rows('SELECT COUNT(*) FROM orders') == [(3,)]
             assert rows("SELECT payment_hold FROM orders WHERE status='pending_payment'") == [(1,)]
             context.close(); browser.close()
     (args.report / 'resultado.json').write_text(json.dumps({'checkout_pix': 'passed', 'synthetic': True}))
