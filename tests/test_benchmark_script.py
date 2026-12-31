@@ -168,8 +168,8 @@ def test_the_guardian_survives_systemd_expansion():
     ('a', ['alcas.py', 'homologar.py', 'medir-aceleracao.py', 'comparativo.py']),
     ('b', ['cf07a7f', '--scenario equivalente']),
     ('c', ['--users 4 8 16', 'idades.py']),
-    ('capacidade', ['medir-capacidade.py']), ('fila', ['anterior=97d7723 --version fila=f449409']), ('editor', ['anterior=f449409 --version editor=e6ea42f']),
-    ('preparo', ['--cache preparado']), ('ritmo', ['--export-pause 120'])])
+    ('capacidade', ['medir-capacidade.py']), ('preparo', ['medir-preparo.py']), ('extremo', ['anterior=97d7723 --version filas=e6ea42f --version conjunto=0296e77,']),
+    ('comercial', ['--buyers 1 --export-pause 110', 'concorrencia=0296e77,ARENA_PREVIEW_PRIORITY=1,ARENA_PREVIEW_LANES=2 ']), ('pronto', ['--cache preparado'])])
 def test_each_step_runs_only_its_own_measurements(arena, step, expected):
     state, start = arena
     process = start(mode=('--etapa', step))
@@ -182,7 +182,7 @@ def test_each_step_runs_only_its_own_measurements(arena, step, expected):
 
 
 @pytest.mark.parametrize('mode', [('--etapa', 'd'), ('--etapa',), ('--etapa', 'a', '--rapido'),
-                                  ('--etapa', 'a', '--navegador', 'ws://127.0.0.1:3333'), ('--etapa', 'fila', '--navegador', 'ws://192.168.0.9:3333')])
+                                  ('--etapa', 'a', '--navegador', 'ws://127.0.0.1:3333'), ('--etapa', 'extremo', '--navegador', 'ws://192.168.0.9:3333')])
 def test_an_unknown_step_stops_nothing(arena, mode):
     state, start = arena
     process = start(mode=mode)
@@ -191,6 +191,21 @@ def test_an_unknown_step_stops_nothing(arena, mode):
 
 
 TODAY = ('--manutencao-excepcional', '2026-12-31')
+
+
+def test_the_improvements_run_in_order_also_in_an_exceptional_maintenance(arena):
+    state, start = arena
+    (state / 'agora').write_text('14 45 4 2026-12-31\n')
+    refused = start(mode=('--otimizacoes', *TODAY, '--devolver-ate', '16:15'))
+    assert 'pelo menos 100 minutos' in refused.communicate(timeout=60)[0] and refused.returncode == 1
+    assert active(state) == UNITS and not (state / 'etapa').exists()
+    process = start(mode=('--otimizacoes', *TODAY, '--devolver-ate', '16:45'))
+    output = process.communicate(timeout=60)[0]
+    assert process.returncode == 0, output
+    commands = (state / 'comandos').read_text().splitlines()
+    names = ('medir-capacidade', 'medir-preparo', 'pause 110', 'conjunto')
+    assert [n for c in commands for n in [next((n for n in names if n in c), None)] if n] == ['medir-capacidade', 'medir-preparo', 'pause 110', 'conjunto', 'conjunto']
+    assert active(state) == UNITS
 
 
 def exceptional(arena, moment, *mode, flags=()):

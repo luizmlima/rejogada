@@ -16,14 +16,15 @@ Uso: bash infrastructure/scripts/benchmark-comparativo.sh [opções]
                       b: 4 pessoas, cache frio, cenários original e equivalente (1 h 15)
                       c: 4, 8 e 16 pessoas, cache frio e quente, gravações antigas (2 h 30)
                       um grupo de otimizações de cada vez, contra o commit anterior a ele:
-                      capacidade: prévias por minuto, custo por operação e energia (5 min)
-                      fila: fila por bloco e vagas de transferência, 16 pessoas (35 min)
-                      editor: blocos pedidos nos saltos, 16 pessoas (25 min)
-                      preparo: 16 pessoas com os blocos do roteiro já prontos (15 min)
-                      ritmo: 8 e 16 pessoas com compras espaçadas (25 min)
+                      capacidade: custo de cada operação, par de blocos e energia (5 min)
+                      preparo: preparo das 48 h em ociosidade, sem e com o par (10 min)
+                      comercial: 16 pessoas e uma compra a cada 2 minutos (30 min)
+                      extremo: 16 pessoas e compras sem parar (35 min)
+                      pronto: 16 pessoas com os blocos já preparados (10 min)
+  --otimizacoes       as cinco etapas acima, nesta ordem (estimativa: 90 min)
   --navegador ws://127.0.0.1:PORTA
-                      navegadores em outra máquina, por túnel SSH (só fila, editor,
-                      preparo e ritmo): o servidor deixa de medir o próprio teste
+                      navegadores em outra máquina, por túnel SSH (só comercial,
+                      extremo, pronto e --otimizacoes): o servidor deixa de medir o próprio teste
   --condensado        pendências de b e c em uma rodada, repetindo só o que ficar fora das
                       metas ou inconclusivo (estimativa: 60 a 75 min; no máximo 2 h)
   --manutencao-excepcional AAAA-MM-DD
@@ -42,11 +43,12 @@ Uso: bash infrastructure/scripts/benchmark-comparativo.sh [opções]
 T
     exit 2
 }
-quick=0 cold=0 condensed=0 step= interrupt=0 r2=0 encoder=vaapi limit= exceptional= closed=0 storage= browser=
+quick=0 cold=0 condensed=0 improvements=0 step= interrupt=0 r2=0 encoder=vaapi limit= exceptional= closed=0 storage= browser=
 while (($#)); do
     case $1 in
         --devolver-ate) shift; limit=${1:-} ;;
-        --etapa) shift; step=${1:-}; [[ $step =~ ^(a|b|c|capacidade|fila|editor|preparo|ritmo)$ ]] || usage ;;
+        --etapa) shift; step=${1:-}; [[ $step =~ ^(a|b|c|capacidade|preparo|comercial|extremo|pronto)$ ]] || usage ;;
+        --otimizacoes) improvements=1 ;;
         --navegador) shift; browser=${1:-}; [[ $browser =~ ^ws://127\.0\.0\.1:[0-9]{2,5}/?$ ]] || usage ;;
         --manutencao-excepcional) shift; exceptional=${1:-}; [[ $exceptional =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || usage ;;
         --condensado) condensed=1 ;; --arena-fechada) closed=1 ;;
@@ -59,10 +61,11 @@ done
 [[ $exceptional ]] || ((closed == 0)) || usage
 limit=${limit:-14:00}
 [[ $limit =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || usage
-((quick + cold + condensed < 2 && cold + condensed + r2 < 2)) || usage
-[[ -z $step ]] || ((quick + cold + condensed + r2 == 0)) || usage
+((quick + cold + condensed + improvements < 2 && cold + condensed + r2 < 2)) || usage
+[[ -z $step ]] || ((quick + cold + condensed + improvements + r2 == 0)) || usage
+((improvements + r2 < 2)) || usage
 fail() { echo "ERRO: $*" >&2; exit 1; }
-[[ -z $browser || $step =~ ^(fila|editor|preparo|ritmo)$ ]] || usage
+[[ -z $browser || $step =~ ^(comercial|extremo|pronto)$ ]] || ((improvements)) || usage
 [[ $EUID != 0 ]] || fail 'execute com a conta normal; sudo só é pedido se for preciso parar serviços.'
 [[ $(uname -s) == Linux ]] || fail 'somente Linux.'
 for tool in git ffmpeg ffprobe npm tar flock pgrep; do command -v "$tool" >/dev/null || fail "falta o programa $tool."; done
@@ -75,7 +78,7 @@ if [[ $browser ]]; then
     (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null || fail "nenhum navegador responde em $browser; confira o túnel SSH."
 fi
 [[ ! -L storage ]] || fail 'storage não pode ser um link.'
-for commit in 12f6a5e 61915a3 cf07a7f 1abb05f 97d7723 f449409 e6ea42f; do
+for commit in 12f6a5e 61915a3 cf07a7f 1abb05f 97d7723 e6ea42f 0296e77; do
     git rev-parse --verify -q "$commit^{commit}" >/dev/null || fail "commit $commit ausente; use um clone completo do repositório."
 done
 [[ -z $(git status --porcelain) ]] || fail 'há alterações locais; use um clone limpo para o resultado ser reproduzível.'
@@ -118,6 +121,7 @@ if ((${#units[@]})); then
     ((now >= 15)) || fail 'aguarde 00:15, para a gravação da noite terminar.'
     ((until - now >= 30)) || fail "faltam menos de 30 minutos para $limit, quando os serviços precisam voltar. Execute depois de 00:15."
     ((!condensed || until - now >= 75)) || fail "a bateria condensada precisa de pelo menos 75 minutos até $limit; nada foi parado."
+    ((!improvements || until - now >= 100)) || fail "a sequência de otimizações precisa de pelo menos 100 minutos até $limit; nada foi parado. Rode etapas separadas com --etapa."
     deadline=$((EPOCHSECONDS + (until - now) * 60))
     echo "Serviços parados no máximo até $limit (horário da arena); às $limit o teste é encerrado, mesmo incompleto."
 fi
@@ -245,7 +249,7 @@ stage() {
     if ((rc == 130 || rc == 143)); then exit "$rc"; fi
     if ((rc)); then failures=1; fi
     printf '%s\t%s\t%s\n' "$name" "$([[ $rc == 0 ]] && echo OK || echo "REVISAR ($rc)")" "$((SECONDS - begun))" >>"$status"
-    sleep $((quick || condensed || ${#step} ? 5 : 60))
+    sleep $((quick || condensed || improvements || ${#step} ? 5 : 60))
 }
 compare=infrastructure/playwright/comparativo.py
 ages=infrastructure/playwright/idades.py
@@ -278,6 +282,29 @@ if ((condensed)); then
     again 3-carga "${load[@]}"
     exit 0  # the final report decides
 fi
+# One group of improvements at a time, on the same code: only the settings change.
+# The video part of 97d7723 is the one of 1abb05f, already measured on 2026-12-31.
+improved=0296e77
+second=ARENA_PREVIEW_PRIORITY=1,ARENA_PREVIEW_LANES=2
+everything=$second,ARENA_PREVIEW_PAIR=1,ARENA_PREVIEW_BACKLOG=1,ARENA_MEDIA_TOTAL_MBPS=28,ARENA_MEDIA_PREVIEW_MBPS=28,ARENA_MEDIA_DOWNLOAD_MBPS=28
+optimization() {
+    case $1 in
+    capacidade) stage capacidade infrastructure/scripts/medir-capacidade.py --encoder "$encoder" ;;
+    preparo) stage preparo infrastructure/scripts/medir-preparo.py --encoder "$encoder" --version "$improved" ;;
+    # About 30 purchases an hour, while 16 people choose: a full evening, not a stress test.
+    comercial) stage comercial "$compare" "${scope[@]}" --version anterior=97d7723 --version filas=e6ea42f --version "concorrencia=$improved,$second" --version "conjunto=$improved,$everything" --users 16 --cache frio --rounds 1 --buyers 1 --export-pause 110 --pause 10 ;;
+    extremo) stage extremo "$compare" "${scope[@]}" --version anterior=97d7723 --version filas=e6ea42f --version "conjunto=$improved,$everything" --users 16 --cache frio --rounds 1 --pause 10 ;;
+    pronto) stage pronto "$compare" "${scope[@]}" --version "conjunto=$improved,$everything" --users 16 --cache preparado --rounds 1 --pause 10 ;;
+    esac
+    if [[ $1 =~ ^(comercial|extremo|pronto)$ && -e $out/$1/resultado.json ]]; then
+        .venv/bin/python infrastructure/scripts/analisar-carga.py "$out/$1/resultado.json" >"$out/$1/trabalho.md"
+        cat "$out/$1/trabalho.md"
+    fi
+}
+if ((improvements)); then
+    for name in capacidade preparo comercial extremo pronto; do optimization "$name"; done
+    exit "$failures"
+fi
 case $step in
 a)
     stage a-alcas infrastructure/playwright/alcas.py
@@ -294,26 +321,8 @@ c)
     stage c-carga "$compare" "${scope[@]}" "${pair[@]}" --users 4 8 16 --rounds 2 --pause 20
     stage c-idades "$ages" "${scope[@]}" --users 4 16 --ages 23 36
     ;;
-capacidade)
-    stage capacidade infrastructure/scripts/medir-capacidade.py --encoder "$encoder"
-    ;;
-fila)
-    stage fila "$compare" "${scope[@]}" --version anterior=97d7723 --version fila=f449409 --users 16 --rounds 1 --pause 20
-    ;;
-editor)
-    stage editor "$compare" "${scope[@]}" --version anterior=f449409 --version editor=e6ea42f --users 16 --cache frio --rounds 1 --pause 20
-    ;;
-preparo)
-    stage preparo "$compare" "${scope[@]}" --version atual=e6ea42f --users 16 --cache preparado --rounds 2 --pause 10
-    ;;
-ritmo)
-    stage ritmo "$compare" "${scope[@]}" --version atual=e6ea42f --users 8 16 --cache frio --rounds 1 --export-pause 120
-    ;;
+*) if [[ $step ]]; then optimization "$step"; fi ;;
 esac
-if [[ $step =~ ^(fila|editor|preparo|ritmo)$ && -e $out/$step/resultado.json ]]; then
-    .venv/bin/python infrastructure/scripts/analisar-carga.py "$out/$step/resultado.json" >"$out/$step/trabalho.md"
-    cat "$out/$step/trabalho.md"
-fi
 if [[ $step ]]; then exit "$failures"; fi
 stage 1-funcional infrastructure/playwright/alcas.py
 stage 1-antigas infrastructure/playwright/antigas.py

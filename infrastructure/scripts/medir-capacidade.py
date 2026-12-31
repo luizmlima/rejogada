@@ -2,8 +2,8 @@
 """Short measurements (about 3 minutes) of what limits this machine, on synthetic video.
 
   - how many previews per minute, one or two at a time;
-  - what a preview costs in each half of a file, across two files, and what reading
-    the file once for both halves would save (an experiment, not the product);
+  - what a preview costs in each half of a file and across two files, and what one
+    reading for two blocks saves (ARENA_PREVIEW_PAIR=1);
   - speed, power and heat of the processor meanwhile.
 
 Reads only /sys and /proc, changes no setting, and never touches recordings or orders.
@@ -117,19 +117,15 @@ def main():
         subprocess.run(base_bench.source_command(clip, 4, '1920x1080', 30), check=True)
         subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-stream_loop', '4', '-i', str(clip), '-t', '60', '-c', 'copy', '-f', 'mpegts', str(minute)], check=True)
         piece = lambda a, b: SimpleNamespace(segment=SimpleNamespace(path=minute), start=a, end=b)
+        second = work / 'seguinte.ts'
+        second.write_bytes(minute.read_bytes())
+        other = lambda a, b: SimpleNamespace(segment=SimpleNamespace(path=second), start=a, end=b)
         half = lambda n, out: processor.generate_preview(minute, work / out, clip=ClipRange(30 * (n % 2), 30 * (n % 2) + 30))
 
-        def once():
-            """Both halves from one reading of the file, with the options of the product."""
-            outputs = []
-            for name in 'xy':
-                outputs += ['-map', f'[{name}]', '-an', *(['-c:v', 'h264_vaapi', '-rc_mode', 'VBR'] if args.encoder == 'vaapi' else ['-c:v', 'libx264', '-preset', 'veryfast', '-threads', '2']),
-                            '-b:v', '500k', '-maxrate', '500k', '-bufsize', '1000k', '-bf', '0', '-g', '60', str(work / f'metade-{name}.mp4')]
-            upload = ',format=nv12,hwupload' if args.encoder == 'vaapi' else ''
-            graph = (f'[0:v]setpts=PTS-STARTPTS,fps=30,{processor.preview_filter()},split[a][b];'
-                     f'[a]trim=0:30,setpts=PTS-STARTPTS{upload}[x];[b]trim=30:60,setpts=PTS-STARTPTS{upload}[y]')
-            subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-y', *(['-vaapi_device', '/dev/dri/renderD128'] if args.encoder == 'vaapi' else []),
-                            '-i', str(minute), '-filter_complex', graph, *outputs], check=True, timeout=120)
+        def pair(first):
+            """Two neighbours in one reading, the first one beginning at this second of the file."""
+            blocks = [[piece(first, first + 30)], [piece(first + 30, 60)] + ([other(0, first)] if first else [])]
+            processor.generate_preview_pair(blocks, [work / 'x.mp4', work / 'y.mp4'])
 
         def many(lanes):
             with ThreadPoolExecutor(lanes) as pool:
@@ -138,10 +134,11 @@ def main():
         for name, operation, videos in (
                 ('Prévia, 1ª metade do arquivo', lambda: half(0, 'a.mp4'), 1),
                 ('Prévia, 2ª metade do arquivo', lambda: half(1, 'b.mp4'), 1),
-                ('Prévia que cruza dois arquivos', lambda: processor.generate_preview_pieces([piece(30.6, 60), piece(0, .6)], work / 'c.mp4'), 1),
-                ('As duas metades, lendo o arquivo uma vez (experimento)', once, 2),
-                (f'{args.batch} prévias, uma por vez (produto)', lambda: many(1), args.batch),
-                (f'{args.batch} prévias, duas por vez (experimento)', lambda: many(2), args.batch)):
+                ('Prévia que cruza dois arquivos', lambda: processor.generate_preview_pieces([piece(45, 60), other(0, 15)], work / 'c.mp4'), 1),
+                ('Par: as duas metades do arquivo', lambda: pair(0), 2),
+                ('Par: blocos que cruzam o arquivo', lambda: pair(15), 2),
+                (f'{args.batch} prévias, uma por vez', lambda: many(1), args.batch),
+                (f'{args.batch} prévias, duas por vez', lambda: many(2), args.batch)):
             samples = [measured(operation) for _ in range(1 if videos > 2 else 3)]
             row = {'operacao': name, 'videos': videos, **{k: None if any(s[k] is None for s in samples) else statistics.median(s[k] for s in samples) for k in samples[0]}}
             rows.append(row)

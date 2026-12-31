@@ -106,6 +106,11 @@ HANDLE_STATE = """which => {const v = document.querySelector('.replayPlayer vide
 
 # --- versions -------------------------------------------------------------
 
+# Settings a version may carry, so that the same code is measured with and without each one.
+EXPERIMENTS = {'ARENA_PREVIEW_PAIR', 'ARENA_PREVIEW_PRIORITY', 'ARENA_PREVIEW_LANES', 'ARENA_PREVIEW_BACKLOG',
+               'ARENA_MEDIA_TOTAL_MBPS', 'ARENA_MEDIA_PREVIEW_MBPS', 'ARENA_MEDIA_DOWNLOAD_MBPS'}
+
+
 def export(label, revision, settings, work):
     """A clean copy of the revision, built with the installed packages."""
     tree = work / label
@@ -127,6 +132,8 @@ def export(label, revision, settings, work):
             raise RuntimeError('git archive falhou')
     environment = {k: v for k, v in os.environ.items() if not k.startswith(('ARENA_', 'MERCADO', 'MP_', 'VITE_'))}
     for name, value in settings.items():
+        if name in EXPERIMENTS:
+            continue  # for the API, not for the build
         if name.startswith('VITE_'):
             environment[name] = value
         else:  # a constant of scrub.mjs, to evaluate other rates
@@ -180,7 +187,7 @@ def environment(args, prefix):
 @contextmanager
 def services(version, storage, clip, args, log):
     prefix = 'rtsp://127.0.0.1:8554/bench-' + uuid4().hex[:10]
-    env = environment(args, prefix)
+    env = environment(args, prefix) | {k: v for k, v in version['settings'].items() if k in EXPERIMENTS}
     children, publishers = [], []
     sock = base_bench.reserve_api_socket(R2_PORT if args.r2_test else 0)
     port = sock.getsockname()[1]

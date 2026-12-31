@@ -16,7 +16,7 @@ Levantamento de 31/12/2026, feito no código desta versão. Nenhum limite foi al
 | Catálogo e preço simultâneos | 12 | dentro das 32 | 503 |
 | Escritas / pedidos / consultas de pedido simultâneas | 12 / 8 / 8 | dentro das 32 | 503 |
 | Miniaturas simultâneas | 8 | vagas próprias | 503 |
-| Codificação de prévia | 1 por vez, na ordem de chegada; espera até 60 s. Quem espera por um bloco que ficou pronto é atendido na hora | blocos ainda não preparados | 429, `Retry-After: 5` |
+| Codificação de prévia | 1 por vez (2 com `ARENA_PREVIEW_LANES=2`, sem compra em andamento), na ordem de chegada; espera até 60 s. Quem espera por um bloco que ficou pronto é atendido na hora | blocos ainda não preparados | 429, `Retry-After: 5` |
 | Vídeo pesado ao mesmo tempo | 2 (`ARENA_VIDEO_CONCURRENCY`) | prévias e exportações | espera; a preparação antecipada desiste |
 | Exportações em paralelo | 1, ou 2 com `ARENA_EXPORT_WORKERS=2` | compras | fila gravada no banco |
 | Banda de prévias pelo servidor | 3 Mbps por transferência, 24 Mbps no total, 8 transferências | somente entrega local; `ARENA_MEDIA_TOTAL_MBPS` soma as duas (banda-e-upload.md) | a nona espera até 4 s, depois 503 |

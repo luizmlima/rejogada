@@ -129,57 +129,99 @@ cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.s
 
 ## 3.2 Testes curtos por grupo de otimização
 
-Um grupo de cada vez, contra o commit anterior a ele. Tempos estimados. Param e religam os serviços com o mesmo vigia; valem as mesmas regras de horário. Contexto em [desempenho-2026-12-31.md](desempenho-2026-12-31.md).
+Medem o efeito de cada grupo no mesmo código: só as opções mudam. O que cada opção faz está em [otimizacoes-experimentais.md](otimizacoes-experimentais.md). Param e religam os serviços com o mesmo vigia e as mesmas regras de horário.
 
-| Etapa | Mede | Tempo |
-|---|---|---|
-| `capacidade` | prévias por minuto (uma e duas por vez), custo por operação, frequência, calor | 5 min |
-| `fila` | fila por bloco e vagas de transferência, 16 pessoas, frio e quente | 35 min |
-| `editor` | blocos pedidos nos saltos, 16 pessoas, frio | 25 min |
-| `preparo` | 16 pessoas com os blocos do roteiro prontos: o melhor que o preparo antecipado pode entregar | 15 min |
-| `ritmo` | 8 e 16 pessoas com 2 minutos entre as compras de cada comprador | 25 min |
+### Atualizar o clone
+
+A última execução deixou o clone em *detached HEAD* no `43c80ae`, e por isso `git pull` não funciona. Primeiro, confira que não há alterações locais. A saída deve ser vazia:
 
 ```bash
-cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa capacidade --allow-interrupt
+cd ~/rejogada-comparativo && git status --short
 ```
 
+Volte para a branch e avance até o commit mais novo. Nada é descartado; se não for possível avançar em linha reta, o comando para e avisa:
+
 ```bash
-cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa fila --allow-interrupt
+cd ~/rejogada-comparativo && git fetch origin claude/determined-bohr-l7ivx1:refs/remotes/origin/claude/determined-bohr-l7ivx1 && git switch claude/determined-bohr-l7ivx1 && git merge --ff-only origin/claude/determined-bohr-l7ivx1 && git log -1 --oneline
 ```
+
+### Navegadores no notebook
+
+O servidor fica só com o Rejogada, as câmeras sintéticas e o controle do teste. O notebook precisa de Node.js 18 ou mais novo, cerca de 8 GB de memória, estar na tomada e na mesma rede da arena, de preferência por cabo, sem suspender. Os comandos servem para Windows, macOS e Linux.
+
+No notebook, uma vez:
+
+```bash
+npx -y playwright@1.57.0 install chromium
+```
+
+No notebook, primeiro terminal, aberto durante todo o teste:
+
+```bash
+npx -y playwright@1.57.0 run-server --host 127.0.0.1 --port 3333
+```
+
+No notebook, segundo terminal, também aberto:
+
+```bash
+ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -R 127.0.0.1:3333:127.0.0.1:3333 arena
+```
+
+A versão precisa ser a mesma do clone no servidor. Confira nele:
+
+```bash
+cd ~/rejogada-comparativo && uv pip show --python .venv/bin/python playwright | grep Version
+```
+
+Se não for 1.57.0, use no notebook a versão mostrada. O navegador só fica acessível pelo túnel. Se o notebook cair, a etapa em andamento falha, e os serviços voltam normalmente.
+
+### Sequência completa
+
+Estimativa de 90 minutos; exige 100 até o prazo. Dentro da janela habitual:
+
+```bash
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --otimizacoes --allow-interrupt --navegador ws://127.0.0.1:3333/
+```
+
+Fora da janela, **manutenção excepcional**, só na data informada. Troque a data e o prazo:
+
+```bash
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --otimizacoes --allow-interrupt --navegador ws://127.0.0.1:3333/ --manutencao-excepcional AAAA-MM-DD --devolver-ate HH:MM
+```
+
+Se a arena não abrir no dia e o prazo passar do horário de abertura, acrescente `--arena-fechada`. **Nada é gravado até os serviços voltarem.** As regras completas estão na [bateria condensada](#30-bateria-condensada).
+
+### Em partes
+
+| Etapa | Compara | Tempo estimado | Navegadores |
+|---|---|---|---|
+| `capacidade` | custo de um bloco, do par e de duas prévias juntas; energia | 5 min | não usa |
+| `preparo` | preparo das 48 h em ociosidade, sem e com o par; um visitante e uma compra chegando no meio | 10 min | não usa |
+| `comercial` | anterior, filas, concorrência e conjunto; 16 pessoas e cerca de 30 compras por hora | 30 min | sim |
+| `extremo` | anterior, filas e conjunto; 16 pessoas e 4 compradores sem parar | 35 min | sim |
+| `pronto` | conjunto, 16 pessoas com os blocos já preparados | 10 min | sim |
 
 ```bash
 cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa preparo --allow-interrupt
 ```
 
 ```bash
-cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa ritmo --allow-interrupt
+cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa comercial --allow-interrupt --navegador ws://127.0.0.1:3333/
 ```
 
-```bash
-cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa editor --allow-interrupt
-```
+Com pouco tempo, faça `preparo` e `comercial`. `--navegador` é opcional, mas todas as colunas de uma comparação precisam usar o mesmo modo.
 
-Se só houver tempo para duas, faça `capacidade` e `fila`. O resumo por pessoa e por minuto é o `trabalho.md` da etapa.
+### O que não é repetido
 
-**Navegadores no notebook (opcional).** Tira do servidor a CPU dos navegadores. As duas versões da comparação precisam usar o mesmo modo. No notebook, com Node instalado e na mesma rede, em um terminal:
+- **4 e 8 pessoas, e 16 com cache quente:** já medidos na [bateria condensada](benchmarks/fisico-condensado-2026-12-31/README.md). A versão "anterior" (`97d7723`) tem o mesmo processamento de vídeo do `1abb05f` medido lá.
+- **"Anterior" com 16 pessoas e cache frio** volta a ser medida uma vez, porque os navegadores saíram do servidor e os números antigos deixam de ser comparáveis.
+- **Decodificação pela GPU e substream:** fora do roteiro.
 
-```bash
-npx playwright@1.57.0 install chromium && npx playwright@1.57.0 run-server --host 127.0.0.1 --port 3333
-```
+### Como ler
 
-Em outro terminal do notebook, mantenha o túnel aberto:
-
-```bash
-ssh -N -R 127.0.0.1:3333:127.0.0.1:3333 arena
-```
-
-No servidor, acrescente a opção à etapa:
-
-```bash
-cd ~/rejogada-comparativo && bash infrastructure/scripts/benchmark-comparativo.sh --etapa fila --allow-interrupt --navegador ws://127.0.0.1:3333/
-```
-
-O modo foi testado na nuvem com uma pessoa, no mesmo computador; entre duas máquinas, ainda não.
+- `preparo/relatorio.md`: abaixo de 8 blocos por minuto, o preparo não acompanha as quatro quadras.
+- `comercial/trabalho.md` e `extremo/trabalho.md`: quem terminou, recusas, prévias e compras por minuto.
+- **Aceitar** uma opção se ela melhorar o próprio grupo, sem câmera parada, sem erro novo e sem atrasar a compra p95 em mais de 5%. É uma rodada só: diferença pequena é inconclusiva.
 
 ### Energia: ler antes de mudar
 

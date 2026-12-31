@@ -16,21 +16,29 @@ Os limites são por transferência, não por pessoa. A soma no pior caso é 82 M
 
 ## Configuração proposta
 
-Usa 80% do link. O resto cobre túnel, retransmissões, página, Pix e painel. `ARENA_MEDIA_TOTAL_MBPS` é novo e vem desligado: soma prévias e compras em um só teto.
+**Coluna de 50 Mbps aprovada para homologação em 31/12/2026:** 28 para vídeos, 8 para o R2 e 14 livres para túnel, retransmissões, página, Pix e painel. `ARENA_MEDIA_TOTAL_MBPS` soma prévias e compras em um só teto.
 
 | Variável | Link de 30 | Link de 50 | Link de 100 |
 |---|---:|---:|---:|
 | `ARENA_MEDIA_TOTAL_MBPS` | 14 | 28 | 64 |
-| `ARENA_MEDIA_PREVIEW_MBPS` | 12 | 24 | 24 (atual) |
-| `ARENA_MEDIA_DOWNLOAD_MBPS` | 14 | 28 | 50 (atual) |
+| `ARENA_MEDIA_BORROW_R2` | 1 | 1 | 1 |
+| `ARENA_MEDIA_PREVIEW_MBPS` | 22 | 36 | 72 |
+| `ARENA_MEDIA_DOWNLOAD_MBPS` | 22 | 36 | 72 |
 | `ARENA_MEDIA_PREVIEW_STREAM_MBPS` | 3 | 3 | 3 |
 | `ARENA_MEDIA_DOWNLOAD_STREAM_MBPS` | 7 | 10 | 10 |
 | `ARENA_R2_UPLOAD_MBPS` | 8 | 8 | 8 |
 | Soma máxima controlada | 22 | 36 | 72 |
 
-Cálculo, não medição: uma prévia tem cerca de 0,5 Mbps, então 24 Mbps sustentam em teoria mais de 40 pessoas assistindo. O que limita antes são as 8 vagas: um bloco de 1,9 MB ocupa uma vaga por cerca de 5 s.
+Cálculo, não medição: uma prévia tem cerca de 0,5 Mbps, então 28 Mbps sustentam em teoria mais de 40 pessoas assistindo. O que limita antes são as 8 vagas: um bloco de 1,9 MB ocupa uma vaga por cerca de 5 s.
 
-O que está ocioso é aproveitado: sem compras em andamento, as prévias usam até o próprio teto, e vice-versa. O envio ao R2 fica separado, porque é ele que tira tráfego futuro da arena.
+## Uso da banda ociosa
+
+- **Entre prévias e compras:** sem compras, as prévias usam o teto inteiro, e vice-versa. Por isso os dois limites próprios ficam iguais à soma. Com os dois juntos, a divisão é por transferência.
+- **Do R2 para os vídeos:** com `ARENA_MEDIA_BORROW_R2=1`, os vídeos usam também o que os envios ao R2 não estão usando: 3 Mbps sem envio de prévia e 5 sem envio de compra. Quando um envio começa, a parte dele volta já no próximo pedaço de vídeo. No link de 50, os vídeos vão de 28 a 36.
+- **Dos vídeos para o R2: avaliado e não feito.** O R2 já tem banda acima do que o uso projetado pede, e acelerá-lo pressionaria o momento de maior movimento.
+- **A margem de 14 Mbps nunca é emprestada.** A soma controlada não passa de 36.
+
+O teto é aplicado ao conteúdo dos vídeos. Os cabeçalhos do túnel e retransmissões saem da margem.
 
 ## Limitações
 
@@ -45,6 +53,7 @@ Meça o upload no servidor, por cabo, três vezes em horário de movimento, com 
 1. Escolha a coluna do link medido, ou a imediatamente inferior.
 2. Edite `/etc/arena-replay/pilot.env`.
 3. Reinicie só a API, sem pedido em andamento.
-4. Durante uma compra e com algumas pessoas assistindo, abra a página e o painel: devem responder normalmente.
+4. Comece sem `ARENA_MEDIA_BORROW_R2`. Acrescente-o depois que o passo 5 der certo.
+5. Durante uma compra e com algumas pessoas assistindo, abra a página e o painel: devem responder normalmente.
 
-Para desfazer, apague `ARENA_MEDIA_TOTAL_MBPS`, volte os valores anteriores e reinicie a API.
+Para desfazer, apague `ARENA_MEDIA_TOTAL_MBPS` e `ARENA_MEDIA_BORROW_R2`, volte os valores anteriores e reinicie a API.

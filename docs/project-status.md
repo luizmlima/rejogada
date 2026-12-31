@@ -75,7 +75,7 @@ Piloto privado de uma arena com quatro quadras, ainda não liberado comercialmen
 ## Desempenho após a bateria condensada (31/12/2026)
 
 - Com 4 e 8 pessoas não há regressão. Com 16, a versão atual concluiu mais visitas que a referência, mas a fila de vídeo ainda causa esperas longas. Ver [desempenho-2026-12-31.md](desempenho-2026-12-31.md).
-- Correções: fila por bloco, espera por vaga de transferência, bloco comum nos saltos. Preparo de trechos antigos e teto único de banda existem, **desligados**.
+- Correções: fila por bloco, espera por vaga de transferência, bloco comum nos saltos. Decisões do responsável em 31/12: preparo das 48 h aprovado; par de blocos, prioridade, segunda prévia e teto de 28 + 8 Mbps em homologação, por opção ([otimizacoes-experimentais.md](otimizacoes-experimentais.md)). Nada instalado no servidor.
 - Os ganhos ainda não foram medidos no servidor físico: rodar as etapas curtas de [homologacao-fisica.md](homologacao-fisica.md).
 
 ## Pendências
