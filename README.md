@@ -10,7 +10,7 @@ Rejogada lets players at a four-court beach tennis venue find their matches, tri
 
 ## Key features
 
-- Mobile-first virtual video editor with draggable trim handles, an initial 30-second selection, and on-demand buffering instead of downloading an entire recording.
+- Mobile-first virtual video editor with draggable trim handles, a 30-second clip started by the customer, and on-demand buffering instead of downloading an entire recording.
 - Continuous recording for four courts, with a rolling 48-hour public catalog and seven-day local retention of originals, subject to unresolved orders.
 - Hardware-accelerated video processing using Intel VAAPI and FFmpeg, reusable watermarked previews, and parallel export workers.
 - Private Cloudflare R2 storage with a rolling 24-hour hot cache, on-demand caching of older footage for 15 minutes, and local delivery fallback. Original recordings are never uploaded to R2.
@@ -31,15 +31,41 @@ Rejogada lets players at a four-court beach tennis venue find their matches, tri
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the system design, processing pipelines, storage policies, and operational constraints.
 
-## Validation and performance
+## How it works
 
-The reviewed December 2026 baseline passed **609 automated tests** (481 Python and 128 JavaScript). End-to-end scenarios were also exercised with real R2 storage and simulated payments. A separate controlled purchase and refund used real Pix payments.
+```text
+Cameras -> recorder -> originals on local disk (7 days)
+                          |
+              30 s blocks prepared ahead of time
+              (CPU decodes and filters, GPU encodes)
+                          |
+      FastAPI + SQLite + React            private R2
+    page, Pix, bandwidth-capped video     last 24 h of blocks, purchases
+                          \               /
+                          customer's phone
+```
 
-In synthetic load tests, a corrected configuration served 16 concurrent clients with four concurrent purchases without definitive errors. Subsequent queue optimizations reduced mean post-payment readiness from 39.83 seconds to 3.03 seconds, but the latest run still recorded three HTTP 503 preview failures and relied on local delivery for initial purchase downloads. The latter run is not a full performance pass. These are synthetic measurements, not guarantees of commercial capacity.
+- **One edge computer for four courts.** Recording outranks everything; then purchases, the block someone is waiting for, read-ahead, and background preparation.
+- **Shared blocks.** Many viewers of the same moment cost one encode. Moving trim handles never generates video.
+- **One bandwidth ceiling** of 28 Mbps (up to 36 while R2 is idle), with places divided per visit, leaving headroom for the page and payments.
+- **Payments handled as money:** intent stored before charging, idempotency, confirmation only by querying the provider, reconciliation, and refunds.
 
-Raw selected benchmark evidence, including regressions, is available in [docs/benchmarks/](docs/benchmarks/README.md). See the [validation report](docs/homologacao-2026-12-29.md) for methodology and limitations.
+See [ARCHITECTURE.md](ARCHITECTURE.md) (Portuguese).
 
-Physical camera calibration, venue network measurements, real-device testing, and a 72-hour stability test remain pending before commercial launch.
+## Performance
+
+Measured on December 31, 2026 on the venue server (Intel i5-1145G7), with **synthetic** cameras, purchases, and R2:
+
+| | Before optimization | Measured version |
+| --- | ---: | ---: |
+| 16 people, half the footage prepared: median time to open video | 20.4 s | 8.0 s |
+| 16 people, nothing prepared: median time to open video | 21.4 s | 13.5 s |
+| 16 people and 8 purchases per minute: purchase ready (p95) | 11.2 s | 12.7 s |
+| Purchases delivered in that scenario | 80 of 80 | 80 of 80 |
+
+With nothing prepared, purchases became slower (p95 from 8.7 to 13.2 s). The cause has since been fixed, but the fix has not yet been measured on the server. Full results, including negative ones: [docs/desempenho.md](docs/desempenho.md) (Portuguese) and [raw evidence](docs/benchmarks/README.md).
+
+Physical cameras, venue internet, real phones, and a 72-hour stability test remain pending before commercial launch.
 
 ## Business and retention rules
 
@@ -58,21 +84,20 @@ uv run --locked python -m pytest -q
 (cd frontend && npm ci && npm test && npm run build)
 ```
 
-On an already configured edge server, use `.venv/bin/python -m pytest -q` and preserve the existing environment. `uv sync` may remove optional SDKs installed outside the lockfile; see [R2 setup](docs/r2-piloto.md) before updating server dependencies.
+To install or update the server, see [docs/implantacao.md](docs/implantacao.md) (Portuguese).
 
 ## Documentation
 
 Most detailed project documentation is currently in Brazilian Portuguese.
 
-- [Architecture](ARCHITECTURE.md)
-- [Security and responsible disclosure](SECURITY.md) · [Public repository guidelines](docs/publication.md)
-- [Coding agent instructions](CLAUDE.md)
-- [Project status and pending work](docs/project-status.md) · [Release checklist](docs/site-release.md)
-- [Validation report](docs/homologacao-2026-12-29.md) · [Selected benchmark evidence](docs/benchmarks/README.md)
-- [Production Pix integration](docs/pix-producao.md) · [R2 setup](docs/r2-piloto.md) · [Queue optimization](docs/otimizacao-fila-final.md)
+[Index](docs/README.md) · [Architecture](ARCHITECTURE.md) · [Install, update, roll back](docs/implantacao.md) · [Configuration](docs/configuracao.md) · [Status and pending work](docs/project-status.md) · [Agent instructions](CLAUDE.md)
 
-Earlier documents are historical records. For current rules and status, the README, architecture, agent instructions, project status, and release checklist take precedence.
+Detailed documentation is in Portuguese.
 
 ## Security and deployment
 
 Keep production secrets outside the repository in `/etc/arena-replay/`, and never commit databases or media from `storage/`. Keep the pilot behind Cloudflare Access, the administrative interface private, and new charges disabled until an explicit release decision. Refer to [SECURITY.md](SECURITY.md) for responsible disclosure.
+
+## License
+
+Not chosen yet. Until then, all rights are reserved: the code can be read here but not reused.

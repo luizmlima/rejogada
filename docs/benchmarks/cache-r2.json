@@ -1,147 +1,42 @@
 {
-  "synthetic": true,
-  "clock": "injected; no system clock changes",
-  "checks": [
-    {
-      "check": "hot_published_before_24h",
-      "passed": true
-    },
-    {
-      "check": "hot_deadline_from_recording_not_upload",
-      "passed": true
-    },
-    {
-      "check": "hot_deduplicated",
-      "passed": true
-    },
-    {
-      "check": "cold_not_prefetched",
-      "passed": true
-    },
-    {
-      "check": "cold_uploaded_on_demand",
-      "passed": true
-    },
-    {
-      "check": "cold_15min_expiry",
-      "passed": true
-    },
-    {
-      "check": "storage_admission_cap",
-      "passed": true
-    },
-    {
-      "check": "remote_cleanup_success",
-      "passed": true
-    },
-    {
-      "check": "hot_removed_at_24h",
-      "passed": true
-    },
-    {
-      "check": "local_source_preserved",
-      "passed": true
-    },
-    {
-      "check": "old_hot_rehydrated",
-      "passed": true
-    },
-    {
-      "check": "cold_hit_does_not_extend_ttl",
-      "passed": true
-    },
-    {
-      "check": "remote_cleanup_success",
-      "passed": true
-    },
-    {
-      "check": "cold_removed_at_15min",
-      "passed": true
-    },
-    {
-      "check": "remote_cleanup_success",
-      "passed": true
-    },
-    {
-      "check": "rehydrated_removed_at_15min",
-      "passed": true
-    },
-    {
-      "check": "48h_edge_allowed_on_demand",
-      "passed": true
-    },
-    {
-      "check": "cold_ttl_clamped_to_48h",
-      "passed": true
-    },
-    {
-      "check": "remote_cleanup_success",
-      "passed": true
-    },
-    {
-      "check": "48h_edge_deleted_and_denied",
-      "passed": true
-    },
-    {
-      "check": "preview_objects_empty",
-      "passed": true
-    },
-    {
-      "check": "unpaid_preparation_admitted",
-      "passed": true
-    },
-    {
-      "check": "unpaid_private_object_uploaded",
-      "passed": true
-    },
-    {
-      "check": "remote_cleanup_success",
-      "passed": true
-    },
-    {
-      "check": "unpaid_object_retained_before_expiry",
-      "passed": true
-    },
-    {
-      "check": "remote_cleanup_success",
-      "passed": true
-    },
-    {
-      "check": "abandoned_cloud_and_local_removed",
-      "passed": true
-    },
-    {
-      "check": "same_unpaid_order_not_rearmed",
-      "passed": true
-    },
-    {
-      "check": "late_simulated_payment_accepted",
-      "passed": true
-    },
-    {
-      "check": "paid_order_claimed",
-      "passed": true
-    },
-    {
-      "check": "paid_object_uploaded",
-      "passed": true
-    },
-    {
-      "check": "remote_cleanup_success",
-      "passed": true
-    },
-    {
-      "check": "paid_object_retained",
-      "passed": true
-    },
-    {
-      "check": "remote_cleanup_success",
-      "passed": true
-    },
-    {
-      "check": "paid_object_removed_after_two_hours",
-      "passed": true
-    }
-  ],
-  "status": "passed"
+"synthetic": true,
+"clock": "injected; no system clock changes",
+"checks": [
+{"check": "hot_published_before_24h", "passed": true},
+{"check": "hot_deadline_from_recording_not_upload", "passed": true},
+{"check": "hot_deduplicated", "passed": true},
+{"check": "cold_not_prefetched", "passed": true},
+{"check": "cold_uploaded_on_demand", "passed": true},
+{"check": "cold_15min_expiry", "passed": true},
+{"check": "storage_admission_cap", "passed": true},
+{"check": "remote_cleanup_success", "passed": true},
+{"check": "hot_removed_at_24h", "passed": true},
+{"check": "local_source_preserved", "passed": true},
+{"check": "old_hot_rehydrated", "passed": true},
+{"check": "cold_hit_does_not_extend_ttl", "passed": true},
+{"check": "remote_cleanup_success", "passed": true},
+{"check": "cold_removed_at_15min", "passed": true},
+{"check": "remote_cleanup_success", "passed": true},
+{"check": "rehydrated_removed_at_15min", "passed": true},
+{"check": "48h_edge_allowed_on_demand", "passed": true},
+{"check": "cold_ttl_clamped_to_48h", "passed": true},
+{"check": "remote_cleanup_success", "passed": true},
+{"check": "48h_edge_deleted_and_denied", "passed": true},
+{"check": "preview_objects_empty", "passed": true},
+{"check": "unpaid_preparation_admitted", "passed": true},
+{"check": "unpaid_private_object_uploaded", "passed": true},
+{"check": "remote_cleanup_success", "passed": true},
+{"check": "unpaid_object_retained_before_expiry", "passed": true},
+{"check": "remote_cleanup_success", "passed": true},
+{"check": "abandoned_cloud_and_local_removed", "passed": true},
+{"check": "same_unpaid_order_not_rearmed", "passed": true},
+{"check": "late_simulated_payment_accepted", "passed": true},
+{"check": "paid_order_claimed", "passed": true},
+{"check": "paid_object_uploaded", "passed": true},
+{"check": "remote_cleanup_success", "passed": true},
+{"check": "paid_object_retained", "passed": true},
+{"check": "remote_cleanup_success", "passed": true},
+{"check": "paid_object_removed_after_two_hours", "passed": true}
+],
+"status": "passed"
 }

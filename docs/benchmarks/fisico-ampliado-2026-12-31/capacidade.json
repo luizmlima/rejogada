@@ -1,0 +1,14 @@
+{
+"medicao": "",
+"operacoes": [
+{"operacao": "Prévia, 1ª metade do arquivo", "videos": 1, "s": 3.4999017520458438, "cpu_s": 14.327151000000015, "gpu_video_pct": 16.944059351588255, "gpu_ocupada_pct": 87.49744713902979, "mhz": 2866.6961666666666, "c_max": 75.0, "w": null, "reduzida_por_calor_ms": 0, "rodadas_s": [3.5, 3.52, 3.46]},
+{"operacao": "Prévia, 2ª metade do arquivo", "videos": 1, "s": 4.472075065015815, "cpu_s": 20.131670999999972, "gpu_video_pct": 13.555310973120925, "gpu_ocupada_pct": 70.91573465301761, "mhz": 2794.693375, "c_max": 74.0, "w": null, "reduzida_por_calor_ms": 0, "rodadas_s": [4.29, 4.49, 4.47]},
+{"operacao": "Prévia que cruza dois arquivos", "videos": 1, "s": 5.671344918955583, "cpu_s": 19.17069699999995, "gpu_video_pct": 13.115597246121842, "gpu_ocupada_pct": 70.42260928109465, "mhz": 3025.9069090909093, "c_max": 79.0, "w": null, "reduzida_por_calor_ms": 0, "rodadas_s": [5.27, 5.67, 5.72]},
+{"operacao": "Par: as duas metades do arquivo", "videos": 2, "s": 8.157724039978348, "cpu_s": 20.05727300000002, "gpu_video_pct": 16.865230346939256, "gpu_ocupada_pct": 89.98177767162784, "mhz": 3212.80825, "c_max": 78.0, "w": null, "reduzida_por_calor_ms": 0, "rodadas_s": [7.6, 8.16, 8.19]},
+{"operacao": "Par: blocos que cruzam o arquivo", "videos": 2, "s": 8.892480667040218, "cpu_s": 23.33362999999998, "gpu_video_pct": 16.11550450247121, "gpu_ocupada_pct": 86.62220581999263, "mhz": 3195.771, "c_max": 82.0, "w": null, "reduzida_por_calor_ms": 0, "rodadas_s": [8.61, 8.89, 8.93]},
+{"operacao": "8 prévias, uma por vez", "videos": 8, "s": 31.927608256984968, "cpu_s": 138.08407399999996, "gpu_video_pct": 12.191321421689409, "gpu_ocupada_pct": 70.8176868924856, "mhz": 2843.925322580645, "c_max": 80.0, "w": null, "reduzida_por_calor_ms": 0, "rodadas_s": [31.93, 31.81, 31.95]},
+{"operacao": "8 prévias, duas por vez", "videos": 8, "s": 26.559018870990258, "cpu_s": 165.23838899999996, "gpu_video_pct": 15.180169094137876, "gpu_ocupada_pct": 80.74621539252803, "mhz": 2470.5820980392155, "c_max": 75.0, "w": null, "reduzida_por_calor_ms": 0, "rodadas_s": [26.56, 26.6, 26.56]}
+],
+"energia": {"driver": "intel_pstate", "governor": "powersave", "epp": "balance_performance", "minimo_mhz": 400, "maximo_mhz": 4400, "maximo_do_processador_mhz": 4400, "pstate": "active", "sem_turbo": "0", "perfil_da_plataforma": null, "limite_long_term_w": 200.0, "limite_short_term_w": 60.0},
+"codificador": {"hardware": 64, "software": 0, "fallback": 0, "failed": 0, "mode": "vaapi", "last_result": "hardware", "device_present": true}
+}

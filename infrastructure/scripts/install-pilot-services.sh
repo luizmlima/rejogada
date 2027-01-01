@@ -21,4 +21,4 @@ for name in arena-replay.target arena-api.service arena-admin.service arena-reco
 done
 sudo systemctl daemon-reload
 sudo systemd-analyze verify /etc/systemd/system/arena-replay.target /etc/systemd/system/arena-{api,admin,recorder,maintenance}.service
-printf '\nDefinitions installed. Nothing enabled or started. Follow docs/operational-pilot.md.\n'
+printf '\nDefinitions installed. Nothing enabled or started. Follow docs/implantacao.md.\n'

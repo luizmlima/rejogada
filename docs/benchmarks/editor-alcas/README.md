@@ -61,7 +61,7 @@ Não medidos com a versão final: 4, 8 e 16 pessoas no navegador, celular lento,
 
 ## Repetir no servidor da arena
 
-Roteiro completo, com testes, verificação e recuperação dos serviços: [homologacao-fisica.md](../../homologacao-fisica.md).
+Roteiro completo, com testes, verificação e recuperação dos serviços: [homologacao-fisica.md](../../historico/homologacao-fisica.md).
 
 Leia antes: o teste usa um clone separado e dados temporários próprios. Não lê credenciais, banco nem gravações da instalação. Para medir sem interferência, ele precisa dos serviços `arena-*` parados, então **faça fora do horário de jogos e sem pedidos em aberto**.
 

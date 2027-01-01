@@ -1,18 +1,6 @@
 [
-  {
-    "test": "mobile-player",
-    "status": "passed"
-  },
-  {
-    "test": "desktop-compra",
-    "status": "passed"
-  },
-  {
-    "test": "mobile-compra",
-    "status": "passed"
-  },
-  {
-    "test": "desktop-admin",
-    "status": "passed"
-  }
+{"test": "mobile-player", "status": "passed"},
+{"test": "desktop-compra", "status": "passed"},
+{"test": "mobile-compra", "status": "passed"},
+{"test": "desktop-admin", "status": "passed"}
 ]

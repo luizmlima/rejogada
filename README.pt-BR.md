@@ -23,16 +23,48 @@ uv run --locked python -m pytest -q
 (cd frontend && npm ci && npm test && npm run build)
 ```
 
-No Dell já configurado, use `.venv/bin/python -m pytest -q` e o ambiente existente. `uv sync` pode remover SDK opcional instalado fora do lockfile; consulte `docs/r2-piloto.md` antes de atualizar dependências no servidor. Não usar dados ou credenciais reais em testes.
+Não use dados nem credenciais reais em testes. Para instalar ou atualizar o servidor: [docs/implantacao.md](docs/implantacao.md).
 
-## Documentação atual
+## Como funciona
 
-- [Arquitetura](ARCHITECTURE.md)
-- [Segurança e divulgação responsável](SECURITY.md) e [publicação do código](docs/publication.md)
-- [Instruções para agentes de código](CLAUDE.md)
-- [Estado e pendências](docs/project-status.md)
-- [Checklist de liberação](docs/site-release.md)
-- [Resultados da homologação](docs/homologacao-2026-12-29.md) e [evidências JSON/CSV selecionadas](docs/benchmarks/README.md)
-- [Pix produção](docs/pix-producao.md), [R2](docs/r2-piloto.md), [filas](docs/otimizacao-fila-final.md)
+```text
+Câmeras -> gravador -> originais no disco (7 dias)
+                          |
+            blocos de 30 s prontos com antecedência
+              (CPU decodifica e filtra, GPU codifica)
+                          |
+      FastAPI + SQLite + React            R2 privado
+   página, Pix, vídeo com teto de banda   blocos das últimas 24 h e compras
+                          \               /
+                       celular do cliente
+```
 
-Documentos anteriores são registros históricos. Para regras e estado atuais prevalecem README, ARCHITECTURE, CLAUDE, project-status e site-release. Segredos em `/etc/arena-replay`, fora do Git; banco e mídia em `storage/`, não versionar. Manter Cloudflare Access, painel administrativo privado e novas cobranças bloqueadas até decisão explícita de liberação.
+- **Um computador só**, com quatro quadras. A gravação tem prioridade sobre tudo; depois vêm a compra, o bloco que alguém espera e, por último, o preparo antecipado.
+- **Blocos compartilhados.** Várias pessoas no mesmo trecho custam uma codificação. Mover as alças não gera vídeo.
+- **Banda com teto único** de 28 Mbps (até 36 com o R2 parado), lugares divididos por visita e margem livre para página e Pix.
+- **Pix com dinheiro tratado como dinheiro:** intenção gravada antes da cobrança, idempotência, confirmação só por consulta ao provedor, conciliação e estornos no painel.
+
+Detalhes em [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Desempenho
+
+Medido em 31/12/2026 no servidor da arena (Intel i5-1145G7), com câmeras, compras e R2 **sintéticos**:
+
+| | Antes das otimizações | Versão medida |
+|---|---:|---:|
+| 16 pessoas, metade dos trechos preparada: vídeo aberto em (mediana) | 20,4 s | 8,0 s |
+| 16 pessoas, nada preparado: vídeo aberto em (mediana) | 21,4 s | 13,5 s |
+| 16 pessoas e 8 compras por minuto: compra pronta em (p95) | 11,2 s | 12,7 s |
+| Compras entregues nesse cenário | 80 de 80 | 80 de 80 |
+
+Com nada preparado, a compra ficou mais lenta (p95 de 8,7 para 13,2 s). A causa foi corrigida depois, mas a correção ainda não foi medida no servidor. Resultados completos, inclusive negativos: [docs/desempenho.md](docs/desempenho.md).
+
+## Documentação
+
+[Índice](docs/README.md) · [Arquitetura](ARCHITECTURE.md) · [Instalar, atualizar e reverter](docs/implantacao.md) · [Configuração](docs/configuracao.md) · [Estado e pendências](docs/project-status.md) · [Segurança](SECURITY.md)
+
+Segredos ficam em `/etc/arena-replay`, fora do Git; banco e mídia, em `storage/`, também fora. Manter Cloudflare Access, painel privado e novas cobranças bloqueadas até decisão explícita de liberação.
+
+## Licença
+
+Ainda não definida. Até lá, todos os direitos são reservados: o código pode ser lido aqui, mas não reutilizado.

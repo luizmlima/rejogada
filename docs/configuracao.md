@@ -1,0 +1,71 @@
+# Configuração homologada
+
+O perfil fica em um só arquivo, versionado e sem segredos: [`infrastructure/systemd/homologada.env`](../infrastructure/systemd/homologada.env). A unidade `arena-api` lê esse arquivo direto do repositório, **depois** de `/etc/arena-replay/pilot.env`. Assim, atualizar ou reverter o código atualiza ou reverte também o perfil, e valores antigos esquecidos em `/etc` não o anulam.
+
+| Arquivo | O que guarda | No Git |
+|---|---|---|
+| `infrastructure/systemd/homologada.env` | vídeo, prévias, filas e banda | sim |
+| `/etc/arena-replay/pilot.env` | o que é desta instalação: modo de teste, reserva de disco, identificador do HD | só o exemplo |
+| `/etc/arena-replay/r2.env`, `mercadopago.env` | credenciais (0600, root) | nunca |
+
+Para conferir o que está valendo no processo em execução, sem ler nenhuma credencial:
+
+```bash
+cd /home/arena/Documents/arena-replay && .venv/bin/python infrastructure/scripts/verificar-configuracao.py
+```
+
+## Banda de envio
+
+**Os 50 Mbps de envio são hipótese.** Meça o link no servidor, por cabo, três vezes em horário de movimento, e use o menor valor.
+
+| Destino | Link de 30 | **Link de 50** | Link de 100 |
+|---|---:|---:|---:|
+| Vídeos pelo servidor (`ARENA_MEDIA_TOTAL_MBPS`) | 14 | **28** | 64 |
+| Envio ao R2 (`ARENA_R2_UPLOAD_MBPS`), 3 para prévias e 5 para compras | 8 | **8** | 8 |
+| Livre, nunca emprestado: página, Pix, painel, túnel | 8 | **14** | 28 |
+| Por transferência: prévia / compra | 3 / 7 | **3 / 10** | 3 / 10 |
+
+O que o R2 não está usando é emprestado aos vídeos e devolvido no próximo pedaço quando um envio começa. No link de 50, os vídeos vão de 28 a 36 Mbps. Vídeo baixado direto do R2 não usa o link da arena.
+
+Para outro valor, crie um drop-in em vez de editar o arquivo versionado:
+
+```bash
+printf 'ARENA_MEDIA_TOTAL_MBPS=14\nARENA_MEDIA_DOWNLOAD_STREAM_MBPS=7\n' | sudo tee /etc/arena-replay/local.env
+```
+
+```bash
+sudo mkdir -p /etc/systemd/system/arena-api.service.d && printf '[Service]\nEnvironmentFile=/etc/arena-replay/local.env\n' | sudo tee /etc/systemd/system/arena-api.service.d/60-local.conf && sudo systemctl daemon-reload
+```
+
+Depois, reinicie a API fora do horário de jogos. Uma linha `Environment=` não serve: no systemd, os arquivos prevalecem sobre ela.
+
+## Retenção
+
+| O quê | Por quanto tempo | Onde |
+|---|---|---|
+| Gravações originais | 7 dias | disco local, nunca no R2 |
+| Catálogo público | 48 h, mais 15 min para quem já editava | — |
+| Prévias e miniaturas | 48 h, até 18 GiB | disco local |
+| Prévias quentes | 24 h; depois, 15 min a cada acesso | R2 |
+| Vídeos comprados | 2 h depois de prontos | disco local e R2 |
+
+Esses prazos são regras do produto, não opções.
+
+## O que ainda se pode mudar
+
+| Variável | Para quê |
+|---|---|
+| `ARENA_PREVIEW_LANES=1` | desligar a segunda prévia simultânea |
+| `ARENA_PREVIEW_WARM=0` | desligar todo o preparo antecipado |
+| `ARENA_VIDEO_ENCODER=cpu` ou `vaapi-strict` | diagnóstico da GPU; `strict` falha em vez de refazer na CPU |
+| `ARENA_PREVIEW_DIAGNOSTICS=1` | registro detalhado das prévias no journal |
+| `ARENA_PREVIEW_CACHE_MAX_MIB` | disco menor ou mais quadras |
+| `ARENA_EXPORT_WORKERS`, `ARENA_VIDEO_CONCURRENCY`, `ARENA_CPU_VIDEO_*` | outro processador; medir antes |
+
+Nomes de versões anteriores (`ARENA_PREVIEW_PAIR`, `ARENA_PREVIEW_BACKLOG`, `ARENA_MEDIA_PREVIEW_MBPS` e outros) não têm mais efeito: o que eles ligavam virou o único comportamento. O verificador lista os que sobraram em `/etc`.
+
+## Substream: desligado até a homologação com câmeras
+
+`ARENA_SUBSTREAM_RTSP_BASE`, no gravador, grava também o fluxo secundário. `ARENA_USE_SUBSTREAM=1` e `ARENA_PREVIEW_SUBSTREAM_OFFSETS`, na API, usam-no nas prévias, e com ele o preparo em pares fica desligado. A compra sempre usa o fluxo principal.
+
+Antes de ligar: filmar um cronômetro com milissegundos nos dois fluxos, no início, no meio e no fim, e repetir após desligar a câmera e após queda de rede. Aceitar somente se a diferença ficar dentro de um quadro (33 ms) em todas as medições; uma diferença que varia reprova, porque o ajuste é fixo por quadra.

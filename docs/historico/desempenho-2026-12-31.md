@@ -1,6 +1,6 @@
 # Desempenho: diagnóstico, correções e próximos passos (31/12/2026)
 
-Base: [bateria condensada no servidor físico](benchmarks/fisico-condensado-2026-12-31/README.md). **Medido** = servidor da arena, salvo indicação. **Estimado** = cálculo. As correções abaixo ainda não foram medidas no servidor.
+Base: [bateria condensada no servidor físico](../benchmarks/fisico-condensado-2026-12-31/README.md). **Medido** = servidor da arena, salvo indicação. **Estimado** = cálculo. As correções abaixo ainda não foram medidas no servidor.
 
 ## Gargalo
 
@@ -14,7 +14,7 @@ Cada linha é um commit que pode ser desfeito sozinho com `git revert`.
 |---|---|---|---|
 | `52d191a` | Bloco pronto atende na hora todos os que esperam por ele. Quem é recusado não perde o lugar por 30 s. Fila cheia ainda entrega bloco pronto | 86 recusas de blocos prontos no cache quente; 3 a 16 pedidos por rodada esperaram em média 20 a 28 s por algo já pronto | Estimado: elimina a maior parte dessas recusas e esperas |
 | `f449409` | Transferência espera até 4 s por vaga antes do 503. Teto total de banda opcional | cerca de 20 downloads recusados por rodada quente, cada um custando 5 s ou mais | Estimado |
-| `eefafa1` | Preparo dos trechos antigos em ociosidade | [preparo-antecipado.md](preparo-antecipado.md) | Depende do teste físico |
+| `eefafa1` | Preparo dos trechos antigos em ociosidade | [preparo-antecipado.md](../preparo-antecipado.md) | Depende do teste físico |
 | `e6ea42f` | Salto com recorte aberto pede o bloco comum, não um cortado. O terceiro bloco à frente espera quando a fila passa de 15 s | 4 a 10 blocos por rodada só serviam a uma pessoa | Estimado: menos codificações inúteis |
 | `79496d2` | O teste distingue recusa, fila e cancelamento, identifica cada erro de alça e mede trabalho por minuto | defeito reproduzido em 10 de 10 | — |
 

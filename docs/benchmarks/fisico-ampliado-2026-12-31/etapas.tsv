@@ -1,0 +1,16 @@
+etapa	resultado	segundos
+16-frio-r1	OK	755
+16-preparado-r1	OK	483
+preparo	OK	1098
+16-extremo-r1	OK	952
+capacidade	OK	272
+recuperacao	REVISAR (1)	549
+16-parcial-r1	REVISAR (1)	718
+banda	OK	324
+8-frio-r1	OK	720
+16-frio-r2	OK	755
+16-preparado-r2	OK	491
+16-extremo-r2	OK	949
+16-parcial-r2	OK	731
+16-frio-r3	REVISAR (1)	381
+8-frio-r2	OK	730

@@ -92,7 +92,7 @@ class MediaDelivery:
         self.usage = usage
         self.per_stream = {'preview': positive_env('ARENA_MEDIA_PREVIEW_STREAM_MBPS', 3),
                            'download': positive_env('ARENA_MEDIA_DOWNLOAD_STREAM_MBPS', 10)}
-        # One ceiling for previews and downloads together (docs/banda-e-upload.md). What the
+        # One ceiling for previews and downloads together (docs/configuracao.md). What the
         # R2 uploads are not using at this moment is added to it, and returned as soon as an
         # upload begins: the reserve for payments and pages stays the same.
         self.total_mbps = positive_env('ARENA_MEDIA_TOTAL_MBPS', 28)

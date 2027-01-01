@@ -1,6 +1,6 @@
 # Homologação no servidor físico
 
-Roteiro para a versão da branch `claude/determined-bohr-l7ivx1`. Referências: `12f6a5e` (versão homologada em 29/12), `61915a3` (encerramento do desenvolvimento) e `cf07a7f` (benchmark rápido já executado no servidor, em [benchmarks/fisico-2026-12-31](benchmarks/fisico-2026-12-31/README.md)). A etapa A foi aprovada no servidor em 31/12/2026, conforme o operador; as pendências de B e C foram reunidas na [bateria condensada](#30-bateria-condensada).
+Roteiro para a versão da branch `claude/determined-bohr-l7ivx1`. Referências: `12f6a5e` (versão homologada em 29/12), `61915a3` (encerramento do desenvolvimento) e `cf07a7f` (benchmark rápido já executado no servidor, em [benchmarks/fisico-2026-12-31](../benchmarks/fisico-2026-12-31/README.md)). A etapa A foi aprovada no servidor em 31/12/2026, conforme o operador; as pendências de B e C foram reunidas na [bateria condensada](#30-bateria-condensada).
 
 Tudo roda em um clone separado, com dados sintéticos próprios. Não lê credenciais, banco nem gravações da instalação em `/home/arena/Documents/arena-replay`. Use a conta normal, não root.
 
@@ -213,7 +213,7 @@ Com pouco tempo, faça `preparo` e `comercial`. `--navegador` é opcional, mas t
 
 ### O que não é repetido
 
-- **4 e 8 pessoas, e 16 com cache quente:** já medidos na [bateria condensada](benchmarks/fisico-condensado-2026-12-31/README.md). A versão "anterior" (`97d7723`) tem o mesmo processamento de vídeo do `1abb05f` medido lá.
+- **4 e 8 pessoas, e 16 com cache quente:** já medidos na [bateria condensada](../benchmarks/fisico-condensado-2026-12-31/README.md). A versão "anterior" (`97d7723`) tem o mesmo processamento de vídeo do `1abb05f` medido lá.
 - **"Anterior" com 16 pessoas e cache frio** volta a ser medida uma vez, porque os navegadores saíram do servidor e os números antigos deixam de ser comparáveis.
 - **Decodificação pela GPU e substream:** fora do roteiro.
 

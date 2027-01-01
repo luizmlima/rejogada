@@ -1,6 +1,6 @@
 # Orientações para modificar a Rejogada
 
-Objetivo desta fase: refinamento visual e melhorias finas de UX, preservando arquitetura e regras homologadas. Leia README.md, ARCHITECTURE.md e docs/project-status.md antes de editar. Não considerar documentos históricos como estado vigente. Para revisar desempenho, leia docs/homologacao-2026-12-29.md e docs/benchmarks/README.md; os JSON/CSV selecionados são evidência sintética, não autorização para alterar o backend. Não assumir que piloto = lançamento.
+Objetivo desta fase: refinamento visual e melhorias finas de UX, preservando arquitetura e regras homologadas. Leia README.md, ARCHITECTURE.md e docs/project-status.md antes de editar. O índice é docs/README.md. Não considerar docs/historico/ e infrastructure/historico/ como estado vigente. Para revisar desempenho, leia docs/desempenho.md e docs/benchmarks/README.md; os JSON/CSV selecionados são evidência sintética, não autorização para alterar o backend. Não assumir que piloto = lançamento.
 
 ## Escopo autorizado de refinamento
 

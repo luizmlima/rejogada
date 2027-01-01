@@ -17,4 +17,4 @@
 - [ ] Confirmar segurança de origem loopback, admin inacessível publicamente, R2 privado e apenas webhook como exceção Access durante piloto. Revisar exposição pública de API/docs, rate limits, abuse, segredos, atualizações e recuperação.
 - [ ] Aprovar termos e privacidade, uso de imagem (inclusive menores), atendimento e operação comercial com responsáveis. Só então remover proteção pública, manter administração privada, ajustar limite de homologação de R$2,50 e habilitar novas cobranças mediante aprovação.
 
-As evidências atuais estão em docs/homologacao-2026-12-29.md. Não substituir teste real por resultado sintético. Não usar `git reset --hard` nem apagar storage para resolver falhas.
+As evidências atuais estão em docs/desempenho.md. Não substituir teste real por resultado sintético. Não usar `git reset --hard` nem apagar storage para resolver falhas.

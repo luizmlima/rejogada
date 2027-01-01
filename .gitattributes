@@ -1,0 +1,6 @@
+# Dados gerados por medições: fora das estatísticas de linguagem e recolhidos nos diffs.
+docs/benchmarks/**/*.json linguist-generated
+docs/benchmarks/**/*.csv linguist-generated
+docs/benchmarks/**/*.tsv linguist-generated
+infrastructure/historico/** linguist-documentation
+docs/** linguist-documentation

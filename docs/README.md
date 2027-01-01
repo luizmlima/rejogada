@@ -1,0 +1,20 @@
+# Documentação
+
+Comece por aqui. O que está em [historico/](historico/README.md) não vale como regra atual.
+
+| Quero… | Documento |
+|---|---|
+| saber o estado e o que falta | [project-status.md](project-status.md) |
+| entender o sistema | [ARCHITECTURE.md](../ARCHITECTURE.md) |
+| instalar, atualizar, diagnosticar, reverter ou validar | [implantacao.md](implantacao.md) |
+| mudar banda ou outro ajuste | [configuracao.md](configuracao.md) |
+| ver resultados de desempenho | [desempenho.md](desempenho.md), [benchmarks/](benchmarks/README.md) |
+| abrir ao público | [site-release.md](site-release.md) |
+
+**Operação:** [operacao](operacao.md) · [painel](admin-dashboard.md) · [manutenção](maintenance.md) · [retenção em disco](storage-manager.md) · [gravador](continuous-recorder.md) · [saúde do gravador](recorder-monitoring.md) · [ensaios de falha](failure-injection.md)
+
+**Pagamentos:** [Pix em produção](pix-producao.md) · [estados e erros](pix-estados-e-erros.md) · [pedidos não pagos](pending-payment-expiry.md) · [estornos](order-refunds.md) · [ambiente de teste](pix-sandbox.md)
+
+**Vídeo e entrega:** [preparo antecipado](preparo-antecipado.md) · [limites e capacidade](capacidade-e-limites.md) · [entrega de mídia](media-delivery.md) · [gravações de 24 a 48 h](gravacoes-24-48h.md) · [R2](r2-piloto.md) · [catálogo](recording-catalog.md) · [API](backend-api.md)
+
+**Repositório:** [segurança](../SECURITY.md) · [publicação do código](publication.md) · [instruções para agentes](../CLAUDE.md)

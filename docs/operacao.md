@@ -3,42 +3,15 @@
 ## Escopo
 Exemplo de instalação: notebook Ubuntu, usuário de serviço `arena`, checkout `/home/arena/Documents/arena-replay` (convenção dos scripts e units incluídos). Configurações efetivas e credenciais não fazem parte do Git.
 Não instalar durante benchmark. Não iniciar duas instâncias sobre o mesmo storage.
-Antes: testes aprovados, `uv sync --locked`, `cd frontend && npm ci && npm run build`.
 A API piloto serve o build React em `/` (QR futuro: `/?court=court01`) e API
 na mesma origem, porta 8000, exclusivamente loopback. Admin separado em 8001.
-Pagamento simulado DESLIGADO por padrão; não há Pix real. Não publicar nem
+Pagamento simulado DESLIGADO por padrão; Pix real em [pix-producao.md](pix-producao.md). Não publicar nem
 encaminhar portas. Não usar banco piloto para vendas. A API incorpora o worker
 simulado; não iniciar worker separado. Compose inalterado. Gravador usa RTSP
 local de teste; câmeras físicas exigirão configuração.
 
-## Instalar depois do benchmark
-Verificar `git status --short`, `pgrep -af 'recorder[.]benchmark'`, encerrar
-servidores manuais, confirmar 8000/8001 livres (`sudo ss -lntp`).
-
-```sh
-cd ~/Documents/arena-replay
-sudo docker compose up -d --pull never mediamtx
-bash infrastructure/scripts/install-pilot-services.sh
-```
-
-O instalador só copia unidades e configuração inicial, não habilita nem inicia.
-Preserva configuração existente. Ambiente `/etc/arena-replay/pilot.env` (0600).
-Para piloto com pagamento simulado, usar banco sem dados comerciais, somente
-local, editar explicitamente `ARENA_TEST_PAYMENTS=1` com `sudoedit`; manter
-`ARENA_PUBLIC_MODE=0`. Configurar senha administrativa se ainda não houver
-(`uv run --locked python -m backend.admin_auth`). Nunca compartilhar credenciais.
-
-```sh
-sudo systemctl start arena-replay.target
-bash infrastructure/scripts/pilot-status.sh
-curl -fsS http://127.0.0.1:8000/ >/dev/null
-```
-
-Após validar os serviços, habilitar inicialização:
-
-```sh
-sudo systemctl enable arena-replay.target
-```
+## Serviços
+Instalação, atualização, diagnóstico e reversão: [implantacao.md](implantacao.md).
 
 Docker usa política de restart do compose. Quatro serviços reiniciam após saída
 anormal em 15 s. API com um processo e encerramento gracioso até 15 min;
@@ -67,8 +40,7 @@ Logs em journald, access log HTTP desativado para evitar registrar links privado
 Cada unidade limita taxa a 200 mensagens/30s. Verificar `journalctl --disk-usage`;
 limites globais de tamanho ainda devem ser definidos na instalação. Não publicar
 logs sem revisão. Validar reinício, encerramento FFmpeg, reboot físico, GPU e
-confinamento no Dell. Rollback: parar/desabilitar target, remover apenas os cinco
-arquivos instalados em /etc/systemd/system, daemon-reload. Não remover dados.
+confinamento no Dell.
 
 ## HD externo — somente após instalação física
 Somente `storage/recordings` será ponto de montagem real, nunca symlink. Banco,
@@ -95,7 +67,7 @@ apontar backup a volume removível sem validar montagem. Para ensaio isolado,
 `uv run --locked python -m recorder.backup --list` e `--restore-latest` (dry-run).
 Ensaio de restauração real somente em diretório temporário privado, com origem
 de backup explícita e `--storage` apontando ao diretório de teste; não sobrescrever
-produção. Ver docs/backup-and-replay-v0.1.md.
+produção.
 
 Opcional: `infrastructure/systemd/journald-arena.conf.example` propõe limites
 GLOBAIS do host (500 MiB persistentes, 100 MiB em RAM, até 14 dias). Não é

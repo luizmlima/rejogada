@@ -1,6 +1,6 @@
 # Capacidade, limites e R2
 
-Levantamento de 31/12/2026, feito no código desta versão. Nenhum limite foi alterado. Os números de tempo dependem da máquina; os de contagem, não.
+Levantamento feito no código, atualizado em 01/01/2027. Os números de tempo dependem da máquina; os de contagem, não.
 
 ## Limites existentes
 
@@ -16,11 +16,12 @@ Levantamento de 31/12/2026, feito no código desta versão. Nenhum limite foi al
 | Catálogo e preço simultâneos | 12 | dentro das 32 | 503 |
 | Escritas / pedidos / consultas de pedido simultâneas | 12 / 8 / 8 | dentro das 32 | 503 |
 | Miniaturas simultâneas | 8 | vagas próprias | 503 |
-| Codificação de prévia | 1 por vez (2 com `ARENA_PREVIEW_LANES=2`, sem compra em andamento), na ordem de chegada; espera até 60 s. Quem espera por um bloco que ficou pronto é atendido na hora | blocos ainda não preparados | 429, `Retry-After: 5` |
+| Codificação de prévia | 2 por vez, ou 1 quando há compra em andamento ou calor, na ordem de chegada; espera até 60 s. Quem espera por um bloco que ficou pronto é atendido na hora | blocos ainda não preparados | 429, `Retry-After: 5` |
 | Vídeo pesado ao mesmo tempo | 2 (`ARENA_VIDEO_CONCURRENCY`) | prévias e exportações | espera; a preparação antecipada desiste |
-| Exportações em paralelo | 1, ou 2 com `ARENA_EXPORT_WORKERS=2` | compras | fila gravada no banco |
-| Banda de prévias pelo servidor | 3 Mbps por transferência, 24 Mbps no total, 8 transferências | somente entrega local; `ARENA_MEDIA_TOTAL_MBPS` soma as duas (banda-e-upload.md) | a nona espera até 4 s, depois 503 |
-| Banda de compras pelo servidor | 10 Mbps por transferência, 50 Mbps no total, 5 transferências | somente entrega local | a sexta espera até 4 s, depois 503 |
+| Exportações em paralelo | 2 (`ARENA_EXPORT_WORKERS`) | compras | fila gravada no banco |
+| Prévias pelo servidor | 3 Mbps por transferência, 8 transferências, 2 por pessoa | somente entrega local ([media-delivery.md](media-delivery.md)) | espera até 4 s, depois 503 |
+| Compras pelo servidor | 10 Mbps por transferência, 5 transferências, 3 por pedido | somente entrega local | espera até 4 s, depois 503 |
+| Banda das duas somadas | 28 Mbps; até 36 com o R2 parado | somente entrega local | fica mais lento |
 | Envio ao R2 | 3 Mbps para prévias e 5 Mbps para compras | envio em segundo plano | espera |
 | Pedidos sem pagamento | 60 por endereço, 300 no total | abuso do checkout | recusa de novo pedido |
 
@@ -30,9 +31,9 @@ No navegador, cada pessoa tem no máximo um bloco e uma tira de miniaturas em an
 
 ## Requisições por operação
 
-Medido até o commit `61915a3`. Depois dele, a alça fora do trecho carregado só pede vídeo ao ser solta, e saltos seguidos em menos de 0,3 s pedem apenas o último ponto; a contagem precisa ser refeita com `requisicoes.py`.
+Medido até o commit `61915a3`. Depois dele, a alça fora do trecho carregado só pede vídeo ao ser solta, e saltos seguidos em menos de 0,3 s pedem apenas o último ponto; a contagem não foi refeita.
 
-Um visitante com celular emulado, servidor sem nada preparado (`infrastructure/playwright/requisicoes.py`). Entre parênteses, a referência `12f6a5e` quando difere.
+Um visitante com celular emulado, servidor sem nada preparado (roteiro em `infrastructure/historico/requisicoes.py`). Entre parênteses, a referência `12f6a5e` quando difere.
 
 | Operação | Pedidos leves e outros | Blocos de vídeo | Miniaturas |
 |---|---:|---:|---:|
@@ -75,11 +76,11 @@ A sessão medida leva cerca de 3 minutos e pede 10 blocos e 36 requisições sem
 - **16 pessoas no mesmo Wi-Fi cabem**, com folga pequena no limite geral (192 de 240). O primeiro limite por endereço a apertar é esse, perto de 20 pessoas ativas no mesmo minuto; o de blocos aperta perto de 22.
 - Isso só vale com `ARENA_TRUST_CLOUDFLARE=1`, que faz o servidor enxergar o endereço de cada visitante. Sem essa opção, todos contam como um só, com 24 blocos por minuto: seis pessoas já chegam perto do limite. O arquivo `30-cloudflare-tunnel.conf` precisa estar ativo na arena; confira antes de abrir.
 - Quem salta de um ponto a outro sem parar pode pedir 15 a 20 blocos por minuto. Cinco pessoas assim no mesmo Wi-Fi atingem o limite de blocos, e o site espera e tenta de novo.
-- Estes números são **cálculo** a partir da contagem por operação. A rodada de 16 pessoas no mesmo endereço foi interrompida na nuvem por defeito do script de medição, já corrigido, e está no roteiro do servidor físico (`7-mesmo-wifi`).
+- Estes números são **cálculo** a partir da contagem por operação.
 
 ## Primeiros gargalos, em ordem
 
-1. **Codificar blocos que ninguém preparou.** É um por vez. Com a geração antecipada em dia, quase tudo já está pronto (até 97% nos testes do servidor físico); o risco é um grupo grande procurar trechos antigos ao mesmo tempo.
+1. **Codificar blocos que ninguém preparou.** São no máximo dois por vez. Com a geração antecipada em dia, quase tudo já está pronto (até 97% nos testes do servidor físico); o risco é um grupo grande procurar trechos antigos ao mesmo tempo.
 2. **Transferências locais de prévia.** São oito de cada vez, a 3 Mbps: um bloco de 1,9 MB leva cerca de 5 s. Pelo R2, esse limite não existe. Se o R2 cair, oito pessoas carregando ao mesmo tempo ocupam tudo e a nona espera uma vaga por até 4 s; sem vaga, tenta de novo em cerca de 5 s.
 3. **Envio ao R2.** Na projeção abaixo, durante o jogo as prévias usam 2 a 3 dos 3 Mbps reservados. Acima disso, os blocos demoram mais a chegar ao R2 e são entregues pelo servidor.
 4. **Exportações**, com uma ou duas de cada vez.
