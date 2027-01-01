@@ -614,15 +614,13 @@ def main():
         os.environ.update(R2_TEST_ENV, ARENA_R2_ENABLED='1', ARENA_R2_PREVIEW_BYTES='100000000',
                           ARENA_R2_ORDER_BYTES='100000000', ARENA_R2_UPLOAD_MBPS='8')
     os.environ['ARENA_VIDEO_ENCODER'] = args.encoder
-    if args.speculative:
-        os.environ['ARENA_SPECULATIVE_EXPORT']='1'
-        if args.optimized:
-            os.environ.update(ARENA_EXPORT_WORKERS='2', ARENA_SPECULATIVE_MAX_RECENT='32')
+    os.environ['ARENA_SPECULATIVE_EXPORT'] = '1' if args.speculative else '0'
     if args.optimized:
-        os.environ.update(ARENA_PREVIEW_WARM='1', ARENA_PREVIEW_MULTIPASS='0',
-                          ARENA_PREVIEW_PARALLEL_HITS='1', ARENA_PREVIEW_CANVAS='854x480',
-                          ARENA_VAAPI_PREVIEW_RATE_CONTROL='vbr', ARENA_CPU_VIDEO_PRESET='veryfast',
-                          ARENA_CPU_VIDEO_THREADS='2', ARENA_PREVIEW_BITRATE_KBPS='500')
+        # The profile the venue really runs, except what the command line chose above.
+        profile = Path(__file__).resolve().parents[1] / 'systemd' / 'homologada.env'
+        for line in profile.read_text().splitlines():
+            if line.startswith('ARENA_'):
+                os.environ.setdefault(*line.split('=', 1))
     dist = ROOT / 'frontend' / 'dist'
     if not (dist / 'index.html').is_file() or not (dist / 'assets').is_dir():
         parser.error('Frontend sem build: execute npm run build em frontend antes do teste.')
