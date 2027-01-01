@@ -10,6 +10,7 @@ import {tick} from './steps';
 import {codeFromHash,recoveryLink,recoverOrder} from './orderRecovery.mjs';
 import {historyDetails,rememberStatus} from './library.mjs';
 import {createVisiblePolling} from './visiblePolling.mjs';
+import {awaitDownload,downloadStates,orderToResume,timeLeft} from './autoDownload.mjs';
 
 type Mode='replay'|'full_hour';
 type Delivery='combined'|'individual'|'both';
@@ -23,6 +24,11 @@ const money=(cents:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',curr
 const labels:Record<Delivery,string>={combined:'Vídeo compilado',individual:'Vídeos individuais',both:'Receber ambos'};
 const descriptions:Record<Delivery,string>={combined:'Todas as jogadas em um único arquivo.',individual:'Um arquivo para cada jogada.',both:'Vídeo compilado e arquivos separados.'};
 const statuses:Record<string,string>={pending_payment:'Aguardando pagamento',paid:'Pagamento confirmado',processing:'Processando vídeos',ready:'Disponível para download',failed:'Falha no processamento',expired:'Pedido expirado'};
+/** Unlocking the phone, coming back to the page or recovering the connection. */
+function onReturn(changed:()=>void){
+ document.addEventListener('visibilitychange',changed);window.addEventListener('online',changed);window.addEventListener('pageshow',changed);
+ return()=>{document.removeEventListener('visibilitychange',changed);window.removeEventListener('online',changed);window.removeEventListener('pageshow',changed);};
+}
 class StorageFailure extends Error{cause:unknown;constructor(cause:unknown){super('storage');this.cause=cause;}}
 export default function Checkout({court,mode,ranges,quote,revision,libraryRequest,closeRequest,payment,wide,children,onOpen,onShow,onNew}:Props){
  const [entries,setEntries]=useState<Entry[]>([]),[active,setActive]=useState<Entry|null>(null),[order,setOrder]=useState<Order|null>(null),[delivery,setDelivery]=useState<Delivery>('combined'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[storageOk,setStorageOk]=useState(false),[showHistory,setShowHistory]=useState(false);
@@ -34,6 +40,7 @@ export default function Checkout({court,mode,ranges,quote,revision,libraryReques
  const [loadingLinks,setLoadingLinks]=useState(false),[transferring,setTransferring]=useState(false);
  const downloading=loadingLinks||transferring;
  const expiryLabel=order?.download_expires_at?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Fortaleza',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(order.download_expires_at)):null;
+ const left=timeLeft(order?.download_expires_at);
  const paymentExpiry=order?.pix?.expires_at??order?.payment_expires_at;
  const paymentExpiryLabel=paymentExpiry?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Fortaleza',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(paymentExpiry)):null;
  const [files,setFiles]=useState<DownloadFile[]>([]);
@@ -57,6 +64,7 @@ export default function Checkout({court,mode,ranges,quote,revision,libraryReques
  useEffect(()=>{if(libraryRequest){setShowHistory(true);onShow();}},[libraryRequest,onShow]);
  // Keep only the last server-confirmed status. The actual order is always rechecked on open.
  useEffect(()=>{if(!active?.id||order?.id!==active.id)return;const token=active.token;const write=()=>{const saved=readSaved(localStorage);const next=rememberStatus(saved,token,order);if(next!==saved){localStorage.setItem(STORAGE_KEY,JSON.stringify(next));setEntries(next);}};void Promise.resolve().then(()=>typeof navigator.locks?.request==='function'?navigator.locks.request('arena-replay-order-reserve',write):write()).catch(()=>{});},[active?.id,active?.token,order?.id,order?.status]);
+ useEffect(()=>{if(order&&['pending_payment','paid','processing'].includes(order.status))try{awaitDownload(localStorage,order.id);}catch{/* storage blocked: the button remains */}},[order?.id,order?.status]);
  useEffect(()=>{if(active?.id&&order?.id===active.id&&order.status==='ready')void getFiles(active);},[active?.id,order?.id,order?.status]);
  useEffect(()=>{
    if(!active?.id||!order||(!['pending_payment','paid','processing','ready'].includes(order.status)&&!(order.status==='failed'&&['queued','submitted'].includes(order.refund_state??'')))||downloading)return;
@@ -66,9 +74,11 @@ export default function Checkout({court,mode,ranges,quote,revision,libraryReques
      poll:async signal=>{if(inFlight.current)return;const next:Order=await requestOrder(active,(path,init)=>fetch(path,{...init,signal}));if(!signal.aborted)setOrder(current=>current?.id===next.id?next:current);}
    });
    const changed=()=>polling.visibilityChanged();
-   document.addEventListener('visibilitychange',changed);polling.start();
-   return()=>{document.removeEventListener('visibilitychange',changed);polling.stop();};
+   const stopListening=onReturn(changed);polling.start();
+   return()=>{stopListening();polling.stop();};
  },[active?.id,order?.status,order?.refund_state,downloading,pixEnabled]);
+ // A saved order that could not be read is read again as soon as the connection returns.
+ useEffect(()=>{if(!active?.id||order||busy||!error)return;return onReturn(()=>{if(!document.hidden&&navigator.onLine)void load(active);});},[active,order,busy,error]);
  async function pay(entry:Entry){
    if(inFlight.current||!testEnabled)return;inFlight.current=true;setBusy(true);setError('');
    try{const next:Order=await simulatePayment(entry);setOrder(next);}
@@ -97,13 +107,20 @@ export default function Checkout({court,mode,ranges,quote,revision,libraryReques
    finally{filesInFlight.current=false;setLoadingLinks(false);}
  }
  async function persist(entry:Entry){const write=()=>saveEntry(localStorage,readSaved(localStorage),entry);const next:Entry[]=typeof navigator.locks?.request==='function'?await navigator.locks.request('arena-replay-order-reserve',write):write();setEntries(next);}
- async function load(entry:Entry){
+ async function load(entry:Entry,resumed=false){
    if(inFlight.current||downloading)return;inFlight.current=true;setBusy(true);setError('');setActive(entry);setOrder(null);setFiles([]);
-   try {const result:Order=await requestOrder(entry);const updated={...entry,id:result.id,lastStatus:result.status};setOrder(result);setActive(updated);await persist(updated);}
-   catch(e){setError(friendlyError(e,'order'));}
+   try {const result:Order=await requestOrder(entry);
+     // Opened by itself, an abandoned checkout only gets in the way.
+     if(resumed&&result.status==='expired'&&!result.download_expires_at&&!result.pix?.reason){setActive(null);await persist({...entry,lastStatus:result.status});return;}
+     const updated={...entry,id:result.id,lastStatus:result.status};setOrder(result);setActive(updated);await persist(updated);}
+   catch(e){if(resumed&&e instanceof Error&&e.message.startsWith('404:'))setActive(null);else setError(friendlyError(e,'order'));}
    finally{inFlight.current=false;setBusy(false);}
  }
- useEffect(()=>{try{const saved:Entry[]=readSaved(localStorage);setEntries(saved);setStorageOk(true);}catch{setError('Não foi possível acessar os pedidos locais. Permita o armazenamento do navegador para comprar.');}},[]);
+ // The phone may discard the page while it is locked or in the bank's app: the
+ // purchase under way is shown again, as the server has it now.
+ useEffect(()=>{try{const saved:Entry[]=readSaved(localStorage);setEntries(saved);setStorageOk(true);
+   const entry=codeFromHash(window.location.hash)?undefined:orderToResume(saved,downloadStates(localStorage));
+   if(entry){void load(entry,true);onShow(true);}}catch{setError('Não foi possível acessar os pedidos locais. Permita o armazenamento do navegador para comprar.');}},[]);
  async function recover(value:string){
    if(inFlight.current||creating.current||filesInFlight.current||downloading)return;
    inFlight.current=true;setBusy(true);setError('');setRecoveryMessage('');
@@ -113,7 +130,7 @@ export default function Checkout({court,mode,ranges,quote,revision,libraryReques
    }catch(e){setError(e instanceof Error?e.message:'Não foi possível recuperar o pedido.');setShowHistory(true);}
    finally{inFlight.current=false;setBusy(false);}
  }
- useEffect(()=>{const handle=()=>{const code=codeFromHash(window.location.hash);if(!code)return;setRecoverCode(code);setShowHistory(true);
+ useEffect(()=>{const handle=()=>{const code=codeFromHash(window.location.hash);if(!code)return;setRecoverCode(code);setShowHistory(true);void recover(code);
   // Replace, never push: the private code must not remain in an earlier history entry.
   onShow(true);};handle();window.addEventListener('hashchange',handle);return()=>window.removeEventListener('hashchange',handle);},[onShow]);
  async function copyRecovery(value:string){try{await navigator.clipboard.writeText(value);setRecoveryMessage('Copiado. Guarde em um local privado.');}catch{setRecoveryMessage('Selecione o texto para copiar.');}}
@@ -172,7 +189,7 @@ export default function Checkout({court,mode,ranges,quote,revision,libraryReques
     {!pix?<>{pixLive&&payment&&<PixFields payment={payment} cents={order.price_cents} email={email} onEmail={setEmail} disabled={busy}/>}<button type="button" className="primary" disabled={busy||!!pixBlock(payment,order.price_cents,email)} onClick={()=>void payPix(active)}>{busy?'Gerando Pix…':pixLive?'Pagar com Pix':'Gerar Pix de teste'}</button></>
     :pix.state==='pending'?<div className="pix">
       {pix.qr_code&&<><button type="button" className={copied?'primary copied':'primary'} onClick={()=>void copyPix(pix.qr_code!)}><Icon name={copied?'check':'copy'}/><span aria-live="polite">{copied?'Código copiado':pixLive?'Copiar código Pix':'Copiar código de teste'}</span></button>
-      <p>{pixLive?'Abra o app do seu banco, escolha Pix Copia e Cola e confirme. Esta tela avança sozinha depois do pagamento.':'Código de teste, não pagar.'}</p>
+      <p>{pixLive?'Abra o app do seu banco, escolha Pix Copia e Cola e confirme. A confirmação é automática, mesmo com o celular bloqueado.':'Código de teste, não pagar.'}</p>
       <textarea aria-label={pixLive?'Pix Copia e Cola':'Pix Copia e Cola de teste'} readOnly value={pix.qr_code} rows={2} onFocus={e=>e.target.select()}/></>}
       {pix.qr_code_base64&&<details className="fold pixQr" open={wide||!pix.qr_code}><summary>Pagar com QR Code</summary><img alt={pixLive?'QR Code Pix':'QR Code de teste, não pagar'} src={'data:image/png;base64,'+pix.qr_code_base64} width="200" height="200"/></details>}
       <p className="waiting" role="status"><span className="lightSpinner" aria-hidden="true"/>Aguardando o pagamento{pixLive&&paymentExpiryLabel?`. Pague até ${paymentExpiryLabel} (horário da arena).`:'…'}</p>
@@ -180,17 +197,17 @@ export default function Checkout({court,mode,ranges,quote,revision,libraryReques
     :<Notice kind="info">{pix.state==='review'?'Cobrança em revisão. Não crie outra cobrança.':'Consultando pagamento…'}</Notice>}
    </>}
    {order?.status==='pending_payment'&&!pixEnabled&&<><button type="button" className="primary" disabled={busy||!testEnabled} onClick={()=>void pay(active)}>{busy?'Confirmando…':testEnabled?'Simular pagamento':'Pagamento indisponível'}</button><small>{paymentNotice(payment)}{paymentExpiryLabel?` Prazo para pagamento: ${paymentExpiryLabel} (horário da arena).`:''}</small></>}
-   {order&&['paid','processing'].includes(order.status)&&<><ol className="orderSteps" aria-label="Etapas do pedido"><li className="done">Pagamento confirmado</li><li className={order.status==='processing'?'working':'waiting'}>{order.status==='paid'?'Aguardando processamento':'Preparando seus vídeos…'}</li><li className="waiting">Disponível para download</li></ol><p role="status">Você pode sair e voltar por Meus vídeos.</p></>}
+   {order&&['paid','processing'].includes(order.status)&&<><ol className="orderSteps" aria-label="Etapas do pedido"><li className="done">Pagamento confirmado</li><li className={order.status==='processing'?'working':'waiting'}>{order.status==='paid'?'Aguardando processamento':'Preparando seus vídeos…'}</li><li className="waiting">Disponível para download</li></ol><p role="status"><strong>Pode guardar o celular e continuar jogando.</strong> O vídeo é preparado na arena, mesmo com esta página fechada. Quando voltar, abra o site neste aparelho ou use seu link ou código abaixo. Depois de pronto, ele fica disponível por 2 horas.</p></>}
    {order?.status==='ready'&&<>
-    <p role="status">{expiryLabel?`Salve no aparelho até ${expiryLabel} (horário da arena).`:'Disponível por 2 horas após a preparação. Salve no aparelho.'}</p>
-    {files.length>0?<DownloadFiles key={order.id} files={files} onBusy={setTransferring} renewFile={renewFile}/>:loadingLinks?<Skeleton kind="files" label="Consultando arquivos…"/>:<button type="button" className="primary" disabled={busy} onClick={()=>void getFiles(active)}>Consultar arquivos</button>}
+    <p role="status">{expiryLabel?`Salve no aparelho até ${expiryLabel} (horário da arena)${left?`: ${left==='1 min'?'resta':'restam'} ${left}`:''}.`:'Disponível por 2 horas após a preparação. Salve no aparelho.'}</p>
+    {files.length>0?<DownloadFiles key={order.id} orderId={order.id} files={files} onBusy={setTransferring} renewFile={renewFile}/>:loadingLinks?<Skeleton kind="files" label="Consultando arquivos…"/>:<button type="button" className="primary" disabled={busy} onClick={()=>void getFiles(active)}>Consultar arquivos</button>}
    </>}
    {order?.status==='expired'&&<>
     <Notice kind="info">{order.download_expires_at?'O prazo de 2 horas para baixar este vídeo terminou. Arquivos já salvos no aparelho não são afetados.':order.pix?.reason==='refused'?'O pagamento foi recusado. Nada foi cobrado. Você pode tentar de novo com um novo pedido.':order.pix?.reason==='not_created'?'O Pix não pôde ser gerado. Nada foi cobrado. Confira o e-mail e crie um novo pedido.':'O prazo para pagamento terminou. Nenhum vídeo foi liberado. Você pode criar um novo pedido.'}</Notice>
     {quote&&sameSelection&&active.body.delivery===chosenDelivery&&(active.body.quality??'original')===quality&&<>{pixLive&&payment&&<PixFields payment={payment} cents={quote.price_cents} email={email} onEmail={setEmail} disabled={busy}/>}<button type="button" className="primary" disabled={busy||downloading||!(testEnabled||!pixBlock(payment,quote.price_cents,email))} onClick={()=>{if(window.confirm('Criar um novo pedido para esta seleção expirada?'))void create(active.token);}}>Criar novo pedido</button></>}
    </>}
    {refundText&&<Notice kind="error">{refundText}</Notice>}
-   {order&&<><details className="fold recoveryDetails"><summary>Guardar link ou código de recuperação</summary><p>Abre este pedido em outro aparelho, sem conta. Quem tiver o link ou o código também consegue abrir.</p><label>Link privado<input readOnly value={recoveryLink(window.location.origin,active.token)} onFocus={e=>e.target.select()}/></label><button type="button" onClick={()=>void copyRecovery(recoveryLink(window.location.origin,active.token))}>Copiar link privado</button><label>Código<input readOnly value={active.token} onFocus={e=>e.target.select()}/></label><button type="button" onClick={()=>void copyRecovery(active.token)}>Copiar código</button></details>
+   {order&&<><details className="fold recoveryDetails" open={['paid','processing'].includes(order.status)}><summary>Guardar link ou código de recuperação</summary><p>Abre este pedido em outro aparelho, sem conta. Quem tiver o link ou o código também consegue abrir.</p><label>Link privado<input readOnly value={recoveryLink(window.location.origin,active.token)} onFocus={e=>e.target.select()}/></label><button type="button" onClick={()=>void copyRecovery(recoveryLink(window.location.origin,active.token))}>Copiar link privado</button><label>Código<input readOnly value={active.token} onFocus={e=>e.target.select()}/></label><button type="button" onClick={()=>void copyRecovery(active.token)}>Copiar código</button></details>
    <details className="fold"><summary>Detalhes do pedido</summary><dl><dt>Entrega</dt><dd>{labels[order.delivery]}</dd><dt>Qualidade</dt><dd>{order.quality==='social'?'Otimizada para redes sociais':'Alta qualidade'}</dd><dt>Duração</dt><dd>{order.duration_seconds} s</dd><dt>Total confirmado</dt><dd>{money(order.price_cents)}</dd></dl><button type="button" disabled={busy||downloading} onClick={()=>void load(active)}>Atualizar status</button></details></>}
    {recoveryMessage&&<small role="status">{recoveryMessage}</small>}
    {error&&<Notice kind="error">{error}</Notice>}

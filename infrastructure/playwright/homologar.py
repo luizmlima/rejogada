@@ -493,8 +493,7 @@ def purchase_case(page, base, report, browser, context_args, storage=None):
         no_external_requests(third, base, report)
         p = third.new_page()
         p.goto(link)
-        expect(p.get_by_placeholder('Código de recuperação')).to_have_value(code, timeout=20000)
-        p.get_by_role('button', name='Recuperar pedido').click()
+        # The link opens the order by itself; the typed code was checked above.
         expect(p.get_by_role('heading', name='Disponível para download')).to_be_visible(timeout=20000)
         assert urlsplit(p.url).fragment == 'meus-videos'
     except Exception:
