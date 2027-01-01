@@ -1,13 +1,13 @@
 import argparse
-import importlib.util
 from pathlib import Path
+import sys
 
 import pytest
 
 pytest.importorskip('playwright')
-SPEC = importlib.util.spec_from_file_location('comparativo', Path(__file__).parents[1] / 'infrastructure' / 'playwright' / 'comparativo.py')
-comparativo = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(comparativo)
+sys.path.insert(0, str(Path(__file__).parents[1] / 'infrastructure' / 'benchmarks'))
+import comparativo
+import relatorio
 
 
 def row(traffic=(1000, 1000), opening=(1000, 1010), export=(4, 4.1), cpu=(40, 41), **changes):
@@ -73,18 +73,6 @@ def test_a_heartbeat_written_during_the_reading_is_not_an_outage(tmp_path):
     assert set(comparativo.camera_states(tmp_path).values()) == {'offline'}
 
 
-def test_only_loads_past_a_target_or_inconclusive_are_repeated():
-    cells = [{'versao': v, 'usuarios': u, 'cache': 'frio', 'falhas': {}, 'servidor': {'vaapi_fallbacks': 0}} for v in 'ab' for u in (8, 16)]
-    rows = {'a': {(8, 'frio'): row(), (16, 'frio'): row()}, 'b': {(8, 'frio'): row(), (16, 'frio'): row(opening=(1200,))}}
-    assert comparativo.unsettled('a', 'b', rows, cells, 'original') == {(16, 'frio'): ['Abertura do player (p50)']}
-    cells[2]['falhas'] = {'503': 1}
-    assert set(comparativo.unsettled('a', 'b', rows, cells, 'original')) == {(8, 'frio'), (16, 'frio')}
-    # The traffic explained by the handle is reported, but only repeated when the work is the same.
-    rows = {'a': {(4, 'frio'): row()}, 'b': {(4, 'frio'): row(traffic=(1200,))}}
-    assert comparativo.unsettled('a', 'b', rows, [], 'original') == {}
-    assert len(comparativo.unsettled('a', 'b', rows, [], 'equivalente')[4, 'frio']) == 2
-
-
 def test_a_load_is_only_fully_prepared_if_nobody_waited_for_an_encode():
     ask = lambda spent, total: {'tipo': 'pedido', 'status': 200, 'codificando_s': spent, 's': total, 'primeiro_s': total, 'bytes': 300}
     trace = [[{'tipo': 'pedido', 'faixa': (n * 30, n * 30 + 30), 'estado': 'entregue'} for n in range(4)]]
@@ -99,12 +87,18 @@ def test_a_load_is_only_fully_prepared_if_nobody_waited_for_an_encode():
 
 
 def test_the_final_report_uses_whatever_was_finished(tmp_path):
-    spec = importlib.util.spec_from_file_location('bateria', Path(__file__).parents[1] / 'infrastructure' / 'scripts' / 'relatorio-bateria.py')
-    battery = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(battery)
     (tmp_path / 'banda').mkdir()
     (tmp_path / 'banda' / 'parcial.json').write_text('[]')
     (tmp_path / '16-frio-r1').mkdir()  # interrupted before its first round ended
     (tmp_path / 'etapas.tsv').write_text('etapa\tresultado\tsegundos\n16-frio-r2\tNÃO COUBE NO TEMPO\t0\n')
-    text = battery.report(tmp_path)
-    assert 'Interrompido; veja `banda/parcial.json`' in text and 'NÃO COUBE' in text and text.count('Não medido.') == 8
+    text = relatorio.report(tmp_path)
+    assert 'Interrompido; veja `banda/parcial.json`' in text and 'NÃO COUBE' in text
+    assert 'Não medido nesta execução: 16 pessoas, cache frio, uma compra a cada 25 s' in text and 'Preparo das 48 h' in text.split('Não medido')[1]
+
+
+def test_every_kind_of_block_prepared_in_advance_counts():
+    """Physical run of 31/12/2026: the older ones stood still at 8 while 20 recent steps
+    were made, and the preparation was reported as stopped."""
+    assert comparativo.prepared({'preparation': {'recent': 25, 'backlog': 8, 'pairs': 20}}) == 53
+    assert comparativo.prepared({'preparation': {'recent': 5, 'backlog': 8}}) == 13
+    assert comparativo.prepared({}) is None

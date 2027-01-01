@@ -69,15 +69,9 @@ Cenários adicionais, com o mesmo isolamento e build prévio:
   mesmo recarregando, visitante novo é recusado; e servidor cheio (respostas
   simuladas): a página avisa, espera e abre sozinha.
   `--part aviso|virada|cheio` separa as partes.
-- `idades.py --report <novo>`: carga em gravações de 6, 23, 25, 36 e 47 h e na
-  virada das 48 h, com clientes HTTP e R2 simulado que conta cada operação.
-  Leva cerca de 15 min em CPU; `--users` e `--ages` reduzem. `--r2-test` usa o
-  bucket exclusivo de homologação.
-- `requisicoes.py --report <novo>`: conta o que cada operação pede ao servidor,
-  em duas versões do site. Não depende da velocidade da máquina.
-- `comparativo.py --report <novo>`: desempenho de versões do site sob a mesma
-  carga (visitantes, compras simuladas e quatro câmeras sintéticas). Ver
-  [docs/benchmarks/editor-alcas](../../docs/benchmarks/editor-alcas/README.md).
+
+Desempenho fica em `infrastructure/benchmarks/`; ver
+[docs/benchmarks](../../docs/benchmarks/README.md).
 
 A execução retorna código 1 em caso de falha e continua os casos independentes,
 sempre que o ambiente inicia. O diretório temporário da API é removido ao final.

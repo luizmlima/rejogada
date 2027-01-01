@@ -1,18 +1,18 @@
+from datetime import datetime, timedelta
 import os
 from pathlib import Path
 import subprocess
-from datetime import datetime, timedelta, UTC
+import sys
+from urllib.request import urlopen
+from uuid import uuid4
 
 import pytest
 
-from recorder.benchmark import (estimated_bytes, source_command, publisher_command,
-                                host_stats, process_snapshot, tree_ticks, manifest_stats, complete_hour, loopback_bytes)
+sys.path.insert(0, str(Path(__file__).parents[1] / 'infrastructure' / 'benchmarks'))
+from recorder.host import host_stats
+from sintetico import (api, isolated, manifest_stats, process_snapshot, publisher_command, reserve_api_socket,
+                       source_command, tree_ticks)
 from video_worker import probe_video
-
-
-def test_estimate_four_streams_includes_margin():
-    assert estimated_bytes(4, 3600) == 9_000_000_000
-    assert estimated_bytes(.5, 72*3600) == 81_000_000_000
 
 
 def test_publisher_never_encodes():
@@ -36,7 +36,6 @@ def test_process_tree_and_host_metrics():
     assert tree_ticks(process_snapshot(), [os.getpid()]) >= 0
     total,idle,ram,available,iowait=host_stats()
     assert total >= idle >= iowait >= 0 and ram >= available > 0
-    assert all(n >= 0 for n in loopback_bytes())
 
 
 def test_manifest_only_counts_finalized_files(tmp_path):
@@ -49,20 +48,11 @@ def test_manifest_only_counts_finalized_files(tmp_path):
     assert manifest_stats(tmp_path)['court02'] == (0,0)
 
 
-def test_clock_hour_detection_preserves_gaps():
-    base=datetime(2026,11,30,21,tzinfo=UTC)
-    rows=[{'start':(base+timedelta(minutes=i)).isoformat(),'end':(base+timedelta(minutes=i+1)).isoformat()} for i in range(60)]
-    assert complete_hour(rows)=={'start':base.isoformat(),'end':(base+timedelta(hours=1)).isoformat()}
-    assert complete_hour(rows[:20]+rows[21:]) is None
-    assert complete_hour(rows[1:]) is None
-
-
 def test_api_jobs_concurrently_with_real_recorded_segments(tmp_path):
     import socket
     import sys
     import time
     from concurrent.futures import ThreadPoolExecutor
-    from recorder.benchmark import api, preview_job, order_job
     from recorder.continuous import ffmpeg_command, new_session
     source = tmp_path / 'source.mp4'
     subprocess.run(source_command(source, .5, '320x240', 30), check=True)
@@ -79,6 +69,27 @@ def test_api_jobs_concurrently_with_real_recorded_segments(tmp_path):
         'uvicorn.run(create_app(Path(sys.argv[1]),test_payments=True,public_mode=False),host="127.0.0.1",port=int(sys.argv[2]),proxy_headers=False,access_log=False)',
         str(tmp_path),str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     base = f'http://127.0.0.1:{port}'
+
+    def two_seconds(court):
+        start = datetime.fromisoformat(api(base, f'/api/courts/{court}/recordings')['segments'][0]['start'])
+        return {'start': start.isoformat(), 'end': (start + timedelta(seconds=2)).isoformat()}
+
+    def size(url):
+        with urlopen(base + url, timeout=30) as response:
+            return len(response.read())
+
+    def watch(court):
+        return size(api(base, f'/api/courts/{court}/preview', two_seconds(court))['url'])
+
+    def buy(court):
+        token = str(uuid4())
+        order = api(base, f'/api/courts/{court}/orders', {'mode': 'replay', 'delivery': 'combined', 'ranges': [two_seconds(court)]}, token)['id']
+        api(base, f'/api/orders/{order}/simulate-payment', {}, token)
+        deadline = time.monotonic() + 25
+        while api(base, f'/api/orders/{order}', token=token)['status'] != 'ready':
+            assert time.monotonic() < deadline
+            time.sleep(.2)
+        return size(api(base, f'/api/orders/{order}/files', token=token)[0]['url'])
     try:
         deadline = time.monotonic()+15
         while True:
@@ -90,10 +101,10 @@ def test_api_jobs_concurrently_with_real_recorded_segments(tmp_path):
                     raise
                 time.sleep(.1)
         with ThreadPoolExecutor(max_workers=2) as pool:
-            preview = pool.submit(preview_job,base,'court01',2)
-            order = pool.submit(order_job,base,'court02',2)
-            assert preview.result(timeout=30)['bytes'] > 0
-            assert order.result(timeout=30)['bytes'] > 0
+            preview = pool.submit(watch, 'court01')
+            order = pool.submit(buy, 'court02')
+            assert preview.result(timeout=30) > 0
+            assert order.result(timeout=30) > 0
     finally:
         server.terminate()
         try:
@@ -102,39 +113,8 @@ def test_api_jobs_concurrently_with_real_recorded_segments(tmp_path):
             server.kill(); server.wait()
 
 
-def test_editor_ranges_clock_alignment_and_gap():
-    from recorder.benchmark import editor_ranges
-    start=datetime(2026,12,1,21,0,1,tzinfo=UTC)
-    row=lambda a,b: {'start':(start+timedelta(seconds=a)).isoformat(),'end':(start+timedelta(seconds=b)).isoformat()}
-    assert not editor_ranges([row(0,60),row(61,120)])
-    ranges=editor_ranges([row(0,180)])
-    assert [datetime.fromisoformat(r['start']).second for r in ranges]==[30,0,30]
-    assert all(datetime.fromisoformat(r['end'])-datetime.fromisoformat(r['start'])==timedelta(seconds=30) for r in ranges)
-    assert datetime.fromisoformat(ranges[-1]['start'])==start+timedelta(seconds=149)
-
-
-def test_editor_job_reuses_ranges_and_retries(monkeypatch):
-    import recorder.benchmark as b
-    from urllib.error import HTTPError
-    from email.message import Message
-    headers=Message();headers['Retry-After']='5'
-    calls=[]
-    def api(base,path,body=None,**kwargs):
-        calls.append((path,body))
-        if len(calls)==1:raise HTTPError(base+path,429,'busy',headers,None)
-        if kwargs.get('download'):return 100
-        return {'url':'/api/previews/test','id':'test'}
-    monkeypatch.setattr(b,'api',api);monkeypatch.setattr(b.time,'sleep',lambda _:None)
-    ranges=[{'start':'a','end':'b'},{'start':'c','end':'d'},{'start':'e','end':'f'}]
-    result=b.editor_job('http://localhost','court01',ranges)
-    assert result['bytes']==300 and result['requests'][0]['admission_retries']==1
-    assert [r['range'] for r in result['requests']]==ranges
-    assert calls[0]==calls[1]
-
-
 def test_reserved_api_socket_avoids_occupied_port():
     import socket
-    from recorder.benchmark import reserve_api_socket
     with reserve_api_socket(0) as first:
         port = first.getsockname()[1]
         assert first.getsockname()[0] == '127.0.0.1'
@@ -150,7 +130,6 @@ def test_reserved_api_socket_avoids_occupied_port():
 def test_uvicorn_inherits_reserved_socket(tmp_path):
     import sys
     import time
-    from recorder.benchmark import reserve_api_socket, api
     with reserve_api_socket(0) as listener:
         port = listener.getsockname()[1]
         fd = listener.fileno()
@@ -178,34 +157,9 @@ def test_uvicorn_inherits_reserved_socket(tmp_path):
             proc.kill(); proc.wait()
 
 
-def test_preview_failure_diagnostic_is_allowlisted(monkeypatch):
-    import recorder.benchmark as b
-    from io import BytesIO
-    from email.message import Message
-    from urllib.error import HTTPError
-    import json
-    for detail, expected in [('Preview queue busy. Please retry.', 'preview_queue'),
-                             ('Could not generate preview', 'preview_generation'),
-                             ('https://example.invalid/?secret=private', 'unknown')]:
-        def rejected(*args, **kwargs):
-            raise HTTPError('http://localhost/secret', 503, 'busy', Message(),
-                            BytesIO(json.dumps({'detail': detail}).encode()))
-        monkeypatch.setattr(b, 'api', rejected)
-        with pytest.raises(RuntimeError, match=f'Preview API HTTP 503; reason={expected}; retries=0') as error:
-            b.editor_job('http://localhost', 'court01', [{'start': 'a', 'end': 'b'}])
-        assert 'secret' not in str(error.value)
-
-
-def test_preview_admission_exhaustion_keeps_reason(monkeypatch):
-    import recorder.benchmark as b
-    from io import BytesIO
-    from email.message import Message
-    from urllib.error import HTTPError
-    headers = Message(); headers['Retry-After'] = '5'
-    def rejected(*args, **kwargs):
-        raise HTTPError('http://localhost', 503, 'busy', headers,
-                        BytesIO(b'{"detail":"Preview queue busy. Please retry."}'))
-    monkeypatch.setattr(b, 'api', rejected)
-    monkeypatch.setattr(b.time, 'sleep', lambda _: None)
-    with pytest.raises(RuntimeError, match='reason=preview_queue; retries=4'):
-        b.editor_job('http://localhost', 'court01', [{'start': 'a', 'end': 'b'}])
+def test_the_service_under_test_never_sees_production_settings(monkeypatch):
+    for name in ('ARENA_RECORDINGS_MOUNT_ID', 'ARENA_TEST_PAYMENTS', 'ARENA_R2_SECRET_KEY', 'ARENA_SUBSTREAM_RTSP_BASE', 'MERCADO_PAGO_ACCESS_TOKEN', 'MP_TOKEN'):
+        monkeypatch.setenv(name, 'secret')
+    found = isolated('vaapi')
+    assert found['ARENA_VIDEO_ENCODER'] == 'vaapi' and found['ARENA_PREVIEW_WARM'] == '1'
+    assert 'secret' not in found.values()

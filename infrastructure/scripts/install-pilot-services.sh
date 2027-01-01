@@ -4,7 +4,7 @@ set -euo pipefail
 repo=/home/arena/Documents/arena-replay
 cd "$repo"
 [[ $(id -un) == arena ]] || { echo 'Run as arena, not root.' >&2; exit 1; }
-if pgrep -f 'python.*-m recorder[.]benchmark' >/dev/null; then
+if pgrep -f 'infrastructure/benchmarks/' >/dev/null; then
     echo 'Benchmark is running; aborting installation.' >&2; exit 1
 fi
 [[ -x .venv/bin/python && -f frontend/dist/index.html && -d frontend/dist/assets ]] || {

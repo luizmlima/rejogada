@@ -18,10 +18,11 @@ from urllib.request import Request, urlopen
 from datetime import timedelta
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(ROOT / 'infrastructure' / 'playwright')]
+sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
 import comparativo as bench  # noqa: E402  clears inherited production configuration first
 
-PROFILE = {'ARENA_MEDIA_TOTAL_MBPS': '28', 'ARENA_MEDIA_PREVIEW_MBPS': '36', 'ARENA_MEDIA_DOWNLOAD_MBPS': '36', 'ARENA_MEDIA_BORROW_R2': '1'}
+PROFILE = {'ARENA_MEDIA_TOTAL_MBPS': '28'}
+WIFI = '10.6.9.1'
 
 
 def call(url, address, body=None, token=None, read=json.load):
@@ -35,16 +36,24 @@ def fairness(values):
     return sum(values) ** 2 / (len(values) * sum(v * v for v in values)) if any(values) else 0
 
 
-def share(url, clients, seconds):
+def visit(url, address):
+    """What a browser gets when it opens the site: a random cookie that only tells visits apart."""
+    with urlopen(Request(f'{url}/api/courts', headers={'CF-Connecting-IP': address}), timeout=30) as response:
+        return response.headers['Set-Cookie'].partition(';')[0]
+
+
+def share(url, clients, seconds, wifi=False):
     """`clients`: {address: [paths, one per simultaneous stream]}. Every stream repeats its
-    file until the time is over; what each address received in the window is compared."""
+    file until the time is over; what each visit received in the window is compared. With
+    `wifi`, everybody arrives from the same public address."""
+    sent = {a: {'CF-Connecting-IP': WIFI if wifi else a, 'Cookie': visit(url, a)} for a in clients}
     stop, got, refused, first, lock, finished = threading.Event(), dict.fromkeys(clients, 0), dict.fromkeys(clients, 0), [], threading.Lock(), []
 
     def stream(address, path):
         while not stop.is_set():
             asked = time.monotonic()
             try:
-                with urlopen(Request(url + path, headers={'CF-Connecting-IP': address}), timeout=60) as response:
+                with urlopen(Request(url + path, headers=sent[address]), timeout=60) as response:
                     started = None
                     while not stop.is_set() and (data := response.read(16384)):
                         if started is None:
@@ -139,18 +148,19 @@ def main():
             keep('8 prévias e 3 compras, R2 enviando', 'até 28 Mbps', result, limit(result, 28))
             result = share(url, people(16), args.seconds)
             keep('16 pessoas para 8 vagas de prévia', 'até 28 Mbps', result, limit(result, 28))
-            greedy = {'10.6.2.1': blocks[:7]} | people(3, first=8)
-            result = share(url, greedy, args.seconds)
-            keep('Uma pessoa com 7 fluxos e 3 com um', 'registro: não há limite por pessoa', result, limit(result, 28))
-            greedy = {'10.6.2.1': blocks[:12]} | people(3, first=12)
-            result = share(url, greedy, args.seconds)
-            keep('Uma pessoa com 12 fluxos e 3 com um', 'registro: não há limite por pessoa', result, limit(result, 28))
+            # Somebody else's greed must not keep a place from who asks for one.
+            for streams in (7, 12):
+                for wifi in (False, True):
+                    result = share(url, {'10.6.2.1': blocks[:streams]} | people(3, first=12), args.seconds, wifi)
+                    others = [v for a, v in result['por_cliente_mbps'].items() if a != '10.6.2.1']
+                    keep(f'Uma pessoa com {streams} fluxos e 3 com um' + (', mesmo Wi-Fi' if wifi else ''), 'até 28 Mbps e pelo menos 1,5 para cada um dos 3',
+                         result, limit(result, 28) and min(others) >= 1.5)
             busy.unlink()
     show = lambda v: '—' if v is None else str(v).replace('.', ',')
     failed = [r['cenario'] for r in rows if not r['ok']]
     text = ['# Divisão da banda de vídeo', '', 'API real, clientes nesta máquina, R2 simulado sem rede. Mede os limites da aplicação, não o link. Os 50 Mbps são hipótese.', '',
             f"Compra baixada sozinha com outras duas: {show(alone and alone['p50'])} s.", '',
-            '| Cenário | Limite | Total (Mbps) | Por cliente (Mbps) | Justiça (1 = igual) | Primeiro byte p50 / p95 (s) | Recusas 503 | Prévia inteira p50 (s) | Compra inteira p50 (s) | Limite respeitado |', '|---|---|---:|---|---:|---:|---:|---:|---:|---|']
+            '| Cenário | Limite | Total (Mbps) | Por cliente (Mbps) | Justiça (1 = igual) | Primeiro byte p50 / p95 (s) | Recusas 503 | Prévia inteira p50 (s) | Compra inteira p50 (s) | Como esperado |', '|---|---|---:|---|---:|---:|---:|---:|---:|---|']
     for r in rows:
         each = list(r['por_cliente_mbps'].values())
         text.append(f"| {r['cenario']} | {r['esperado']} | {show(r['total_mbps'])} | {show(min(each))} a {show(max(each))} | {show(r['justica'])} | {show((r['espera_primeiro_byte_s'] or {}).get('p50'))} / {show((r['espera_primeiro_byte_s'] or {}).get('p95'))} | {r['recusas_503']} | "

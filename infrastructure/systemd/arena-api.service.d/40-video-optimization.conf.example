@@ -1,3 +1,0 @@
-[Service]
-# A later EnvironmentFile overrides the corresponding pilot.env variables.
-EnvironmentFile=/etc/arena-replay/optimization.env

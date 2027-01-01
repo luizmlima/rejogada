@@ -1,19 +1,15 @@
 #!/usr/bin/env python3
-"""One report from everything the physical battery finished, also when it was interrupted."""
-from collections import Counter, defaultdict
-import importlib.util
+"""One report from everything the physical run finished, also when it was interrupted."""
+from collections import Counter
 import json
 from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(ROOT / 'infrastructure' / 'playwright')]
+sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
 import comparativo  # noqa: E402
 
-SPEC = importlib.util.spec_from_file_location('carga', ROOT / 'infrastructure' / 'scripts' / 'analisar-carga.py')
-work = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(work)
-LOADS = (('8-frio', '8 pessoas, cache frio, 30 compras por hora (controle)'), ('16-frio', '16 pessoas, cache frio, 30 compras por hora'),
+LOADS = (('compras', '16 pessoas, cache frio, uma compra a cada 25 s (validação rápida)'), ('8-frio', '8 pessoas, cache frio, 30 compras por hora (controle)'), ('16-frio', '16 pessoas, cache frio, 30 compras por hora'),
          ('16-parcial', '16 pessoas, cache parcial, 30 compras por hora (comercial)'), ('16-preparado', '16 pessoas, tudo preparado, 30 compras por hora'),
          ('16-extremo', '16 pessoas, cache frio, 8 compras por minuto (extremo)'))
 
@@ -50,7 +46,6 @@ def table(found):
     worst = lambda group, path: max((v for c in group if (v := comparativo._get(c, path)) is not None), default=None)
     mean = lambda group, path: (lambda v: sum(v) / len(v) if v else None)([v for c in group if (v := comparativo._get(c, path)) is not None])
     per = lambda group, f: ' · '.join(f(c) for c in group)
-    http = lambda c, *path: comparativo._get(c, ('servidor', 'http', *path))
 
     def status(group):
         codes = Counter()
@@ -114,7 +109,7 @@ def recovery(folder):
             memory = r['memoria_api_mib']
             text += [f'- **{label}**: {r["pessoas_concluidas"]} de {r["pessoas"]} concluíram; {r["compras_entregues"]} de {r["compras_pedidas"]} compras entregues; {len(r["erros"])} erro(s).',
                      f'  - Filas vazias {number(r["filas_vazias_apos_s"], 0)} s depois da última pessoa; pedidos ainda abertos no fim: {sum((r["abertos_no_fim"] or {}).values())}.',
-                     f'  - Preparo retomado após {number(r["preparo_retomado_apos_s"], 0)} s; {number(r["preparados_depois"], 0)} blocos nos {r["observado_depois_s"]} s seguintes.',
+                     f'  - Preparo retomado após {number(r["preparo_retomado_apos_s"], 0)} s; {number(r["preparados_depois"], 0)} blocos (recentes e de 48 h) nos {r["observado_depois_s"]} s seguintes.',
                      f'  - Segunda prévia no fim: {"não existe nesta versão" if not r["segunda_previa_no_fim"] else "disponível" if r["segunda_previa_no_fim"]["open"] else "fechada por não render"}.',
                      f'  - Memória da API (MiB): {number(memory["antes"], 0)} antes, {number(memory["maxima"], 0)} no máximo, {number(memory["depois_inicio"], 0)} → {number(memory["depois_fim"], 0)} no período calmo.',
                      f'  - Mínimo de câmeras gravando: {number(r["cameras_min"], 0)}.', *(f'  - {e}' for e in r['erros'])]
@@ -145,20 +140,33 @@ def losses(folder):
 
 
 def report(folder):
-    text = ['# Bateria física', '', '> Servidor físico, com câmeras, vídeo e pagamentos sintéticos. Não substitui a validação com câmeras, R2, pagamento e iPhone reais. Os 50 Mbps são hipótese.', '']
+    text = ['# Medição física', '', '> Servidor físico, com câmeras, vídeo e pagamentos sintéticos. Não substitui a validação com câmeras, R2, pagamento e iPhone reais. Os 50 Mbps são hipótese.', '']
     remote = load(folder / 'navegador.json')
     if remote:
         text += [f"Navegadores: Chromium {remote['versao']} em outra máquina ({remote['nucleos']} núcleos), {remote['mbps']:.0f} Mbps e {remote['ida_e_volta_ms']:.0f} ms pelo túnel antes do teste." + (f" **{remote['aviso'][0].upper()}{remote['aviso'][1:]}.**" if remote.get('aviso') else ''), '']
     text += ['## Pontos de atenção', '', *([f'- {p}' for p in losses(folder)] or ['- Nenhum entre as medições concluídas.']), '']
+    absent = []
     for name, title in LOADS:
         found = cells(folder, name)
-        text += [f'## {title}', '', *(table(found) if found else ['Não medido.']), '']
+        if not found:
+            absent.append(title.split(' (')[0])
+            continue
+        text += [f'## {title}', '', *table(found), '']
         detail = [f"- {c['versao']}, {c['rodada']}ª: {e}" for c in found for e in c['erros']]
         text += [*detail, ''] if detail else []
-    text += ['## Recuperação após sobrecarga', '', *(recovery(folder) or ['Não medido.']), '']
-    for name, title in (('capacidade', 'Capacidade por operação'), ('preparo', 'Preparo das 48 h'), ('banda', 'Banda')):
+    if found := recovery(folder):
+        text += ['## Recuperação após sobrecarga', '', *found, '']
+    else:
+        absent.append('Recuperação após sobrecarga')
+    for name, title in (('capacidade', 'Capacidade por operação'), ('preparo', 'Preparo das 48 h'), ('banda', 'Banda'), ('r2', 'R2 real')):
         path = folder / name / 'relatorio.md'
-        text += [f'## {title}', '', path.read_text().replace('\n## ', '\n### ').partition('\n')[2].strip() if path.is_file() else 'Interrompido; veja ' + f'`{name}/parcial.json`.' if (folder / name / 'parcial.json').is_file() else 'Não medido.', '']
+        if path.is_file():
+            text += [f'## {title}', '', path.read_text().replace('\n## ', '\n### ').partition('\n')[2].strip(), '']
+        elif (folder / name / 'parcial.json').is_file():
+            text += [f'## {title}', '', f'Interrompido; veja `{name}/parcial.json`.', '']
+        else:
+            absent.append(title)
+    text += [f'Não medido nesta execução: {"; ".join(absent)}.', ''] if absent else []
     for name, title in (('etapas.tsv', 'Etapas'), ('servicos.tsv', 'Serviços da arena')):
         if (folder / name).is_file():
             lines = [line.split('\t') for line in (folder / name).read_text().splitlines()]

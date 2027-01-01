@@ -8,7 +8,7 @@ import pytest
 from backend.orders import OrderStore
 from recorder.health import publish
 
-SPEC = importlib.util.spec_from_file_location('ocioso', Path(__file__).parents[1] / 'infrastructure' / 'scripts' / 'verificar-ocioso.py')
+SPEC = importlib.util.spec_from_file_location('ocioso', Path(__file__).parents[1] / 'infrastructure' / 'benchmarks' / 'verificar-ocioso.py')
 idle = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(idle)
 AFTERNOON = datetime(2026, 12, 31, 18, tzinfo=UTC)  # 15:00 at the arena, a Thursday

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The preparation of the 48 h on the real service, with four synthetic cameras recording.
 
-For each version, on the same service: blocks prepared per minute in three windows without
+On one service: blocks prepared per minute in three windows without
 anybody, blocks still missing, visitors and purchases that arrive in the middle of it, and
 direct requests of four people at once, alone and with a purchase. Then, without cameras, a
 small disk budget and an R2 stand-in show that the preparation respects the limit and sends
@@ -19,13 +19,9 @@ import time
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(ROOT / 'infrastructure' / 'playwright')]
+sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
 import comparativo as bench  # noqa: E402  clears inherited production configuration first
 
-BASE = {'ARENA_PREVIEW_BACKLOG': '1', 'ARENA_PREVIEW_PRIORITY': '1'}
-# The direct requests do not use pairs, so the same two services also compare one preview at
-# a time with the adaptive second one.
-VERSIONS = (('um-bloco, 1 prévia', BASE), ('par, 2 adaptativas', BASE | {'ARENA_PREVIEW_PAIR': '1', 'ARENA_PREVIEW_LANES': '2'}))
 LIVE = 8  # blocks closed per minute by four cameras
 WHOLE = 4 * 48 * 120
 
@@ -75,7 +71,7 @@ def burst(url, seeded, first, count=8, buyers=0):
 
 
 def measure(version, storage, seeded, clip, args, log):
-    result = {'versao': version['label'], 'opcoes': version['settings'], 'erros': []}
+    result = {'versao': version['label'], 'erros': []}
     with bench.services(version, storage, clip, args, log) as service:
         url, previews = service['url'], storage / 'previews' / 'api'
         count = lambda: len(list(previews.glob('*.mp4')))
@@ -193,18 +189,17 @@ def main():
     with tempfile.TemporaryDirectory(prefix='rejogada-preparo-') as folder:
         work = Path(folder)
         clip, minute = bench.source_media(work, args)
-        built = bench.export('codigo', args.version, {}, work)
-        for n, (label, settings) in enumerate(VERSIONS):
-            log, storage = args.report.resolve() / 'logs' / str(n), work / f'dados-{n}'
-            log.mkdir(parents=True)
-            storage.mkdir()
-            rows.append(measure(built | {'label': label, 'settings': settings}, storage, bench.seed(storage, minute), clip, args, log))
-            print(json.dumps({k: v for k, v in rows[-1].items() if k not in ('host', 'servidor')}, ensure_ascii=False), flush=True)
+        built = bench.export('atual', args.version, {}, work)
+        log, storage = args.report.resolve() / 'logs' / 'preparo', work / 'dados'
+        log.mkdir(parents=True)
+        storage.mkdir()
+        rows.append(measure(built, storage, bench.seed(storage, minute), clip, args, log))
+        print(json.dumps({k: v for k, v in rows[-1].items() if k not in ('host', 'servidor')}, ensure_ascii=False), flush=True)
         log, storage = args.report.resolve() / 'logs' / 'limites', work / 'dados-limites'
         log.mkdir()
         storage.mkdir()
         bench.seed(storage, minute)
-        limit = limits(built | {'label': 'limites', 'settings': VERSIONS[-1][1]}, storage, clip, args, log)
+        limit = limits(built, storage, clip, args, log)
     text = markdown(rows, limit, args.encoder, recording)
     (args.report / 'resultado.json').write_text(json.dumps({'commit': built['commit'], 'versoes': rows, 'projecao': [projection(r) for r in rows], 'limites': limit}, ensure_ascii=False, indent=1))
     (args.report / 'relatorio.md').write_text(text)

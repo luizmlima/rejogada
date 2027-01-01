@@ -3,7 +3,7 @@
 
   - how many previews per minute, one or two at a time;
   - what a preview costs in each half of a file and across two files, and what one
-    reading for two blocks saves (ARENA_PREVIEW_PAIR=1);
+    reading for two blocks saves;
   - speed, power and heat of the processor and use of the GPU meanwhile.
 
 Everything is repeated in rounds, alternating the order, so heat favours nobody.
@@ -25,11 +25,11 @@ import time
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
 for name in tuple(os.environ):
     if name.startswith(('ARENA_', 'MERCADO_PAGO_', 'MERCADOPAGO_', 'MP_')):
         del os.environ[name]
-from recorder import benchmark as base_bench
+import sintetico as base_bench
 from recorder.host import cpu_temperature_c
 from recorder.intel_gpu import GpuSampler
 from video_worker import encoding, processor
@@ -116,10 +116,7 @@ def main():
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
     args.report.mkdir(parents=True)
-
-    class Profile:
-        encoder, optimized, dual_stream, r2_test, payment_delay = args.encoder, True, False, False, 0
-    os.environ.update({k: v for k, v in base_bench.benchmark_environment(Profile, 'rtsp://127.0.0.1:8554/medida').items() if k.startswith('ARENA_')})
+    os.environ.update({k: v for k, v in base_bench.isolated(args.encoder).items() if k.startswith('ARENA_')})
     rows = []
     with tempfile.TemporaryDirectory(prefix='rejogada-capacidade-') as folder:
         work = Path(folder)

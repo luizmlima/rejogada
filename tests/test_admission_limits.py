@@ -10,8 +10,8 @@ from starlette.responses import JSONResponse
 from backend.main import create_app
 from backend.orders import OrderCapacity, OrderStore
 from backend.public_security import PublicGuard
-from recorder.benchmark import cpu_temperature_c
 from recorder.catalog import Segment
+from recorder.host import cpu_temperature_c
 
 SELECTION = {'court':'court01','mode':'replay','delivery':'combined','ranges':[]}
 QUOTE = {'duration_seconds':1,'price_cents':500,'currency':'BRL'}

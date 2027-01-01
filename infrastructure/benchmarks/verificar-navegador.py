@@ -14,7 +14,7 @@ import sys
 import threading
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT), str(ROOT / 'infrastructure' / 'playwright')]
+sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
 import comparativo as bench  # noqa: E402
 
 DATA = os.urandom(8 * 2**20)

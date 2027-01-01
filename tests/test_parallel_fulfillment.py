@@ -1,5 +1,7 @@
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from threading import Event, Lock, Thread
+import sys
 import time
 from uuid import UUID, uuid4
 
@@ -10,7 +12,9 @@ from backend.r2_cache import Config, R2Cache
 from backend.speculative import Speculative
 from test_r2_speculative import FakeS3, create_order
 from video_worker.encoding import VideoBusy
-from recorder.benchmark import stage_metrics
+
+sys.path.insert(0, str(Path(__file__).parents[1] / 'infrastructure' / 'benchmarks'))
+from sintetico import stage_metrics
 
 
 def until(condition, timeout=5):

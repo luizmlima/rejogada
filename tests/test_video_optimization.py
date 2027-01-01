@@ -4,7 +4,6 @@ from datetime import UTC, datetime, timedelta
 from threading import Event
 import subprocess
 import time
-from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -173,29 +172,6 @@ def test_vaapi_multi_filter_appends_hardware_upload(monkeypatch):
     args=('ffmpeg','-filter_complex','[0:v]null[out]','-map','[out]','-c:v','libx264','-preset','fast','-pix_fmt','yuv420p','-b:v','500k','-maxrate','500k','-bufsize','1000k','out.mp4')
     result=h264_command(args,'vaapi',preview=True)
     assert '[0:v]null,format=nv12,hwupload[out]' in result and 'h264_vaapi' in result
-
-
-def test_benchmark_environment_isolation(monkeypatch):
-    from recorder.benchmark import benchmark_environment
-    monkeypatch.setenv('ARENA_RECORDINGS_MOUNT_ID','real-disk')
-    monkeypatch.setenv('ARENA_TEST_PAYMENTS','0')
-    monkeypatch.setenv('MERCADO_PAGO_ACCESS_TOKEN','secret')
-    monkeypatch.setenv('ARENA_SUBSTREAM_RTSP_BASE','secret')
-    args=SimpleNamespace(encoder='vaapi',optimized=True,dual_stream=True)
-    e=benchmark_environment(args,'rtsp://127.0.0.1:8554/isolated')
-    assert e['ARENA_SUBSTREAM_RTSP_BASE']=='rtsp://127.0.0.1:8554/isolated/sub'
-    assert e['ARENA_VIDEO_ENCODER']=='vaapi' and e['ARENA_PREVIEW_WARM']=='1'
-    assert all(k not in e for k in ('MERCADO_PAGO_ACCESS_TOKEN','ARENA_RECORDINGS_MOUNT_ID','ARENA_TEST_PAYMENTS'))
-
-
-def test_benchmark_matches_actual_virtual_window(tmp_path):
-    from recorder.benchmark import editor_ranges
-    t=datetime(2026,12,28,20,0,1,200000,tzinfo=UTC)
-    rows=[payload(t,t+timedelta(seconds=180))]
-    actual=editor_ranges(rows,virtual=True)
-    assert len(actual)==3
-    assert [datetime.fromisoformat(x['start']).second for x in actual]==[2,32,2]
-    assert all(datetime.fromisoformat(x['end'])-datetime.fromisoformat(x['start'])==timedelta(seconds=30) for x in actual)
 
 
 def test_real_ffmpeg_vaapi_failure_falls_back_to_cpu(tmp_path,monkeypatch,caplog):

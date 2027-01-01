@@ -1,22 +1,37 @@
 import importlib.util
 from pathlib import Path
+import re
 
-SPEC = importlib.util.spec_from_file_location('verificar', Path(__file__).parents[1] / 'infrastructure' / 'scripts' / 'verificar-configuracao.py')
+ROOT = Path(__file__).parents[1]
+SPEC = importlib.util.spec_from_file_location('verificar', ROOT / 'infrastructure' / 'scripts' / 'verificar-configuracao.py')
 check = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check)
+PROFILE = check.profile(check.PROFILE.read_text())
+CODE = '\n'.join(p.read_text() for folder in ('backend', 'recorder', 'video_worker') for p in (ROOT / folder).glob('*.py'))
 
 
 def test_only_known_plain_settings_are_ever_read():
-    names = check.DEFAULTS.keys() | check.APPROVED.keys()
-    raw = b'\0'.join([b'ARENA_VIDEO_ENCODER=vaapi', b'ARENA_MP_ACCESS_TOKEN=segredo', b'ARENA_R2_SECRET_ACCESS_KEY=segredo', b'ARENA_VAAPI_DEVICE=a b?c=segredo', b''])
+    names = PROFILE.keys() | set(check.RETIRED)
+    raw = b'\0'.join([b'ARENA_VIDEO_ENCODER=vaapi', b'ARENA_MP_ACCESS_TOKEN=segredo', b'ARENA_R2_SECRET_KEY=segredo', b'ARENA_VAAPI_DEVICE=a b?c=segredo', b''])
     assert check.selected(raw, names) == {'ARENA_VIDEO_ENCODER': 'vaapi', 'ARENA_VAAPI_DEVICE': '(valor oculto)'}
-    assert not any(word in name for name in names for word in ('TOKEN', 'SECRET', 'KEY', 'MP_', 'R2'))
+    assert not any(word in name for name in names for word in ('TOKEN', 'SECRET', 'KEY', 'MP_', 'ACCOUNT'))
 
 
-def test_a_missing_encoder_is_reported_because_the_code_then_uses_the_cpu():
-    bench = {'ARENA_VIDEO_ENCODER': 'vaapi'}
-    state = lambda live, name: next(row[3] for row in check.compare(live, bench) if row[0] == name)
-    assert state({}, 'ARENA_VIDEO_ENCODER') == 'DIFERENTE'
-    assert state({'ARENA_VIDEO_ENCODER': 'vaapi-strict'}, 'ARENA_VIDEO_ENCODER') == 'igual'
-    assert state({}, 'ARENA_PREVIEW_CACHE_MAX_MIB') == 'DIFERENTE'
-    assert state({'ARENA_PREVIEW_CACHE_MAX_MIB': '18432'}, 'ARENA_PREVIEW_CACHE_MAX_MIB') == 'igual'
+def test_anything_absent_or_different_is_reported():
+    assert {row[3] for row in check.compare(PROFILE, PROFILE)} == {'igual'}
+    state = {row[0]: row[3] for row in check.compare(PROFILE | {'ARENA_VIDEO_ENCODER': 'vaapi-strict', 'ARENA_PREVIEW_LANES': '1'}, PROFILE)}
+    assert state['ARENA_VIDEO_ENCODER'] == state['ARENA_PREVIEW_LANES'] == 'DIFERENTE'
+    assert {row[3] for row in check.compare({}, PROFILE)} == {'DIFERENTE'}
+
+
+def test_the_code_reads_every_setting_of_the_profile_and_no_retired_one():
+    read = set(re.findall(r'ARENA_[A-Z0-9_]+', CODE))
+    assert PROFILE.keys() <= read
+    assert not read & set(check.RETIRED)
+
+
+def test_the_api_unit_loads_the_profile_after_the_file_of_the_installation():
+    unit = (ROOT / 'infrastructure' / 'systemd' / 'arena-api.service').read_text()
+    files = re.findall(r'^EnvironmentFile=(.*)', unit, re.M)
+    assert [Path(f).name for f in files] == ['pilot.env', 'homologada.env']
+    assert files[1].endswith(str(check.PROFILE.relative_to(ROOT)))
