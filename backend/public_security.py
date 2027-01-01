@@ -1,6 +1,7 @@
 """Bounded API guard for a single Uvicorn process; not a replacement for a firewall."""
 import asyncio
 import os
+import secrets
 from ipaddress import ip_address, ip_network
 import re
 import shutil
@@ -11,6 +12,8 @@ from threading import BoundedSemaphore, Event, Lock
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from starlette.responses import JSONResponse
+
+from backend.media_delivery import FairSlots
 
 MAX_BODY = 16 * 1024
 # Provisional pilot limits. Keep free space for recording and paid exports.
@@ -104,6 +107,26 @@ IMAGE_ADMISSION_SLOTS = 8
 IMAGE = re.compile(r'/api/courts/[^/]+/filmstrip/[^/]+')
 PUBLIC_READ = re.compile(r'/api/(?:health|courts|checkout/config|courts/court0[1-4]/(?:recordings|filmstrip/[0-9]{1,10})|previews/[0-9a-fA-F-]{36})')
 PUBLIC_POST = re.compile(r'/api/courts/court0[1-4]/(?:preview|quote)')
+
+
+# Who is asking for video, only to divide the transfers fairly: a random number of this
+# browser session. It identifies nobody, and is neither stored nor logged here. Who sends
+# none shares the places of one visitor with the others like that at the same address.
+VISIT_COOKIE = 'arena_visita'
+VISIT = re.compile(r'[A-Za-z0-9_-]{22}')
+PURCHASE = re.compile(r'/api/downloads/([0-9a-fA-F-]{36})/')
+PREVIEW_TRANSFERS, PREVIEW_TRANSFERS_PER_VISIT = 8, 2  # one asks for a block at a time; two tabs
+DOWNLOADS, DOWNLOADS_PER_ORDER = 5, 3
+
+
+def visit_of(scope):
+    for name, value in scope.get('headers', ()):
+        if name.lower() == b'cookie':
+            for pair in value.decode('latin-1').split(';'):
+                key, _, token = pair.strip().partition('=')
+                if key == VISIT_COOKIE and VISIT.fullmatch(token):
+                    return token
+    return None
 
 
 class RequestLimits:
@@ -216,8 +239,8 @@ class PublicGuard:
         self.image_slots = BoundedSemaphore(IMAGE_ADMISSION_SLOTS)
         self.preview_turn = asyncio.Lock()
         self.parallel_hits = os.environ.get('ARENA_PREVIEW_PARALLEL_HITS') == '1'
-        self.media_slots = BoundedSemaphore(8)  # preview transfers
-        self.download_slots = BoundedSemaphore(5)
+        self.media_slots = FairSlots(PREVIEW_TRANSFERS, PREVIEW_TRANSFERS_PER_VISIT)
+        self.download_slots = FairSlots(DOWNLOADS, DOWNLOADS_PER_ORDER)
         # Slow uploads and checkout writes must not exhaust all API slots.
         self.write_slots = BoundedSemaphore(12)
         self.order_slots = BoundedSemaphore(8)
@@ -241,13 +264,6 @@ class PublicGuard:
             needed.append(self.order_read_slots)
         if group == 'catalog':
             needed.append(self.catalog_slots)
-        # Only actual origin bodies consume media slots; a signed R2 redirect
-        # uses the global API limit but must not wait for local downloads.
-        if self.media is None or method != 'GET':
-            if path.startswith('/api/previews/'):
-                needed.append(self.media_slots)
-            elif path.startswith('/api/downloads/'):
-                needed.append(self.download_slots)
         try:
             for semaphore in needed:
                 if not semaphore.acquire(blocking=False):
@@ -269,6 +285,8 @@ class PublicGuard:
         if scope['type'] != 'http':
             return await self.app(scope, receive, send)
         path, method = scope['path'], scope['method']
+        visit = visit_of(scope)
+        new_visit = visit is None and path.startswith('/api/courts')
 
         async def secured_send(message):
             if message['type'] == 'http.response.start':
@@ -276,6 +294,8 @@ class PublicGuard:
                 cache = (b'private, max-age=31536000, immutable'
                          if method in ('GET', 'HEAD') and message['status'] in (200, 304)
                          and HASHED_ASSET.fullmatch(path) else b'no-store')
+                if new_visit:
+                    headers.append((b'set-cookie', f'{VISIT_COOKIE}={secrets.token_urlsafe(16)}; Path=/api; HttpOnly; SameSite=Strict'.encode()))
                 security = [(b'cache-control', cache), (b'x-content-type-options', b'nosniff'),
                             (b'referrer-policy', b'no-referrer'), (b'x-frame-options', b'DENY')]
                 names = {k for k, _ in security}
@@ -343,8 +363,11 @@ class PublicGuard:
         if group_for(path, method) != 'preview':
             if self.media is not None and method == 'GET' and path.startswith(('/api/previews/', '/api/downloads/')):
                 kind = 'preview' if path.startswith('/api/previews/') else 'download'
+                # Only actual origin bodies take a place; a signed R2 redirect never waits.
                 slots = self.media_slots if kind == 'preview' else self.download_slots
-                return await self.media.serve(self.app, scope, receive, secured_send, kind, slots=slots)
+                order = PURCHASE.match(path)
+                session = order[1].lower() if order else visit or f'address {ip}'
+                return await self.media.serve(self.app, scope, receive, secured_send, kind, slots=slots, session=session)
             return await self.app(scope, receive, secured_send)
 
         # Queue only after body validation and peer/global rate admission. Waiting

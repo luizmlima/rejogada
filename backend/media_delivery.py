@@ -1,5 +1,6 @@
 """Single-worker video pacing and aggregate origin telemetry."""
 import asyncio
+from collections import Counter
 from contextlib import asynccontextmanager
 import json
 import logging
@@ -35,6 +36,35 @@ class Pacer:
     def reserve(self, size):
         self.next = max(self.clock(), self.next) + size / self.rate
         return self.next
+
+
+class FairSlots:
+    """Transfer places shared by sessions, used only on the event loop.
+
+    One session never holds more than `each` places, and a free place goes to who has
+    fewest, then to who waits longest. A session is the visitor's cookie (or a purchased
+    order), not an address: everybody on the arena's Wi-Fi may have the same address.
+    """
+    def __init__(self, places, each):
+        self.places, self.each, self.held, self.waiting = places, each, Counter(), []
+
+    def take(self, ticket):
+        """`ticket` is [session]: the same object in every try, so that it keeps its turn."""
+        if not any(t is ticket for t in self.waiting):
+            self.waiting.append(ticket)
+        allowed = [t for t in self.waiting if self.held[t[0]] < self.each]
+        if self.held.total() >= self.places or not allowed or min(allowed, key=lambda t: self.held[t[0]]) is not ticket:
+            return False
+        self.leave(ticket)
+        self.held[ticket[0]] += 1
+        return True
+
+    def leave(self, ticket):
+        self.waiting = [t for t in self.waiting if t is not ticket]
+
+    def release(self, ticket):
+        self.held[ticket[0]] -= 1
+        self.held += Counter()  # forget who holds nothing
 
 
 class MediaDisconnected(Exception):
@@ -80,11 +110,11 @@ class MediaDelivery:
         self.interrupted = dict.fromkeys(self.rates, 0)
         self.started = time.time()
 
-    async def serve(self, app, scope, receive, send, kind, *, slots=None):
+    async def serve(self, app, scope, receive, send, kind, *, slots=None, session=None):
         # Force ASGI body messages rather than a server-specific file-send shortcut.
         scope = dict(scope, extensions={k:v for k,v in scope.get('extensions', {}).items()
                                        if k != 'http.response.pathsend'})
-        stream = Pacer(self.per_stream[kind])
+        stream, ticket = Pacer(self.per_stream[kind]), [session]
         disconnected = asyncio.Event()
         monitor = None
         streaming = finished = admitted = False
@@ -107,7 +137,7 @@ class MediaDelivery:
                     streaming = False  # not before the transfer is admitted
                     monitor = asyncio.create_task(watch())
                     limit = time.monotonic() + SLOT_WAIT_SECONDS
-                    while slots is not None and not slots.acquire(blocking=False):
+                    while slots is not None and not slots.take(ticket):
                         if time.monotonic() >= limit:
                             raise MediaBusy()
                         await wait_until(time.monotonic() + .05, disconnected)
@@ -121,12 +151,16 @@ class MediaDelivery:
             data = message.get('body', b'')
             for offset in range(0, len(data), CHUNK):
                 part = data[offset:offset + CHUNK]
-                await wait_until(stream.reserve(len(part)), disconnected)
-                await wait_until(self.pacers[kind].reserve(len(part)), disconnected)
+                if disconnected.is_set():
+                    raise MediaDisconnected()
+                # Every limit counts from the same moment. Waiting for one after the other
+                # would add them up: 10 Mbps for a purchase were 6 in practice.
+                ready = max(stream.reserve(len(part)), self.pacers[kind].reserve(len(part)))
                 if self.total is not None:
                     if self.idle_mbps is not None:
                         self.total.rate = (self.total_mbps + self.idle_mbps()) * 1_000_000 / 8
-                    await wait_until(self.total.reserve(len(part)), disconnected)
+                    ready = max(ready, self.total.reserve(len(part)))
+                await wait_until(ready, disconnected)
                 await send({'type': 'http.response.body', 'body': part, 'more_body': True})
                 self.bytes[kind] += len(part)
                 if self.usage is not None:
@@ -146,7 +180,9 @@ class MediaDelivery:
                                headers={'Retry-After': '5'})(scope, receive, send)
         finally:
             if admitted:
-                slots.release()
+                slots.release(ticket)
+            elif slots is not None:
+                slots.leave(ticket)
             if streaming:
                 self.active[kind] -= 1
                 (self.completed if finished else self.interrupted)[kind] += 1

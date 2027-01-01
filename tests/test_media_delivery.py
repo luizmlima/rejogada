@@ -4,8 +4,8 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from starlette.responses import Response
 from backend.main import create_app
-from backend.media_delivery import MediaDelivery, Pacer, read_metrics, write_metrics
-from backend.public_security import PublicGuard
+from backend.media_delivery import FairSlots, MediaDelivery, Pacer, read_metrics, write_metrics
+from backend.public_security import VISIT_COOKIE, PublicGuard
 
 
 def test_pacer_aggregate_reservations_without_idle_burst():
@@ -71,22 +71,24 @@ def test_pacing_preserves_body_and_counts_only_media():
     asyncio.run(run())
 
 
-def test_separate_admission_slots_preserve_preview_and_health():
+def test_separate_admission_slots_preserve_preview_and_health(monkeypatch):
+    monkeypatch.setattr('backend.media_delivery.SLOT_WAIT_SECONDS', .1)
     async def run():
         async def app(scope,receive,send):
-            await Response(b'OK')(scope,receive,send)
-        guard = PublicGuard(app)
-        for _ in range(5): assert guard.download_slots.acquire(blocking=False)
+            await Response(b'OK', media_type='video/mp4')(scope,receive,send)
+        guard = PublicGuard(app, media=MediaDelivery())
+        orders = [[n] for n in range(5)]
+        assert all(guard.download_slots.take(t) for t in orders)
         async def call(path):
             sent = []
-            async def receive(): return {'type':'http.request','body':b''}
+            incoming = asyncio.Queue()
             async def send(msg): sent.append(msg)
-            await guard({'type':'http','method':'GET','path':path,'headers':[],'client':('local',1)},receive,send)
+            await guard({'type':'http','method':'GET','path':path,'headers':[],'client':('local',1)},incoming.get,send)
             return sent[0]['status']
         assert await call('/api/downloads/order/file.mp4') == 503
         assert await call('/api/previews/file') == 200
         assert await call('/api/health') == 200
-        for _ in range(5): guard.download_slots.release()
+        for t in orders: guard.download_slots.release(t)
     asyncio.run(run())
 
 
@@ -126,8 +128,10 @@ def test_r2_redirect_not_blocked_by_local_transfer_slots(monkeypatch):
             else:
                 await Response(b'video',media_type='video/mp4')(scope,receive,send)
         guard=PublicGuard(app,media=media)
-        for _ in range(8): assert guard.media_slots.acquire(blocking=False)
-        for _ in range(5): assert guard.download_slots.acquire(blocking=False)
+        previews = [[n] for n in range(8)]
+        assert all(guard.media_slots.take(t) for t in previews)
+        orders = [[n] for n in range(5)]
+        assert all(guard.download_slots.take(t) for t in orders)
         async def call(path):
             messages=[]; incoming=asyncio.Queue()
             async def send(msg): messages.append(msg)
@@ -140,21 +144,21 @@ def test_r2_redirect_not_blocked_by_local_transfer_slots(monkeypatch):
             assert busy[0]['status']==503
             assert dict(busy[0]['headers'])[b'retry-after']==b'5'
             assert b'video' not in b''.join(m.get('body',b'') for m in busy)
-        for _ in range(8): guard.media_slots.release()
-        for _ in range(5): guard.download_slots.release()
+        for t in previews: guard.media_slots.release(t)
+        for t in orders: guard.download_slots.release(t)
         assert (await call('/api/previews/local'))[0]['status']==200
         assert (await call('/api/downloads/local'))[0]['status']==200
         assert media.active=={'preview':0,'download':0}
-        for _ in range(8): assert guard.media_slots.acquire(blocking=False)
-        for _ in range(5): assert guard.download_slots.acquire(blocking=False)
+        previews = [[n] for n in range(8)]
+        assert all(guard.media_slots.take(t) for t in previews)
+        orders = [[n] for n in range(5)]
+        assert all(guard.download_slots.take(t) for t in orders)
     asyncio.run(run())
 
 
 def test_a_transfer_waits_briefly_for_a_slot_instead_of_being_refused():
-    from threading import BoundedSemaphore
-
     async def run():
-        media, slots = MediaDelivery(), BoundedSemaphore(1)
+        media, slots, other = MediaDelivery(), FairSlots(1, 1), ['other']
 
         async def app(scope, receive, send):
             await Response(b'x' * 1000, media_type='video/mp4')(scope, receive, send)
@@ -164,9 +168,9 @@ def test_a_transfer_waits_briefly_for_a_slot_instead_of_being_refused():
 
             async def send(message):
                 sent.append(message)
-            await media.serve(app, {'type': 'http', 'method': 'GET'}, incoming.get, send, 'preview', slots=slots)
+            await media.serve(app, {'type': 'http', 'method': 'GET'}, incoming.get, send, 'preview', slots=slots, session='me')
             return sent
-        assert slots.acquire(blocking=False)
+        assert slots.take(other)
         waiting = asyncio.create_task(call(asyncio.Queue()))
         await asyncio.sleep(.2)
         assert not waiting.done() and media.active['preview'] == 0
@@ -175,10 +179,11 @@ def test_a_transfer_waits_briefly_for_a_slot_instead_of_being_refused():
         left.put_nowait({'type': 'http.disconnect'})
         assert await asyncio.wait_for(call(left), 1) == []
         assert media.interrupted['preview'] == 0
-        slots.release()
+        assert len(slots.waiting) == 1  # who left is no longer in the way
+        slots.release(other)
         sent = await asyncio.wait_for(waiting, 2)
         assert sent[0]['status'] == 200 and b''.join(m.get('body', b'') for m in sent) == b'x' * 1000
-        assert slots.acquire(blocking=False) and media.completed['preview'] == 1
+        assert slots.take(other) and media.completed['preview'] == 1
     asyncio.run(run())
 
 
@@ -232,3 +237,94 @@ def test_bandwidth_idle_in_r2_uploads_is_lent_and_returned(tmp_path, monkeypatch
     assert asyncio.run(rate()) == 31
     monkeypatch.delenv('ARENA_MEDIA_BORROW_R2')
     assert asyncio.run(rate()) == 28
+
+
+def test_transfer_places_are_shared_by_session():
+    slots = FairSlots(4, 2)
+    greedy = [['greedy'] for _ in range(5)]
+    assert [slots.take(t) for t in greedy] == [True, True, False, False, False]
+    # Two places are free although greedy has been waiting for longer.
+    first, second, third = ['a'], ['b'], ['a']
+    assert slots.take(first) and slots.take(second) and not slots.take(third)
+    fourth = ['c']
+    assert not slots.take(fourth)
+    slots.release(greedy[0])
+    assert not slots.take(greedy[2]) and not slots.take(third)  # 'c' has nothing yet
+    assert slots.take(fourth)
+    slots.release(second)
+    assert not slots.take(third) and slots.take(greedy[2])  # the same number: who waits longest
+    for ticket in (*greedy[3:], third):
+        slots.leave(ticket)
+    for ticket in (greedy[1], greedy[2], first, fourth):
+        slots.release(ticket)
+    assert not slots.held and not slots.waiting
+
+
+def test_one_visitor_cannot_take_the_transfers_of_others_on_the_same_wifi(monkeypatch):
+    monkeypatch.setattr('backend.media_delivery.SLOT_WAIT_SECONDS', .2)
+
+    async def run():
+        over = asyncio.Event()
+
+        async def app(scope, receive, send):
+            await send({'type': 'http.response.start', 'status': 200, 'headers': [(b'content-type', b'video/mp4')]})
+            await over.wait()
+            await send({'type': 'http.response.body', 'body': b'x', 'more_body': False})
+        guard = PublicGuard(app, media=MediaDelivery())
+
+        async def call(path, visit=None):
+            sent, incoming = [], asyncio.Queue()
+            headers = [(b'cookie', f'a=b; {VISIT_COOKIE}={visit}'.encode())] if visit else []
+
+            async def send(message):
+                sent.append(message)
+            await guard({'type': 'http', 'method': 'GET', 'path': path, 'headers': headers, 'client': ('10.0.0.1', 1)}, incoming.get, send)
+            return sent[0]['status']
+        block, order = '/api/previews/x', '/api/downloads/00000000-0000-4000-8000-00000000000{}/f.mp4'
+        calls = [asyncio.create_task(call(block, 'g' * 22)) for _ in range(7)]
+        calls += [asyncio.create_task(call(block, 'abcdef'[n] * 22)) for n in range(6)]
+        calls += [asyncio.create_task(call(order.format(1))) for _ in range(5)] + [asyncio.create_task(call(order.format(n))) for n in (2, 3)]
+        await asyncio.sleep(.5)
+        over.set()
+        answers = await asyncio.gather(*calls)
+        assert sorted(answers[:7]) == [200] * 2 + [503] * 5
+        assert answers[7:13] == [200] * 6  # six people, one address
+        assert sorted(answers[13:18]) == [200] * 3 + [503] * 2 and answers[18:] == [200] * 2
+        # Without the cookie (or with an invented format), together they are one visitor.
+        over.clear()
+        calls = [asyncio.create_task(call(block, v)) for v in (None, None, 'short', None)]
+        await asyncio.sleep(.5)
+        over.set()
+        assert sorted(await asyncio.gather(*calls)) == [200] * 2 + [503] * 2
+        assert not guard.media_slots.held and not guard.media_slots.waiting
+    asyncio.run(run())
+
+
+def test_the_session_number_is_given_once_and_only_to_the_api(tmp_path):
+    with TestClient(create_app(tmp_path)) as client:
+        assert 'set-cookie' not in client.get('/api/health').headers
+        given = client.get('/api/courts').headers['set-cookie']
+        assert given.startswith(VISIT_COOKIE + '=') and 'HttpOnly' in given and 'SameSite=Strict' in given and 'Path=/api' in given
+        assert 'expires' not in given.lower() and 'max-age' not in given.lower()
+        assert 'set-cookie' not in client.get('/api/courts').headers
+
+
+def test_limits_do_not_add_up(monkeypatch):
+    """10 Mbps for a purchase are 10, even with other ceilings above it."""
+    import time
+    monkeypatch.setenv('ARENA_MEDIA_TOTAL_MBPS', '28')
+    monkeypatch.setenv('ARENA_MEDIA_DOWNLOAD_MBPS', '36')
+
+    async def run():
+        media = MediaDelivery()
+
+        async def app(scope, receive, send):
+            await Response(b'x' * 1_250_000, media_type='video/mp4')(scope, receive, send)
+
+        async def send(_):
+            pass
+        begun = time.monotonic()
+        await media.serve(app, {'type': 'http', 'method': 'GET'}, asyncio.Queue().get, send, 'download')
+        # One after the other, the three waits took 1.63 s.
+        assert .95 < time.monotonic() - begun < 1.35
+    asyncio.run(run())
