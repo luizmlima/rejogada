@@ -1,0 +1,32 @@
+Rejogada
+Copyright (c) 2026-2027 Luiz Anselmo. Todos os direitos reservados.
+
+O código, a documentação, a marca e os dados próprios deste repositório são
+disponibilizados somente para leitura. Nenhuma licença é concedida, expressa ou
+implícita. Sem autorização prévia e por escrito do titular, não é permitido usar,
+executar, copiar, modificar, distribuir, sublicenciar, vender ou oferecer como
+serviço este software, no todo ou em parte. Ficam ressalvados os direitos
+garantidos por lei e os que os Termos de Serviço do GitHub dão aos usuários da
+plataforma, como ver e fazer fork de um repositório público.
+
+O software é apresentado no estado em que se encontra, sem garantia.
+
+Componentes de terceiros
+
+Este aviso não se aplica a componentes de terceiros nem restringe os direitos que
+as licenças deles concedem. Cada um segue a própria licença:
+
+- Fonte Archivo (subconjunto em frontend/src/fonts/ e desenho do nome em
+  frontend/src/icons.tsx): Copyright 2020 The Archivo Project Authors,
+  SIL Open Font License 1.1. Texto em frontend/src/fonts/OFL.txt.
+- Dependências declaradas em pyproject.toml, uv.lock, frontend/package.json e
+  frontend/package-lock.json, e programas externos, como FFmpeg e MediaMTX:
+  não fazem parte deste repositório e são obtidos dos respectivos autores.
+
+---
+
+English summary: Copyright (c) 2026-2027 Luiz Anselmo. All rights reserved. The
+original material in this repository is available for reading only; no license is
+granted to use, run, copy, modify, distribute, or offer it as a service without
+prior written permission, except as provided by law or by the GitHub Terms of
+Service. Third-party components remain under their own licenses.
