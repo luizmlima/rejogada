@@ -1,19 +1,19 @@
 # Estado do projeto — 01/01/2027
 
-Piloto privado de uma arena com quatro quadras, ainda **não liberado comercialmente**. Desenvolvimento concluído; faltam a validação curta das últimas correções, a instalação e os testes com equipamentos reais. Histórico das etapas: [project-status-2026-12](historico/project-status-2026-12.md).
+Piloto privado de uma arena com quatro quadras, ainda **não liberado comercialmente**. Desenvolvimento concluído; faltam a instalação desta versão e os testes com equipamentos reais. Histórico das etapas: [project-status-2026-12](historico/project-status-2026-12.md).
 
 | | Situação |
 |---|---|
 | Produção | `12f6a5e`; esta versão ainda não foi instalada |
-| Última medição física | `0296e77`, 31/12/2026 ([resultados](desempenho.md)) |
+| Última medição física | `a1faca1`, 01/01/2027 ([resultados](desempenho.md)). Depois dela mudaram só a página após o pagamento, a limpeza e a instalação |
 | Novas cobranças | bloqueadas |
 | Compra real | uma, de R$ 2,50, em 29/12/2026, estornada pelo operador e confirmada no banco |
 
 ## Falta, em ordem
 
-1. [Validação física curta](implantacao.md#validação-física-curta), cerca de 30 minutos.
-2. [Instalação](implantacao.md#atualizar-deploy), com reversão pronta.
-3. O que depende de equipamento ou serviço real:
+1. [Instalação](implantacao.md#atualizar-deploy), com reversão automática em caso de falha.
+2. [Aprovação visual e funcional](homologacao.md#aprovação-visual-e-funcional); depois, merge na `main`.
+3. O que depende de equipamento ou serviço real, no [roteiro](homologacao.md#equipamentos-e-serviços-reais):
 
 | Depende de | O que confirmar |
 |---|---|

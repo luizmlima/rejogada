@@ -1,6 +1,8 @@
 # Configuração homologada
 
-O perfil fica em um só arquivo, versionado e sem segredos: [`infrastructure/systemd/homologada.env`](../infrastructure/systemd/homologada.env). A unidade `arena-api` lê esse arquivo direto do repositório, **depois** de `/etc/arena-replay/pilot.env`. Assim, atualizar ou reverter o código atualiza ou reverte também o perfil, e valores antigos esquecidos em `/etc` não o anulam.
+O perfil fica em um só arquivo, versionado e sem segredos: [`infrastructure/systemd/homologada.env`](../infrastructure/systemd/homologada.env). A unidade `arena-api` lê esse arquivo direto do repositório, **depois** de `/etc/arena-replay/pilot.env`. Assim, atualizar ou reverter o código atualiza ou reverte também o perfil.
+
+**Atenção à ordem:** um drop-in em `/etc/systemd/system/arena-api.service.d/` é lido **depois** do perfil e prevalece. É assim que entram as credenciais e um ajuste de propósito. Os drop-ins antigos `40-video-optimization.conf` e `45-export-queue.conf` tinham valores de vídeo e por isso são retirados na atualização. Uma linha `Environment=` nunca prevalece sobre um arquivo.
 
 | Arquivo | O que guarda | No Git |
 |---|---|---|
@@ -37,7 +39,7 @@ printf 'ARENA_MEDIA_TOTAL_MBPS=14\nARENA_MEDIA_DOWNLOAD_STREAM_MBPS=7\n' | sudo 
 sudo mkdir -p /etc/systemd/system/arena-api.service.d && printf '[Service]\nEnvironmentFile=/etc/arena-replay/local.env\n' | sudo tee /etc/systemd/system/arena-api.service.d/60-local.conf && sudo systemctl daemon-reload
 ```
 
-Depois, reinicie a API fora do horário de jogos. Uma linha `Environment=` não serve: no systemd, os arquivos prevalecem sobre ela.
+Depois, reinicie a API fora do horário de jogos. O verificador passa a marcar esses valores como DIFERENTE, o que nesse caso é esperado.
 
 ## Retenção
 
@@ -50,6 +52,10 @@ Depois, reinicie a API fora do horário de jogos. Uma linha `Environment=` não 
 | Vídeos comprados | 2 h depois de prontos | disco local e R2 |
 
 Esses prazos são regras do produto, não opções.
+
+## Horário de gravação
+
+Segunda a sexta, 17h–00h; sábado e domingo, 15h–00h, em `America/Fortaleza`. Fica no painel (Configurações), não em variável; o verificador mostra o que está valendo.
 
 ## O que ainda se pode mudar
 

@@ -1,8 +1,31 @@
 # Desempenho: o que foi medido, mantido e descartado
 
+## Última medição: `a1faca1`, 01/01/2027
+
+Modo `rapido`, contra a homologada anterior (`0296e77`), uma rodada por cenário. Números informados pelo responsável a partir do relatório; **os arquivos JSON não foram recebidos e não foram conferidos**.
+
+| | `0296e77` | `a1faca1` |
+|---|---:|---:|
+| Paga → pronta, p95 | 13,8 s | **8,7 s** |
+| Download da compra | 32,3 s | **19,3 s** |
+| Tráfego | | −7,9% |
+| Abertura do vídeo, mediana | **13,9 s** | 18,9 s |
+| Salto na barra, p95 | **34,1 s** | 41,7 s |
+| Respostas 503 a pedidos de bloco | **79** | 108 |
+
+16 de 16 visitas e todas as compras concluídas. Na recuperação, com até 16 pessoas chegando em sequência, trechos que ninguém havia preparado e compras a cada 20 s, 15 de 16 visitas terminaram, com seis esperas acima do limite do teste (cinco alças acima de 60 s e uma acima de 90 s). As filas esvaziaram e o preparo voltou em 7 s.
+
+**Leitura.** A piora é coerente com a prioridade dada à compra: enquanto uma exporta, só uma prévia por vez é feita, e a segunda que estava em andamento devolve a vaga e recomeça. Isso alonga a fila de quem espera um trecho frio. É o que o código faz, não uma causa demonstrada: foi uma rodada, e 79 contra 108 pode incluir variação. A revisão não achou trabalho repetido evitável: cada bloco é interrompido no máximo uma vez e volta ao primeiro lugar da fila, e quem fechou a página sai dela. **Nada foi alterado.**
+
+O 503 é a recusa controlada quando há gente demais esperando. A página avisa, mantém o lugar na fila e tenta de novo por até 2 minutos; o cliente só vê erro, com botão para tentar novamente, se nem assim conseguir.
+
+**Contagens.** "43 de 41 gerados na hora" comparava coisas diferentes: blocos que o servidor gerou, inclusive para quem já tinha mudado de ponto, e trechos distintos que chegaram às páginas. O relatório agora diz isso.
+
+## Medição ampliada: 31/12/2026
+
 Servidor da arena (Intel i5-1145G7, VAAPI), 31/12/2026, com câmeras, vídeo, compras e R2 **sintéticos** e navegadores em outro computador. Não substitui câmeras, internet, R2, Pix e celulares reais. Dados: [fisico-ampliado-2026-12-31](benchmarks/fisico-ampliado-2026-12-31/README.md). Todas as medições: [benchmarks](benchmarks/README.md).
 
-## Resultado
+### Resultado
 
 "Anterior" é a `97d7723`; "final", a `0296e77` com todas as opções. Cada cenário tem de 1 a 3 rodadas: diferenças pequenas não provam nada.
 
@@ -29,7 +52,7 @@ As quatro câmeras gravaram sem parar e nenhuma compra se perdeu em nenhum cená
 | "REVISAR" na recuperação | Uma alça esperou mais de 60 s; 16 de 16 visitas e 15 de 15 compras terminaram | Nenhuma |
 | Duas rodadas parciais | O notebook congelou. Nenhuma delas muda a conclusão | Não repetir a bateria |
 
-**As três correções foram verificadas só em ambiente de desenvolvimento.** O efeito no servidor depende da [validação curta](implantacao.md#validação-física-curta).
+As correções foram depois medidas no servidor: ver o início desta página.
 
 Banda depois da correção, na API real e em ambiente de desenvolvimento: 35,9 Mbps com o R2 parado e 28,0 com ele enviando. Com uma pessoa abrindo 7 ou 12 fluxos, ela recebeu 5,9 e cada uma das outras três 2,9 Mbps, também no mesmo Wi-Fi.
 

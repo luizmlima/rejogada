@@ -15,8 +15,9 @@ Instalação, atualização, diagnóstico e reversão: [implantacao.md](implanta
 
 Docker usa política de restart do compose. Quatro serviços reiniciam após saída
 anormal em 15 s. API com um processo e encerramento gracioso até 15 min;
-gravador e manutenção até 2 min. Gravador segue janela 18h–00h por padrão;
-manutenção às 04h America/Fortaleza, tentativas até 17h45. Backup verificado
+gravador e manutenção até 2 min. Gravador segue a agenda do painel
+(padrão: 17h–00h de segunda a sexta, 15h–00h no fim de semana);
+manutenção às 04h America/Fortaleza, com novas tentativas até pouco antes da abertura. Backup verificado
 precede limpeza diária. Serviço também aplica expiração periódica dos exports.
 Nenhuma restauração automática ou purge de emergência. Se banco/backup falhar,
 investigar, não reinicializar banco vazio. Reserva de 30 GiB para gravação é

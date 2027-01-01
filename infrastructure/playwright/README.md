@@ -44,6 +44,9 @@ Casos:
 Cenários adicionais, com o mesmo isolamento e build prévio:
 - `checkout_pix.py --report <novo>`: Pix em um toque com provedor sintético,
   cópia do código, cobrança única e resultado incerto.
+- `retorno.py --report <novo>`: depois do pagamento. Página descartada ou fechada,
+  conexão perdida, abas múltiplas, link em outro navegador, um só download
+  automático, tempo restante e fim das duas horas.
 - `interface.py --report <novo>`: alvos de toque, etapas e voltar do sistema,
   um só bloco quando a alça sai do trecho carregado, atalhos do desktop, renovação automática de links e
   alertas do painel (estado das câmeras simulado na resposta). Também confere

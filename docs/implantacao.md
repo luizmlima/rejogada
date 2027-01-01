@@ -22,75 +22,62 @@ sudo systemctl enable --now arena-replay.target
 
 ## Atualizar (deploy)
 
-Fora do horário de jogos, sem pedido aberto nem download no prazo de 2 horas. Site e Pix ficam fora do ar por alguns minutos. Esta versão **não muda dependências, preços nem credenciais**. Ela acrescenta duas tabelas ao banco e não altera as existentes.
+Fora do horário de jogos, sem pedido aberto nem download no prazo de 2 horas. O comando roda no clone separado, `~/rejogada-comparativo`, e leva a produção para o commit em que o clone está. Use `tmux`, para uma queda do SSH não atrapalhar.
 
-**1. Confira se a arena está parada.** O clone precisa estar no commit novo. Sem impedimento, o comando mostra só o próximo horário de abertura:
-
-```bash
-cd ~/rejogada-comparativo && .venv/bin/python infrastructure/benchmarks/verificar-ocioso.py --storage /home/arena/Documents/arena-replay/storage
-```
-
-**2. Anote a versão atual e confira alterações locais.** A segunda parte não pode mostrar nada:
+**1. Coloque o clone na versão aprovada.** Substitua `COMMIT`:
 
 ```bash
-cd /home/arena/Documents/arena-replay && git rev-parse HEAD | tee ~/rejogada-versao-anterior.txt && git status --short
+cd ~/rejogada-comparativo && git fetch origin claude/determined-bohr-l7ivx1 && git switch --detach COMMIT && uv sync --frozen
 ```
 
-**3. Guarde uma cópia do banco e da configuração:**
+**2. Ensaie.** Compila, testa com uma cópia do banco e confere se a arena está parada. Não altera nada:
 
 ```bash
-cd /home/arena/Documents/arena-replay && .venv/bin/python -m recorder.backup --create && sudo cp -a /etc/arena-replay /etc/arena-replay.antes
+cd ~/rejogada-comparativo && bash infrastructure/scripts/atualizar.sh --conferir
 ```
 
-**4. Pare os serviços:**
+**3. Atualize:**
 
 ```bash
-sudo systemctl stop arena-replay.target
+cd ~/rejogada-comparativo && bash infrastructure/scripts/atualizar.sh
 ```
 
-**5. Troque o código.** Substitua `COMMIT` pelo commit aprovado:
+Se a arena não abre hoje, acrescente `--arena-fechada`: ignora só o horário de funcionamento, nunca gravação ou pedidos em andamento.
 
-```bash
-cd /home/arena/Documents/arena-replay && git fetch origin claude/determined-bohr-l7ivx1 && git switch --detach COMMIT
-```
+O que o comando faz:
 
-**6. Compile a página e instale as unidades:**
+| Antes de parar o site | Depois |
+|---|---|
+| recusa alterações locais, mudança de dependências e arena em uso | troca código, página já compilada e unidades do systemd |
+| compila e monta a aplicação com o perfil homologado | retira os drop-ins `40-video-optimization` e `45-export-queue`, substituídos pelo perfil |
+| abre uma **cópia** do banco com a versão nova | liga e exige resposta da API, da página e quatro serviços ativos |
+| guarda versão, página, banco e configuração | mostra a configuração em uso e se novas cobranças estão liberadas |
 
-```bash
-cd /home/arena/Documents/arena-replay && (cd frontend && npm ci && npm run build) && bash infrastructure/scripts/install-pilot-services.sh
-```
+Qualquer falha depois da parada, inclusive Ctrl+C, traz a versão anterior de volta e confere se ela responde. O site fica fora do ar cerca de um minuto; se houver um envio terminando, a API pode esperar até 15 minutos para parar.
 
-**7. Ligue e confira:**
+As cópias ficam em `~/rejogada-implantacoes/` e, com acesso só de root por conter credenciais, em `/etc/arena-replay-anterior/`. Apague as antigas quando a versão nova estiver aprovada.
 
-```bash
-sudo systemctl start arena-replay.target
-```
-
-```bash
-cd /home/arena/Documents/arena-replay && bash infrastructure/scripts/pilot-status.sh && .venv/bin/python infrastructure/scripts/verificar-configuracao.py
-```
-
-Depois, pelo celular: abrir uma gravação, mover as alças e criar um recorte. No painel: quatro quadras e nenhum alerta novo.
-
-As prévias são preparadas de novo uma vez, porque o formato interno mudou. Nas primeiras horas, trechos ainda não preparados demoram mais. De preferência, atualize logo depois de fechar, para o preparo ocorrer de madrugada.
-
-Os arquivos antigos `40-video-optimization.conf`, `45-export-queue.conf` e `optimization.env`, se existirem em `/etc`, não atrapalham: o perfil novo prevalece. **Mantenha-os até não precisar mais reverter.**
+Depois, siga a [aprovação visual](homologacao.md#aprovação-visual-e-funcional). As prévias são preparadas de novo uma vez; nas primeiras horas, trechos ainda não preparados demoram mais. De preferência, atualize logo depois de fechar.
 
 ## Reverter
 
-Use se uma compra falhar, a gravação parar ou o site ficar instável. Fotografe ou copie o erro antes.
+Use se uma compra falhar, a gravação parar ou o site ficar instável. Copie o erro antes.
 
 ```bash
-sudo systemctl stop arena-replay.target
+cd ~/rejogada-comparativo && bash infrastructure/scripts/atualizar.sh --reverter
 ```
+
+Em emergência, com pedidos abertos, acrescente `--mesmo-em-uso`: o site para por instantes e os pedidos continuam depois.
+
+**O banco nunca é restaurado**, porque isso apagaria pedidos e pagamentos recentes. A versão nova só acrescenta duas tabelas (`payment_checks` e `provider_health`); a `12f6a5e` abre o mesmo banco e as ignora. Isso foi ensaiado com um banco sintético. A cópia serve só para banco danificado, com ajuda.
+
+Riscos conhecidos: a versão antiga não corrige sozinha um pagamento recusado pelo provedor, e não conhece as miniaturas `.webp` em `storage/previews/api`, que ficam sem uso.
+
+Se nem a atualização nem a reversão religarem o site:
 
 ```bash
-cd /home/arena/Documents/arena-replay && git switch --detach "$(cat ~/rejogada-versao-anterior.txt)" && (cd frontend && npm ci && npm run build) && bash infrastructure/scripts/install-pilot-services.sh && sudo systemctl start arena-replay.target
+sudo systemctl reset-failed 'arena-*'; sudo systemctl start arena-replay.target; sudo journalctl -u arena-api -n 100 --no-pager
 ```
-
-**Não restaure o banco.** A versão anterior lê o banco atual e ignora as tabelas novas; restaurar a cópia apagaria os pedidos feitos desde então. Isso foi ensaiado com um banco sintético: criado na `12f6a5e`, aberto pela versão nova e de novo pela antiga. A cópia serve só para banco danificado.
-
-O instalador precisa rodar também na reversão: a unidade nova aponta para um arquivo que a versão antiga não tem. As miniaturas guardadas em `storage/previews/api/*.webp` ficam sem uso e podem ser apagadas se a reversão for definitiva.
 
 ## Diagnosticar
 
@@ -107,13 +94,7 @@ Os registros não trazem e-mail, código Pix nem links, mas revise antes de envi
 
 ## Validação física curta
 
-Cerca de 30 minutos. Mede só o que mudou nesta etapa e compara com a versão homologada em 31/12 (`0296e77`):
-
-| Parte | O que precisa acontecer |
-|---|---|
-| `compras` | 16 pessoas e compras ao mesmo tempo: compra pronta em tempo próximo ao da versão sem segunda prévia (p95 de 8,7 s em 31/12; a homologada deu 13,2), sem piorar a abertura do vídeo |
-| `banda` | total até 36 Mbps com o R2 parado e 28 com ele enviando; quem abre 7 ou 12 fluxos não deixa nenhuma das outras três pessoas abaixo de 1,5 Mbps, inclusive no mesmo Wi-Fi |
-| `recuperacao` | depois da sobrecarga, filas vazias, memória estável e preparo retomado (recentes, antigos e pares) |
+Executada em 01/01/2027 na `a1faca1` ([resultado](desempenho.md)). **Não precisa ser repetida** para a versão atual: depois dela não mudou nada na fila de vídeo, na codificação nem na banda. Use de novo só se algum desses pontos mudar. Cerca de 30 minutos.
 
 Prepare o clone:
 
