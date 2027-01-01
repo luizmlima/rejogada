@@ -58,14 +58,6 @@ def test_expired_or_missing_preview_regenerates(tmp_path, monkeypatch):
     assert len(calls) == 3
 
 
-def test_reuse_can_be_disabled(tmp_path, monkeypatch):
-    _, calls, request = setup_preview(tmp_path, monkeypatch)
-    monkeypatch.setenv('ARENA_PREVIEW_REUSE','0')
-    client = TestClient(create_app(tmp_path))
-    assert request(client) != request(client)
-    assert len(calls) == 2
-
-
 def test_reuse_survives_api_restart_and_profile_changes(tmp_path, monkeypatch):
     _, calls, request = setup_preview(tmp_path, monkeypatch)
     first = request(TestClient(create_app(tmp_path)))

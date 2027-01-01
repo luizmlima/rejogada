@@ -1,4 +1,4 @@
-"""When a second preview may be encoded at the same time (ARENA_PREVIEW_LANES=2).
+"""When a second preview may be encoded at the same time (ARENA_PREVIEW_LANES=1 disables it).
 
 Only while no purchase is being exported, a video slot is free, and this machine really
 gains from it: if two at once take almost twice as long as one, the second lane closes

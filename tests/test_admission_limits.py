@@ -183,7 +183,7 @@ def test_eight_previews_same_ip_are_queued(tmp_path, monkeypatch):
 
 def test_preview_queue_bounded_and_separate_from_catalog():
     import httpx
-    from backend.public_security import PREVIEW_ADMISSION_SLOTS
+    from backend.public_security import PREVIEW_ADMISSION_SLOTS, READY_ADMISSION_SLOTS
     async def run():
         entered, release = asyncio.Event(), asyncio.Event()
         catalog_entered = asyncio.Queue()
@@ -199,7 +199,7 @@ def test_preview_queue_bounded_and_separate_from_catalog():
         guard = PublicGuard(app)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=guard),base_url='http://test') as client:
             path = '/api/courts/court01/preview'
-            tasks = [asyncio.create_task(client.post(path,json={})) for _ in range(PREVIEW_ADMISSION_SLOTS)]
+            tasks = [asyncio.create_task(client.post(path,json={})) for _ in range(PREVIEW_ADMISSION_SLOTS + READY_ADMISSION_SLOTS)]
             try:
                 await asyncio.wait_for(entered.wait(),1)
                 await asyncio.sleep(0.05)
@@ -218,53 +218,4 @@ def test_preview_queue_bounded_and_separate_from_catalog():
                 results = await asyncio.gather(*tasks)
             assert all(r.status_code == 200 for r in results)
             assert (await client.post(path,json={})).status_code == 200
-    asyncio.run(run())
-
-
-def test_preview_queue_timeout_releases_slot(monkeypatch):
-    import httpx
-    monkeypatch.setattr('backend.public_security.PREVIEW_WAIT_SECONDS',0.05)
-    async def run():
-        entered, release = asyncio.Event(), asyncio.Event()
-        async def app(scope,receive,send):
-            entered.set()
-            await release.wait()
-            await JSONResponse({'ok':True})(scope,receive,send)
-        guard = PublicGuard(app)
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=guard),base_url='http://test') as client:
-            path = '/api/courts/court01/preview'
-            first = asyncio.create_task(client.post(path,json={}))
-            try:
-                await asyncio.wait_for(entered.wait(),1)
-                response = await client.post(path,json={})
-                assert response.status_code == 503 and response.headers['retry-after']=='5'
-            finally:
-                release.set()
-                assert (await first).status_code == 200
-            assert (await client.post(path,json={})).status_code == 200
-    asyncio.run(run())
-
-
-def test_preview_queue_disconnect_does_not_generate():
-    async def run():
-        guard = PublicGuard(lambda *args: None)
-        await guard.preview_turn.acquire()
-        called = []
-        async def app(scope,receive,send):
-            called.append(True)
-            await JSONResponse({'ok':True})(scope,receive,send)
-        guard.app = app
-        messages = asyncio.Queue()
-        messages.put_nowait({'type':'http.request','body':b'{}'})
-        messages.put_nowait({'type':'http.disconnect'})
-        sent = []
-        async def send(message): sent.append(message)
-        scope = {'type':'http','path':'/api/courts/court01/preview','method':'POST','headers':[(b'content-type',b'application/json')],'client':('local',1)}
-        await asyncio.wait_for(guard(scope,messages.get,send),1)
-        assert not called and not sent
-        assert guard.preview_turn.locked()
-        guard.preview_turn.release()
-        assert not guard.preview_turn.locked()
-        for _ in range(10): assert guard.preview_slots.acquire(blocking=False)
-        for _ in range(10): guard.preview_slots.release()
     asyncio.run(run())

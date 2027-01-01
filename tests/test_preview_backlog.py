@@ -1,4 +1,4 @@
-"""Older blocks are prepared only by option, in idle periods, and never at anybody's expense."""
+"""Older blocks are prepared only in idle periods, and never at anybody's expense."""
 from datetime import UTC, datetime, timedelta
 from threading import Event
 import time
@@ -42,13 +42,11 @@ def test_newest_first_inside_the_window_and_each_block_only_once(tmp_path):
     assert backlog.left() == 0
 
 
-def application(tmp_path, monkeypatch, *, option='1', start=None, **more):
+def application(tmp_path, monkeypatch, *, calm=True, start=None, **more):
     start = start or (datetime.now(UTC) - 3 * HOUR).replace(minute=0, second=0, microsecond=0)
     segments = recorded(tmp_path, start, 2)
     monkeypatch.setenv('ARENA_PREVIEW_WARM', '1')
-    monkeypatch.setenv('ARENA_PREVIEW_PARALLEL_HITS', '1')
     monkeypatch.setenv('ARENA_PREVIEW_DIAGNOSTICS', '1')
-    monkeypatch.setenv('ARENA_PREVIEW_BACKLOG', option)
     monkeypatch.setattr('backend.main.load_catalog', lambda root, court: segments if court == 'court01' else [])
     done, encoded = Event(), []
 
@@ -58,7 +56,7 @@ def application(tmp_path, monkeypatch, *, option='1', start=None, **more):
         if len(encoded) == 4:
             done.set()
     monkeypatch.setattr('backend.main.generate_preview', generate)
-    monkeypatch.setattr('backend.main.calm', lambda: True)
+    monkeypatch.setattr('backend.main.calm', lambda: calm)
     return start, encoded, done, create_app(tmp_path, recording_window_hours=48, **more)
 
 
@@ -72,8 +70,8 @@ def test_idle_server_prepares_the_old_blocks_and_the_visitor_finds_them_ready(tm
     assert len(encoded) == 4
 
 
-def test_without_the_option_or_with_the_machine_in_use_nothing_old_is_prepared(tmp_path, monkeypatch):
-    _, encoded, done, app = application(tmp_path, monkeypatch, option='0')
+def test_with_the_machine_hot_or_in_use_nothing_old_is_prepared(tmp_path, monkeypatch):
+    _, encoded, done, app = application(tmp_path, monkeypatch, calm=False)
     with TestClient(app):
         assert not done.wait(6)
     assert not encoded

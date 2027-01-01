@@ -47,7 +47,6 @@ def test_who_left_or_waited_too_long_frees_the_place():
 
 
 def test_guard_reports_a_disconnected_visitor_and_frees_the_slot(monkeypatch):
-    monkeypatch.setenv('ARENA_PREVIEW_PARALLEL_HITS', '1')
     seen = []
 
     async def app(scope, receive, send):
@@ -155,8 +154,8 @@ def test_a_full_queue_still_serves_a_block_already_prepared(tmp_path, monkeypatc
     source = tmp_path / 'main.ts'
     source.write_bytes(b'closed')
     segments = [Segment(source, start + timedelta(minutes=i), start + timedelta(minutes=i + 1)) for i in range(12)]
-    monkeypatch.setenv('ARENA_PREVIEW_PARALLEL_HITS', '1')
     monkeypatch.setattr('backend.main.load_catalog', lambda *_: segments)
+    monkeypatch.setenv('ARENA_PREVIEW_LANES', '1')  # one at a time: this is about who waits
     started, release, encoded = Event(), Event(), []
 
     def generate(source, output, clip):
@@ -199,7 +198,6 @@ def test_visitors_of_the_same_block_do_not_wait_for_the_others(tmp_path, monkeyp
     start = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=5)
     source = tmp_path / 'main.ts'
     source.write_bytes(b'closed')
-    monkeypatch.setenv('ARENA_PREVIEW_PARALLEL_HITS', '1')
     monkeypatch.setattr('backend.main.load_catalog', lambda *_: [Segment(source, start, start + timedelta(minutes=2))])
     first, second = Event(), Event()
 

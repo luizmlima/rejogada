@@ -1,4 +1,5 @@
 import asyncio
+from types import SimpleNamespace
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -187,14 +188,12 @@ def test_a_transfer_waits_briefly_for_a_slot_instead_of_being_refused():
     asyncio.run(run())
 
 
-def test_optional_total_ceiling_covers_previews_and_downloads_together(monkeypatch):
+def test_total_ceiling_covers_previews_and_downloads_together(monkeypatch):
     import time
-    assert MediaDelivery().total is None
+    assert MediaDelivery().total_mbps == 28
     monkeypatch.setenv('ARENA_MEDIA_TOTAL_MBPS', '8')
     monkeypatch.setenv('ARENA_MEDIA_PREVIEW_STREAM_MBPS', '100')
-    monkeypatch.setenv('ARENA_MEDIA_PREVIEW_MBPS', '100')
     monkeypatch.setenv('ARENA_MEDIA_DOWNLOAD_STREAM_MBPS', '100')
-    monkeypatch.setenv('ARENA_MEDIA_DOWNLOAD_MBPS', '100')
 
     async def run():
         media = MediaDelivery()
@@ -206,7 +205,7 @@ def test_optional_total_ceiling_covers_previews_and_downloads_together(monkeypat
             pass
         begun = time.monotonic()
         await asyncio.gather(*(media.serve(app, {'type': 'http', 'method': 'GET'}, asyncio.Queue().get, send, kind) for kind in ('preview', 'download')))
-        # 500 kB at 8 Mbps take 0.5 s; each limit alone would allow 0.02 s.
+        # 500 kB at 8 Mbps take 0.5 s; the limit of each transfer alone would allow 0.02 s.
         assert .45 < time.monotonic() - begun < 1.5
         assert media.completed == {'preview': 1, 'download': 1}
     asyncio.run(run())
@@ -221,8 +220,6 @@ def test_bandwidth_idle_in_r2_uploads_is_lent_and_returned(tmp_path, monkeypatch
     cloud.inflight[PREFIX + 'orders/x'] = 1
     assert cloud.idle_mbps() == 0
     cloud.inflight.clear()
-    monkeypatch.setenv('ARENA_MEDIA_BORROW_R2', '1')
-    assert MediaDelivery(idle_mbps=cloud.idle_mbps).idle_mbps is None  # only with a total
     monkeypatch.setenv('ARENA_MEDIA_TOTAL_MBPS', '28')
 
     async def rate():
@@ -235,7 +232,7 @@ def test_bandwidth_idle_in_r2_uploads_is_lent_and_returned(tmp_path, monkeypatch
     assert asyncio.run(rate()) == 36
     cloud.inflight[PREFIX + 'orders/x'] = 1
     assert asyncio.run(rate()) == 31
-    monkeypatch.delenv('ARENA_MEDIA_BORROW_R2')
+    cloud = SimpleNamespace(idle_mbps=None)  # without R2 there is nothing to lend
     assert asyncio.run(rate()) == 28
 
 
@@ -313,7 +310,6 @@ def test_limits_do_not_add_up(monkeypatch):
     """10 Mbps for a purchase are 10, even with other ceilings above it."""
     import time
     monkeypatch.setenv('ARENA_MEDIA_TOTAL_MBPS', '28')
-    monkeypatch.setenv('ARENA_MEDIA_DOWNLOAD_MBPS', '36')
 
     async def run():
         media = MediaDelivery()

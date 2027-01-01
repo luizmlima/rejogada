@@ -74,7 +74,7 @@ def worker(storage: Path, store: OrderStore, stop: Event, speculative=None, clou
     active = set()
     # Optional exports give way to people once; the second time they are finished, so
     # that a busy hour does not keep repeating the same half.
-    priority, stopped = os.getenv('ARENA_PREVIEW_PRIORITY', '0') == '1', set()
+    stopped = set()
 
     def needed(identifier):
         # Never when it was paid meanwhile: it became somebody's purchase.
@@ -115,7 +115,7 @@ def worker(storage: Path, store: OrderStore, stop: Event, speculative=None, clou
                                 if speculative is not None:
                                     speculative.forget(identifier)
                             else:
-                                once = priority and identifier not in stopped
+                                once = identifier not in stopped
                                 with background_video(), give_way(lambda: needed(identifier)) if once else nullcontext():
                                     fulfill(storage, order)
                                 speculative.done(identifier)

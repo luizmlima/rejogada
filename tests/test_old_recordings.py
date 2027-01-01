@@ -35,7 +35,6 @@ def old(tmp_path, monkeypatch):
         encoded.append(kwargs)
         output.write_bytes(b'preview')
     monkeypatch.setattr('backend.main.generate_preview', encode)
-    monkeypatch.setenv('ARENA_PREVIEW_PARALLEL_HITS', '1')
     sdk = FakeS3()
     cloud = R2Cache(tmp_path, Config('a' * 32, 'rejogada-test'), sdk)
     return tmp_path, now, encoded, sdk, cloud

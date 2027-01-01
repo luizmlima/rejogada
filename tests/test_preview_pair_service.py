@@ -30,7 +30,6 @@ def test_nobody_waits_for_the_second_block_when_starting_over_is_faster():
 
 
 def paired(tmp_path, monkeypatch, generate):
-    monkeypatch.setenv('ARENA_PREVIEW_PAIR', '1')
     start, alone, done, app = application(tmp_path, monkeypatch)
     monkeypatch.setattr('backend.main.generate_preview_pair', generate)
     return start, alone, done, app

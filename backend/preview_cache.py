@@ -14,15 +14,12 @@ from backend.public_security import PREVIEW_SPARE_SECONDS, PREVIEW_TTL_SECONDS, 
 
 log = logging.getLogger(__name__)
 # Change this version when the watermark/filter/encoding semantics change.
-PROFILE_VERSION = 'protected-preview-v4-fragmented'
+PROFILE_VERSION = 'protected-preview-v5'
 # Longer than any playback of a 60-second block, including retries.
 EVICTION_GRACE_SECONDS = 15 * 60
 EVICTION_LOW_WATERMARK = 0.9
-PROFILE_SETTINGS = ('ARENA_PREVIEW_BITRATE_KBPS', 'ARENA_VIDEO_ENCODER',
-                    'ARENA_VAAPI_PREVIEW_RATE_CONTROL', 'ARENA_VAAPI_PREVIEW_QP',
-                    'ARENA_VAAPI_DEVICE', 'ARENA_PREVIEW_SINGLE_PASS', 'ARENA_STREAM_COPY',
-                    'ARENA_VAAPI_QP', 'ARENA_PREVIEW_MULTIPASS', 'ARENA_USE_SUBSTREAM',
-                    'ARENA_PREVIEW_CANVAS', 'ARENA_PREVIEW_SUBSTREAM_OFFSETS',
+PROFILE_SETTINGS = ('ARENA_PREVIEW_BITRATE_KBPS', 'ARENA_VIDEO_ENCODER', 'ARENA_VAAPI_DEVICE',
+                    'ARENA_USE_SUBSTREAM', 'ARENA_PREVIEW_SUBSTREAM_OFFSETS',
                     'ARENA_CPU_VIDEO_PRESET', 'ARENA_CPU_VIDEO_THREADS')
 
 

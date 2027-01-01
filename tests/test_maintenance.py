@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, time
+from datetime import datetime, timedelta
 from threading import Event, Thread
 from unittest.mock import Mock
 import pytest

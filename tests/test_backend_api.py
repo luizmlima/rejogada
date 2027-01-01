@@ -78,35 +78,31 @@ def test_real_preview(tmp_path):
     assert list(path.parent.iterdir()) == [path]
 
 
-@pytest.mark.parametrize('switch,split,fast', [('1',False,True),('1',True,False),('0',False,False)])
-def test_preview_selects_safe_pipeline(tmp_path, monkeypatch, switch, split, fast):
-    monkeypatch.setenv('ARENA_PREVIEW_SINGLE_PASS',switch)
+@pytest.mark.parametrize('split', [False, True])
+def test_preview_reads_its_files_once(tmp_path, monkeypatch, split):
     segments = [Segment(tmp_path/'a.ts',BASE,BASE+timedelta(seconds=10 if split else 60))]
     if split:
         segments.append(Segment(tmp_path/'b.ts',BASE+timedelta(seconds=10),BASE+timedelta(seconds=60)))
     for segment in segments:
         segment.path.write_bytes(b'mocked-recording')
     monkeypatch.setattr('backend.main.load_catalog',lambda *_: segments)
-    exports, previews = [], []
-    def export(*args):
-        exports.append(args)
-        return args[-1]
-    def preview(source,dest,**kw):
-        previews.append((source,kw))
+    alone, together = [], []
+    def preview(source,dest,*,clip):
+        alone.append((source,clip.start,clip.end))
         dest.write_bytes(b'watermarked')
-    monkeypatch.setattr('backend.main.export_ranges',export)
+    def pieces(parts,dest):
+        together.append([(p.segment.path,p.start,p.end) for p in parts])
+        dest.write_bytes(b'watermarked')
     monkeypatch.setattr('backend.main.generate_preview',preview)
+    monkeypatch.setattr('backend.main.generate_preview_pieces',pieces)
     client = TestClient(create_app(tmp_path))
     response = client.post('/api/courts/court01/preview',json=rng(2,22))
     assert response.status_code == 200
     assert response.json()['watermarked'] is True
-    assert len(previews) == 1
-    assert len(exports) == (0 if fast else 1)
-    if fast:
-        assert previews[0][0] == segments[0].path
-        assert (previews[0][1]['clip'].start,previews[0][1]['clip'].end) == (2,22)
+    if split:
+        assert not alone and together == [[(segments[0].path,2,10),(segments[1].path,0,12)]]
     else:
-        assert previews[0][0].name == 'raw.mp4' and previews[0][1] == {}
+        assert not together and alone == [(segments[0].path,2,22)]
 
 
 def test_compact_recordings_preserve_gaps_and_legacy_response(tmp_path, monkeypatch):

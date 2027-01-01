@@ -8,7 +8,6 @@ from backend.admin import snapshot
 from backend.main import create_app
 from backend.orders import OrderStore, payment_deadline
 from recorder.storage_manager import run
-from recorder.storage_lock import storage_lock
 from test_storage_manager import NOW, session
 
 

@@ -3,7 +3,6 @@
 import json
 import os
 import subprocess
-from collections.abc import Iterable
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -47,81 +46,6 @@ def probe_video(source: str | Path) -> VideoInfo:
         return VideoInfo(duration, stream["width"], stream["height"], stream["codec_name"])
     except (ValueError, KeyError, IndexError, TypeError) as exc:
         raise VideoProcessingError("Unable to determine video properties.") from exc
-
-
-def _validate_ranges(clips: Iterable[ClipRange], duration: float) -> list[ClipRange]:
-    ordered = sorted(clips, key=lambda clip: clip.start)
-    if not ordered:
-        raise InvalidSelectionError("Select at least one clip.")
-    for index, clip in enumerate(ordered):
-        if clip.end > duration:
-            raise InvalidSelectionError("Clip extends beyond the source video.")
-        if index and clip.start < ordered[index - 1].end:
-            raise InvalidSelectionError("Selected clips must not overlap.")
-    return ordered
-
-
-def _encode_clip(source: Path, clip: ClipRange, destination: Path, encoder: str = "cpu") -> None:
-    _run(*h264_command((
-        "ffmpeg", "-hide_banner", "-loglevel", "error", "-xerror", "-nostdin", "-y",
-        "-ss", str(clip.start), "-i", str(source), "-t", str(clip.duration),
-        "-map", "0:v:0", "-an", "-sn", "-dn",
-        "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
-        "-movflags", "+faststart", str(destination),
-    ), encoder))
-
-
-def export_highlights(
-    source: str | Path, clips: Iterable[ClipRange], destination: str | Path,
-) -> Path:
-    """Encode clips in chronological order and concatenate them into one silent MP4.
-
-    Existing destination files are replaced only after successful processing.
-    The source must be one finite video file (not an RTSP stream).
-    Cuts are limited by frame timing; the source resolution is retained if even.
-    """
-    source = Path(source).resolve()
-    destination = Path(destination).resolve()
-    if source == destination:
-        raise InvalidSelectionError("Destination must not be the source video.")
-    if destination.suffix.lower() != ".mp4":
-        raise InvalidSelectionError("Destination must be an MP4 file.")
-    ordered = _validate_ranges(clips, probe_video(source).duration)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    return with_encoder(
-        lambda encoder: _export_highlights_encoded(source, ordered, destination, encoder),
-        (VideoProcessingError,),
-    )
-
-
-def _export_highlights_encoded(source: Path, ordered: list[ClipRange], destination: Path, encoder: str) -> Path:
-    with TemporaryDirectory(prefix="replay-", dir=destination.parent) as directory:
-        work = Path(directory)
-        names = []
-        for index, clip in enumerate(ordered):
-            name = f"clip_{index:04d}.mp4"
-            _encode_clip(source, clip, work / name, encoder)
-            names.append(name)
-        if len(names) == 1:
-            final = work / names[0]
-        else:
-            manifest = work / "concat.txt"
-            manifest.write_text("".join(f"file '{name}'\n" for name in names), encoding="utf-8")
-            final = work / "result.mp4"
-            _run(
-                "ffmpeg", "-hide_banner", "-loglevel", "error", "-xerror", "-nostdin", "-y",
-                "-f", "concat", "-safe", "1", "-i", str(manifest),
-                "-map", "0:v:0", "-c", "copy", "-movflags", "+faststart", str(final),
-            )
-        probe_video(final)
-        final.replace(destination)
-    return destination
-
-
-def export_clip(source: str | Path, clip: ClipRange, destination: str | Path) -> Path:
-    """Export a single selection using the same validation and encoding pipeline."""
-    return export_highlights(source, [clip], destination)
 
 
 def generate_preview(source: str | Path, destination: str | Path, *,
@@ -170,28 +94,22 @@ def _generate_preview_encoded(source: Path, destination: Path, video_filter: str
     return destination
 
 
+def fitted() -> str:
+    """Every preview has the same size, whatever the camera sends."""
+    return ('scale=854:480:force_original_aspect_ratio=decrease:force_divisible_by=2,'
+            'pad=854:480:(ow-iw)/2:(oh-ih)/2,setsar=1')
+
+
 def preview_filter() -> str:
     """Same visible watermark for main and secondary streams."""
-    canvas = os.environ.get('ARENA_PREVIEW_CANVAS', '')
-    if canvas not in ('', '854x480'):
-        raise ValueError('ARENA_PREVIEW_CANVAS must be empty or 854x480')
-    scale = ('scale=854:480:force_original_aspect_ratio=decrease:force_divisible_by=2,'
-             'pad=854:480:(ow-iw)/2:(oh-ih)/2,setsar=1') if canvas else "scale=-2:'min(480,trunc(ih/2)*2)'"
-    return (scale + ",drawtext=text='REJOGADA - PREVIA':fontcolor=white@0.65:"
+    return (f"{fitted()},drawtext=text='REJOGADA - PREVIA':fontcolor=white@0.65:"
             "fontsize=h/14:box=1:boxcolor=black@0.35:boxborderw=5:x=(w-tw)/2:y=(h-th)/2")
 
 
 def _combined_graph(pieces, sources, name='v') -> list[str]:
     """One block made of parts of several files, ending in [out]."""
-    # Without an explicit fixed canvas, preserve the normal source aspect ratio.
-    first = probe_video(pieces[0].segment.path)
-    height = min(480, first.height // 2 * 2)
-    width = max(2, round(first.width * height / first.height / 2) * 2)
-    if os.environ.get('ARENA_PREVIEW_CANVAS') == '854x480':
-        width, height = 854, 480
     graph = [f'{source}setpts=PTS-STARTPTS,trim=start={p.start:.6f}:end={p.end:.6f},'
-             f'setpts=PTS-STARTPTS,fps=30,scale={width}:{height}:force_original_aspect_ratio=decrease:'
-             f'force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1[{name}{i}]'
+             f'setpts=PTS-STARTPTS,fps=30,{fitted()}[{name}{i}]'
              for i, (p, source) in enumerate(zip(pieces, sources))]
     watermark = preview_filter().split(',drawtext=', 1)[1]
     graph.append(''.join(f'[{name}{i}]' for i in range(len(pieces))) +

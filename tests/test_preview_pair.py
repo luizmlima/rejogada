@@ -1,5 +1,4 @@
 """Two blocks from one reading must be the same videos as when encoded alone."""
-from pathlib import Path
 import shutil
 import subprocess
 from types import SimpleNamespace
@@ -31,8 +30,8 @@ def piece(path, a, b):
     return SimpleNamespace(segment=SimpleNamespace(path=path), start=a, end=b)
 
 
-@pytest.mark.parametrize('canvas, offset', [(None, 0), ('854x480', 7.4)])
-def test_each_block_is_identical_to_the_one_encoded_alone(files, tmp_path, monkeypatch, canvas, offset):
+@pytest.mark.parametrize('offset', [0, 7.4])
+def test_each_block_is_identical_to_the_one_encoded_alone(files, tmp_path, monkeypatch, offset):
     monkeypatch.setenv('ARENA_VIDEO_ENCODER', 'cpu')
     monkeypatch.setenv('ARENA_CPU_VIDEO_PRESET', 'veryfast')
     # With two threads x264 itself changes from one run to the next; with one, never.
@@ -43,8 +42,6 @@ def test_each_block_is_identical_to_the_one_encoded_alone(files, tmp_path, monke
         return tuple(command)
     monkeypatch.setenv('ARENA_CPU_VIDEO_THREADS', '2')
     monkeypatch.setattr(processor, 'h264_command', one_thread)
-    if canvas:
-        monkeypatch.setenv('ARENA_PREVIEW_CANVAS', canvas)
     first = [piece(files[0], offset, offset + 30)]
     second = [piece(files[0], offset + 30, 60)] + ([piece(files[1], 0, offset)] if offset else [])
     alone = [tmp_path / 'a.mp4', tmp_path / 'b.mp4']
@@ -72,7 +69,6 @@ def test_it_stops_at_once_and_leaves_nothing_when_somebody_needs_the_machine(fil
 
 def test_the_gpu_command_uploads_and_encodes_each_block_with_the_same_options(files, tmp_path, monkeypatch):
     monkeypatch.setenv('ARENA_VIDEO_ENCODER', 'vaapi-strict')
-    monkeypatch.setenv('ARENA_VAAPI_PREVIEW_RATE_CONTROL', 'vbr')
     commands = []
 
     def run(*args, timeout=None):

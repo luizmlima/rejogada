@@ -95,7 +95,6 @@ def client_identity(scope, trust_cloudflare=False):
 # Separate from catalog and checkout slots; all requests still share the global cap.
 CATALOG_ADMISSION_SLOTS = 12
 PREVIEW_ADMISSION_SLOTS = 10
-PREVIEW_WAIT_SECONDS = 60
 ABANDONED = 'arena.abandoned'  # scope key: set when the visitor disconnects
 # With every waiting place taken, a few requests may still look for a block that is
 # already prepared. They never wait nor encode: a miss is answered as busy at once.
@@ -237,8 +236,6 @@ class PublicGuard:
         self.preview_slots = BoundedSemaphore(PREVIEW_ADMISSION_SLOTS)
         self.ready_slots = BoundedSemaphore(READY_ADMISSION_SLOTS)
         self.image_slots = BoundedSemaphore(IMAGE_ADMISSION_SLOTS)
-        self.preview_turn = asyncio.Lock()
-        self.parallel_hits = os.environ.get('ARENA_PREVIEW_PARALLEL_HITS') == '1'
         self.media_slots = FairSlots(PREVIEW_TRANSFERS, PREVIEW_TRANSFERS_PER_VISIT)
         self.download_slots = FairSlots(DOWNLOADS, DOWNLOADS_PER_ORDER)
         # Slow uploads and checkout writes must not exhaust all API slots.
@@ -267,7 +264,7 @@ class PublicGuard:
         try:
             for semaphore in needed:
                 if not semaphore.acquire(blocking=False):
-                    if semaphore is self.preview_slots and self.parallel_hits and self.ready_slots.acquire(blocking=False):
+                    if semaphore is self.preview_slots and self.ready_slots.acquire(blocking=False):
                         acquired.append(self.ready_slots)
                         scope = scope | {READY_ONLY: True}
                         continue
@@ -370,56 +367,29 @@ class PublicGuard:
                 return await self.media.serve(self.app, scope, receive, secured_send, kind, slots=slots, session=session)
             return await self.app(scope, receive, secured_send)
 
-        # Queue only after body validation and peer/global rate admission. Waiting
-        # is async, before the storage lock and before Starlette's worker thread.
-        # The lock is FIFO on the single ASGI event loop; the outer semaphore
-        # bounds queued+active requests and preserves catalog/checkout capacity.
         async def wait_disconnect():
             while True:
                 if (await disconnect_receive())['type'] == 'http.disconnect':
                     return
                 await asyncio.sleep(0.05)
 
-        if self.parallel_hits:
-            # Endpoint serializes actual cache misses. The outer preview slot
-            # limit still bounds both hits and waiters. A visitor who leaves
-            # gives the place in that queue back.
-            abandoned = Event()
+        # Endpoint serializes actual cache misses. The outer preview slot
+        # limit still bounds both hits and waiters. A visitor who leaves
+        # gives the place in that queue back.
+        abandoned = Event()
 
-            async def watch():
-                await wait_disconnect()
-                abandoned.set()
-            watcher = asyncio.create_task(watch())
+        async def watch():
+            await wait_disconnect()
+            abandoned.set()
+        watcher = asyncio.create_task(watch())
 
-            async def watched_receive():
-                if not delivered:
-                    return await replay_receive()
-                await asyncio.shield(watcher)
-                return {'type': 'http.disconnect'}
-            try:
-                return await self.app(scope | {ABANDONED: abandoned}, watched_receive, secured_send)
-            finally:
-                watcher.cancel()
-                await asyncio.gather(watcher, return_exceptions=True)
-
-        turn = asyncio.create_task(self.preview_turn.acquire())
-        disconnected = asyncio.create_task(wait_disconnect())
+        async def watched_receive():
+            if not delivered:
+                return await replay_receive()
+            await asyncio.shield(watcher)
+            return {'type': 'http.disconnect'}
         try:
-            done, _ = await asyncio.wait((turn, disconnected),
-                timeout=PREVIEW_WAIT_SECONDS, return_when=asyncio.FIRST_COMPLETED)
-            if disconnected in done:
-                disconnected.result()
-                return
-            if turn not in done:
-                return await reject(503, 'Preview queue busy. Please retry.', {'Retry-After': '5'})
-            await turn
-            disconnected.cancel()
-            await asyncio.gather(disconnected, return_exceptions=True)
-            return await self.app(scope, receive, secured_send)
+            return await self.app(scope | {ABANDONED: abandoned}, watched_receive, secured_send)
         finally:
-            # Also release if a timeout/disconnect races with acquiring the lock.
-            turn.cancel()
-            disconnected.cancel()
-            await asyncio.gather(turn, disconnected, return_exceptions=True)
-            if not turn.cancelled() and turn.exception() is None and turn.result():
-                self.preview_turn.release()
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)

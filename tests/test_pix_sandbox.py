@@ -1,7 +1,6 @@
 from datetime import UTC, datetime, timedelta
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from pathlib import Path
 from uuid import uuid4, UUID
 
 import pytest
@@ -11,7 +10,6 @@ from backend.orders import OrderStore, expire_pending
 from backend.pix_sandbox import (PixService, PixError, verified, MARKER, MARKER_TEXT,
                                 MercadoPagoSandbox)
 from recorder.storage_manager import protected
-from recorder.catalog import Segment
 
 
 def payload(reference, approved=False):

@@ -173,7 +173,6 @@ def test_unaligned_and_disjoint_hour_are_not_full_hour(setup):
 
 def test_legacy_hour_order_retry_keeps_original_price(setup):
     from backend.orders import OrderStore
-    from uuid import UUID
     root,client=setup
     token=uuid4()
     selection={'court':'court01','mode':'replay','delivery':'both','ranges':[rng(0,3600)]}

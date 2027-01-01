@@ -531,7 +531,6 @@ def test_buyer_gets_a_preview_when_the_cache_is_full(tmp_path, monkeypatch):
     monkeypatch.setattr('backend.main.load_catalog', lambda *_: [Segment(tmp_path / 'a.ts', BASE, BASE + timedelta(hours=1))])
     monkeypatch.setattr(guard, 'PREVIEW_CACHE_MAX_BYTES', 1000)
     monkeypatch.setattr(guard, 'PREVIEW_FREE_RESERVE_BYTES', 0)
-    monkeypatch.setattr('backend.main.export_ranges', lambda *a, **kw: a[-1])
     monkeypatch.setattr('backend.main.generate_preview', lambda raw, dest, **kw: dest.write_bytes(b'new') and dest)
     client = TestClient(create_app(tmp_path, test_payments=False, public_mode=False), raise_server_exceptions=False)
     (tmp_path / 'previews' / 'api').mkdir(parents=True, exist_ok=True)

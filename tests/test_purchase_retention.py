@@ -6,7 +6,6 @@ import sqlite3
 from fastapi.testclient import TestClient
 from backend.main import create_app
 from backend.orders import OrderStore
-from backend.fulfillment import Tickets
 from recorder.storage_lock import storage_lock
 from recorder.storage_manager import run, expire_exports_tick
 

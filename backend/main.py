@@ -4,7 +4,6 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from functools import partial
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from threading import Event, Lock, Thread
 from typing import Literal
 from uuid import UUID, uuid4
@@ -39,7 +38,7 @@ from recorder.deployment import StorageUnavailable, require_recording_capacity
 from backend.media_delivery import MediaDelivery
 from backend.fulfillment import Tickets, filenames, worker, worker_lease
 from backend.order_upload import upload_loop
-from recorder.catalog import CatalogError, export_ranges, load_catalog, select_range, utc
+from recorder.catalog import CatalogError, load_catalog, select_range, utc
 from recorder.continuous import ARENA_ZONE, COURTS
 from video_worker import ClipRange, generate_preview
 from video_worker.exceptions import VideoError
@@ -233,20 +232,16 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
     app.add_middleware(StorageMiddleware)
     app.add_middleware(PublicGuard, public_mode=public_mode, media=media, trust_cloudflare=trust_cloudflare)
     previews = storage / 'previews' / 'api'
-    second_lane = SecondLane(int(os.environ.get('ARENA_PREVIEW_LANES', '1')), video_free)
+    second_lane = SecondLane(int(os.environ.get('ARENA_PREVIEW_LANES', '2')), video_free)
     preview_turn = PreviewTurn(lanes=second_lane.lanes)
-    parallel_hits = os.environ.get('ARENA_PREVIEW_PARALLEL_HITS') == '1'
-    reuse_previews = os.environ.get("ARENA_PREVIEW_REUSE", "1") == "1"
-    warm_enabled = reuse_previews and os.environ.get('ARENA_PREVIEW_WARM', '0') == '1'
+    # Recent blocks as soon as their file is closed; then, in idle periods, the rest of the
+    # public window. Visitors and purchases stop this work halfway instead of waiting.
+    warm_enabled = os.environ.get('ARENA_PREVIEW_WARM', '0') == '1'
     # Work in advance only: two neighbouring blocks from one reading of their file.
     # A visitor's request always encodes just the block asked for.
-    pair_enabled = os.environ.get('ARENA_PREVIEW_PAIR', '0') == '1' and os.environ.get('ARENA_USE_SUBSTREAM') != '1'
+    pair_enabled = os.environ.get('ARENA_USE_SUBSTREAM') != '1'
     pair_times = PairTimes()
-    # Visitors and purchases stop optional work halfway instead of waiting for it, and
-    # who needs a block now goes before who is only filling the player's memory.
-    priority = os.environ.get('ARENA_PREVIEW_PRIORITY', '0') == '1'
     stopped = set()  # blocks already stopped once: the next time they are finished
-    backlog_enabled = os.environ.get('ARENA_PREVIEW_BACKLOG', '0') == '1'
     # A weekend within 48 hours has 8,640 blocks and 2,160 filmstrips.
     preview_cache = PreviewCache(storage, previews, max_entries=16384 if warm_enabled else 4096)
     filmstrips = Filmstrips(storage, previews, preview_cache)
@@ -522,7 +517,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         return FileResponse(path, media_type='video/mp4', filename=filename,
                             headers={'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'})
 
-    def encode_preview(court, segments, ranges, pieces, output, still):
+    def encode_preview(court, ranges, pieces, output, still):
         if still:
             piece = pieces[0]
             generate_thumbnail(piece.segment.path, output, offset=piece.start)
@@ -531,22 +526,14 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         # authorize a range or to export a paid order.
         alternate = alternate_pieces(storage, court, *ranges[0])
         def encode(source_pieces):
-            if os.environ.get('ARENA_PREVIEW_SINGLE_PASS', '1') == '1' and len(source_pieces) == 1:
-                piece = source_pieces[0]
-                generate_preview(piece.segment.path, output, clip=ClipRange(piece.start, piece.end))
-            elif os.environ.get('ARENA_PREVIEW_MULTIPASS', '1') == '0':
+            if len(source_pieces) > 1:
                 generate_preview_pieces(source_pieces, output)
             else:
-                with TemporaryDirectory(prefix='api-preview-', dir=previews) as temp:
-                    raw = export_ranges(segments, ranges, Path(temp) / 'raw.mp4')
-                    generate_preview(raw, output)
+                piece = source_pieces[0]
+                generate_preview(piece.segment.path, output, clip=ClipRange(piece.start, piece.end))
         if alternate is not None:
             try:
-                if len(alternate) > 1:
-                    generate_preview_pieces(alternate, output)
-                else:
-                    piece = alternate[0]
-                    generate_preview(piece.segment.path, output, clip=ClipRange(piece.start, piece.end))
+                encode(alternate)
                 log.info('Secondary preview encoded: %s', court)
                 return
             except VideoBusy:
@@ -601,7 +588,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         pieces = select_range(segments, *ranges[0])
         if any(not private_file(storage, piece.segment.path) for piece in pieces):
             raise HTTPException(404, 'Recording unavailable')
-        key = preview_cache.key(court, pieces) if reuse_previews else None
+        key = preview_cache.key(court, pieces)
         extension = 'jpg' if still else 'mp4'
         if still and key is not None:
             key = ('still', key)
@@ -609,13 +596,14 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         cached = preview_cache.lookup(key, extension=extension, touch=not background)
         if cached is not None:
             return cached, False
-        delay = AHEAD_DELAY if ahead and priority else 0
+        # Who needs a block now goes before who is only filling the player's memory.
+        delay = AHEAD_DELAY if ahead else 0
         if ready_only:
             preview_turn.keep(key, delay)
             raise HTTPException(503, BUSY_DETAIL, headers={'Retry-After': '5'})
         if background:
             acquired = preview_turn.try_acquire(key)
-        elif parallel_hits:
+        else:
             # The ASGI guard still bounds admitted requests to ten. Only cache
             # misses wait in workers; warmed hits can complete independently.
             # Who closed the page leaves the queue instead of being encoded for.
@@ -625,8 +613,6 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 cached = preview_cache.lookup(key, extension=extension)
                 if cached is not None:
                     return cached, False
-        else:
-            acquired = preview_turn.acquire(0)
         if not acquired:
             raise HTTPException(429, 'Another preview is being generated.', headers={'Retry-After': '5'})
         # `evict` is off only for the older blocks: they stop for any purchase or visitor.
@@ -665,14 +651,14 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             comparable = not background and not exporting()  # a purchase would slow it down
             output = previews / f'{identifier}.{extension}'
             block = court, ranges[0][0]
-            if older or (background and priority or not background) and block not in stopped:
+            if older or block not in stopped:
                 # Of two visitor previews, the newest returns its slot to a purchase waiting
                 # for one: that purchase used to wait for the end of a whole preview.
                 needed = ((lambda: urgent() or preview_turn.wanted((key,))[1]) if background else
                           (lambda: exporting() and video_wanted() and preview_turn.spare(key)))
                 try:
                     with give_way(needed):
-                        encode_preview(court, segments, ranges, pieces, output, still)
+                        encode_preview(court, ranges, pieces, output, still)
                 except VideoBusy:
                     if len(stopped) >= 1024:
                         stopped.clear()
@@ -681,7 +667,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                         preview_turn.keep(key, -KEEP_SECONDS)  # first in the queue
                     raise
             else:
-                encode_preview(court, segments, ranges, pieces, output, still)
+                encode_preview(court, ranges, pieces, output, still)
             if not still:
                 seconds = time.monotonic() - begun
                 pair_times.add(1, seconds)
@@ -746,9 +732,8 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 preparation['backlog_left'] = backlog.left()
 
     def warm_loop(stop):
-        # Recent finalized blocks first. The rest of the 48 h only by explicit option.
         log.info('Preview warming enabled')
-        backlog = Backlog(COURTS, public_window, time.monotonic) if backlog_enabled and public_window is not None else None
+        backlog = Backlog(COURTS, public_window, time.monotonic) if public_window is not None else None
         cursor = served_courts = 0
         while not stop.wait(1):
             if backlog is not None and served_courts >= len(COURTS):

@@ -90,24 +90,17 @@ async def wait_until(deadline, disconnected):
 class MediaDelivery:
     def __init__(self, usage=None, idle_mbps=None):
         self.usage = usage
-        self.rates = {'preview': positive_env('ARENA_MEDIA_PREVIEW_MBPS', 24),
-                      'download': positive_env('ARENA_MEDIA_DOWNLOAD_MBPS', 50)}
         self.per_stream = {'preview': positive_env('ARENA_MEDIA_PREVIEW_STREAM_MBPS', 3),
                            'download': positive_env('ARENA_MEDIA_DOWNLOAD_STREAM_MBPS', 10)}
-        self.pacers = {k: Pacer(v) for k, v in self.rates.items()}
-        # Optional ceiling for previews and downloads together (docs/banda-e-upload.md).
-        # Unset, only the two limits above apply.
-        total = os.getenv('ARENA_MEDIA_TOTAL_MBPS')
-        self.total = Pacer(positive_env('ARENA_MEDIA_TOTAL_MBPS', 0)) if total else None
-        # With ARENA_MEDIA_BORROW_R2=1, what the R2 uploads are not using at this moment is
-        # added to that ceiling, and returned as soon as an upload begins. The sum of both,
-        # and so the reserve for payments and pages, stays the same.
-        self.total_mbps = positive_env('ARENA_MEDIA_TOTAL_MBPS', 0) if total else None
-        self.idle_mbps = idle_mbps if total and os.getenv('ARENA_MEDIA_BORROW_R2') == '1' else None
-        self.bytes = dict.fromkeys(self.rates, 0)
-        self.active = dict.fromkeys(self.rates, 0)
-        self.completed = dict.fromkeys(self.rates, 0)
-        self.interrupted = dict.fromkeys(self.rates, 0)
+        # One ceiling for previews and downloads together (docs/banda-e-upload.md). What the
+        # R2 uploads are not using at this moment is added to it, and returned as soon as an
+        # upload begins: the reserve for payments and pages stays the same.
+        self.total_mbps = positive_env('ARENA_MEDIA_TOTAL_MBPS', 28)
+        self.total, self.idle_mbps = Pacer(self.total_mbps), idle_mbps or (lambda: 0)
+        self.bytes = dict.fromkeys(self.per_stream, 0)
+        self.active = dict.fromkeys(self.per_stream, 0)
+        self.completed = dict.fromkeys(self.per_stream, 0)
+        self.interrupted = dict.fromkeys(self.per_stream, 0)
         self.started = time.time()
 
     async def serve(self, app, scope, receive, send, kind, *, slots=None, session=None):
@@ -153,14 +146,10 @@ class MediaDelivery:
                 part = data[offset:offset + CHUNK]
                 if disconnected.is_set():
                     raise MediaDisconnected()
-                # Every limit counts from the same moment. Waiting for one after the other
+                # Both limits count from the same moment. Waiting for one after the other
                 # would add them up: 10 Mbps for a purchase were 6 in practice.
-                ready = max(stream.reserve(len(part)), self.pacers[kind].reserve(len(part)))
-                if self.total is not None:
-                    if self.idle_mbps is not None:
-                        self.total.rate = (self.total_mbps + self.idle_mbps()) * 1_000_000 / 8
-                    ready = max(ready, self.total.reserve(len(part)))
-                await wait_until(ready, disconnected)
+                self.total.rate = (self.total_mbps + self.idle_mbps()) * 1_000_000 / 8
+                await wait_until(max(stream.reserve(len(part)), self.total.reserve(len(part))), disconnected)
                 await send({'type': 'http.response.body', 'body': part, 'more_body': True})
                 self.bytes[kind] += len(part)
                 if self.usage is not None:
@@ -194,9 +183,9 @@ class MediaDelivery:
         return {'updated_at': time.time(), 'started_at': self.started,
                 'groups': {k: {'bytes': self.bytes[k], 'active': self.active[k],
                                'completed': self.completed[k], 'interrupted': self.interrupted[k],
-                               'limit_mbps': self.rates[k], 'stream_mbps': self.per_stream[k],
+                               'limit_mbps': self.total_mbps, 'stream_mbps': self.per_stream[k],
                                'mbps': round((self.bytes[k]-previous[k])*8/max(elapsed, .001)/1e6, 3)}
-                           for k in self.rates}}
+                           for k in self.per_stream}}
 
     @asynccontextmanager
     async def telemetry(self, storage, extra=None):

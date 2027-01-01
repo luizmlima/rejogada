@@ -1,6 +1,6 @@
 """Prepare reusable 30-second previews from finalized recordings, never from live files.
 
-Recent blocks always go first. With ARENA_PREVIEW_BACKLOG=1, idle periods also
+Recent blocks always go first. Idle periods also
 prepare what was left behind in the public window, newest first.
 """
 from datetime import UTC, datetime, timedelta

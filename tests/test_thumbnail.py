@@ -2,14 +2,13 @@ from datetime import UTC, datetime, timedelta
 import os
 import subprocess
 import time
-from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from backend.main import create_app
 from backend.public_security import PREVIEW_TTL_SECONDS
 from recorder.catalog import Segment
-from video_worker.thumbnail import generate_thumbnail, MAX_THUMBNAIL_BYTES
+from video_worker.thumbnail import MAX_THUMBNAIL_BYTES
 
 BASE = datetime(2026, 12, 27, 21, tzinfo=UTC)
 

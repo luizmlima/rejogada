@@ -10,7 +10,6 @@ from backend.r2_cache import Config, R2Cache
 from backend.speculative import Speculative, MAX_RECENT
 from backend.orders import OrderStore
 from backend.main import create_app
-from backend.fulfillment import Tickets
 from recorder.catalog import Segment
 
 

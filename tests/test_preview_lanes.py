@@ -1,4 +1,4 @@
-"""A second preview at once: only by option, without purchases, and while it pays off."""
+"""A second preview at once: only without purchases, and while it pays off."""
 from threading import Event, Lock, Thread
 import time
 
@@ -83,7 +83,7 @@ def test_the_place_opens_for_who_already_waits_when_the_purchase_ends():
 def test_visitors_share_the_machine_only_without_purchases(tmp_path, monkeypatch, option, purchase, most):
     monkeypatch.setenv('ARENA_PREVIEW_LANES', option)
     monkeypatch.setattr('backend.preview_capacity.SecondLane.host', lambda self: True)
-    start, _, _, app = application(tmp_path, monkeypatch, option='0')
+    start, _, _, app = application(tmp_path, monkeypatch, calm=False)
     guard, now, peak, answers = Lock(), [0], [0], []
 
     def generate(source, output, clip):
@@ -114,7 +114,7 @@ def test_the_newest_of_two_previews_gives_its_slot_to_a_waiting_purchase(tmp_pat
     monkeypatch.setenv('ARENA_VIDEO_CONCURRENCY', '2')
     monkeypatch.setattr('video_worker.encoding._slots', None)
     monkeypatch.setattr('backend.preview_capacity.SecondLane.host', lambda self: True)
-    start, _, _, app = application(tmp_path, monkeypatch, option='0')
+    start, _, _, app = application(tmp_path, monkeypatch, calm=False)
     begun, answers, waited = [], [], []
 
     def generate(source, output, clip):

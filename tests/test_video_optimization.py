@@ -43,7 +43,6 @@ def test_warm_ranges_preserve_window_anchor_and_gaps(tmp_path):
 
 
 def test_single_encode_crosses_two_sources_and_keeps_watermark(tmp_path,monkeypatch):
-    monkeypatch.setenv('ARENA_PREVIEW_CANVAS','854x480')
     a=fixture(tmp_path/'a.mp4','red'); b=fixture(tmp_path/'b.mp4','blue')
     t=datetime.now(UTC); sa=Segment(a,t,t+timedelta(seconds=3)); sb=Segment(b,sa.end,sa.end+timedelta(seconds=3))
     dest=generate_preview_pieces([Piece(sa,1,3),Piece(sb,0,1)],tmp_path/'out.mp4')
@@ -137,7 +136,6 @@ def test_warm_cache_is_reused_by_api(tmp_path,monkeypatch):
 def test_parallel_cache_hit_not_blocked_by_cold_encode(tmp_path,monkeypatch):
     t=datetime.now(UTC)-timedelta(minutes=2)
     source=tmp_path/'main.ts'; source.write_bytes(b'closed')
-    monkeypatch.setenv('ARENA_PREVIEW_PARALLEL_HITS','1')
     monkeypatch.setenv('ARENA_PREVIEW_DIAGNOSTICS','1')
     monkeypatch.setattr('backend.main.load_catalog',lambda *_:[Segment(source,t,t+timedelta(seconds=60))])
     started,release=Event(),Event()
@@ -172,7 +170,6 @@ def test_background_slot_does_not_queue(monkeypatch):
 
 
 def test_vaapi_multi_filter_appends_hardware_upload(monkeypatch):
-    monkeypatch.setenv('ARENA_VAAPI_PREVIEW_RATE_CONTROL','vbr')
     args=('ffmpeg','-filter_complex','[0:v]null[out]','-map','[out]','-c:v','libx264','-preset','fast','-pix_fmt','yuv420p','-b:v','500k','-maxrate','500k','-bufsize','1000k','out.mp4')
     result=h264_command(args,'vaapi',preview=True)
     assert '[0:v]null,format=nv12,hwupload[out]' in result and 'h264_vaapi' in result

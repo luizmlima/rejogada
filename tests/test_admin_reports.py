@@ -12,7 +12,6 @@ from backend.orders import OrderStore
 from backend.r2_cache import Config, R2Cache
 from backend.usage import USAGE_FILE, Usage, read_usage
 from recorder import maintenance
-from recorder.continuous import ARENA_ZONE
 from recorder.settings import Settings
 from fastapi.testclient import TestClient
 from test_admin import AUTH, admin, login, make_order

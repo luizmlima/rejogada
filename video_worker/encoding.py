@@ -208,14 +208,10 @@ def h264_command(args: Sequence[str], encoder: str, *, preview: bool = False, so
             raise ValueError('Expected a final [out] video filter')
         cmd[filter_index] = cmd[filter_index][:-5] + ',format=nv12,hwupload[out]'
     cmd[cmd.index('libx264')] = 'h264_vaapi'
-    # VBR is opt-in until the physical VAAPI driver has been validated.
-    rate_control = os.environ.get('ARENA_VAAPI_PREVIEW_RATE_CONTROL', 'cqp').lower() if preview else 'cqp'
-    if social:
-        rate_control = 'vbr'
-    if rate_control not in ('cqp', 'vbr'):
-        raise ValueError('ARENA_VAAPI_PREVIEW_RATE_CONTROL must be cqp or vbr')
+    # Previews and social copies have a size to respect; originals, a quality.
+    bounded = preview or social
     remove = ('-preset', '-crf', '-pix_fmt')
-    if rate_control == 'cqp':
+    if not bounded:
         remove += ('-b:v', '-maxrate', '-bufsize')
     elif not all(flag in cmd for flag in ('-b:v', '-maxrate', '-bufsize')):
         raise ValueError('VBR preview requires explicit bitrate, maximum rate and buffer size')
@@ -224,11 +220,10 @@ def h264_command(args: Sequence[str], encoder: str, *, preview: bool = False, so
             index = cmd.index(flag)
             del cmd[index:index + 2]
     index = cmd.index('h264_vaapi') + 1
-    if rate_control == 'vbr':
+    if bounded:
         cmd[index:index] = ['-rc_mode', 'VBR']
     else:
-        qp = _qp('ARENA_VAAPI_PREVIEW_QP', 26) if preview else _qp('ARENA_VAAPI_QP', 24)
-        cmd[index:index] = ['-rc_mode', 'CQP', '-qp', qp]
+        cmd[index:index] = ['-rc_mode', 'CQP', '-qp', _qp('ARENA_VAAPI_QP', 24)]
     cmd[1:1] = ['-vaapi_device', os.environ.get('ARENA_VAAPI_DEVICE', '/dev/dri/renderD128')]
     return tuple(cmd)
 
