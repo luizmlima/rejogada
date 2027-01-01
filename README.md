@@ -100,4 +100,4 @@ Keep production secrets outside the repository in `/etc/arena-replay/`, and neve
 
 ## License
 
-All rights reserved: the original code can be read here but not reused without permission. Dependencies and third-party components, such as the Archivo font (SIL OFL 1.1), keep their own licenses. See [LICENSE](LICENSE).
+Not chosen yet. Until then, all rights are reserved: the code can be read here but not reused.

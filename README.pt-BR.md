@@ -67,4 +67,4 @@ Segredos ficam em `/etc/arena-replay`, fora do Git; banco e mídia, em `storage/
 
 ## Licença
 
-Todos os direitos reservados: o código próprio pode ser lido aqui, mas não reutilizado sem autorização. Dependências e componentes de terceiros, como a fonte Archivo (SIL OFL 1.1), mantêm as próprias licenças. Ver [LICENSE](LICENSE).
+Ainda não definida. Até lá, todos os direitos são reservados: o código pode ser lido aqui, mas não reutilizado.
