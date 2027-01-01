@@ -1,0 +1,4414 @@
+{
+ "atual": {
+  "pessoas": 16,
+  "pessoas_concluidas": 15,
+  "erros": [
+   "visitante 0: a alça (end, alca, normal) não mostrou 887 s em 60 s; vídeo em transferência",
+   "visitante 2: a alça (end, alca, normal) não mostrou 887 s em 60 s; bloco pedido e ainda sem resposta",
+   "visitante 3: a alça (end, alca, normal) não mostrou 887 s em 60 s; bloco pedido e ainda sem resposta",
+   "visitante 4: a alça (end, alca, normal) não mostrou 677 s em 60 s; vídeo em transferência",
+   "visitante 6: a alça (end, alca, normal) não mostrou 677 s em 60 s; vídeo em transferência",
+   "visitante 11: TimeoutError: Page.wait_for_function: Timeout 90000ms exceeded."
+  ],
+  "etapas": [
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.0,
+     "concluida": true,
+     "s": 10.7
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 11.4,
+     "concluida": true,
+     "s": 17.0
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 29.5,
+     "concluida": true,
+     "s": 16.1
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 46.2,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 53.0,
+     "concluida": true,
+     "s": 13.6
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 67.7,
+     "concluida": true,
+     "s": 28.7
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 97.1,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 103.8,
+     "concluida": true,
+     "s": 30.0
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 134.9,
+     "concluida": false,
+     "s": 60,
+     "player": {
+      "alvo": 887,
+      "em": 851,
+      "buscando": false,
+      "pronto": 4,
+      "carregado": false
+     },
+     "esperando": "video",
+     "recusas": 4
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 196.3,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 203.1,
+     "concluida": true,
+     "s": 57.9
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 262.1,
+     "concluida": true,
+     "s": 48.5
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 311.2,
+     "concluida": true,
+     "s": 0.1
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.0,
+     "concluida": true,
+     "s": 15.7
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 16.4,
+     "concluida": true,
+     "s": 13.8
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 31.3,
+     "concluida": true,
+     "s": 18.7
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 50.6,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 57.4,
+     "concluida": true,
+     "s": 13.5
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 72.0,
+     "concluida": true,
+     "s": 36.0
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 108.7,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 115.4,
+     "concluida": true,
+     "s": 31.2
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 147.6,
+     "concluida": true,
+     "s": 58.6
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 206.8,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 213.6,
+     "concluida": true,
+     "s": 58.0
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 272.7,
+     "concluida": true,
+     "s": 43.5
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 316.8,
+     "concluida": true,
+     "s": 0.2
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.0,
+     "concluida": true,
+     "s": 21.5
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 22.2,
+     "concluida": true,
+     "s": 13.7
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 37.0,
+     "concluida": true,
+     "s": 19.8
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 57.5,
+     "concluida": true,
+     "s": 0.3
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 64.4,
+     "concluida": true,
+     "s": 14.3
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 79.7,
+     "concluida": true,
+     "s": 30.9
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 111.2,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 117.9,
+     "concluida": true,
+     "s": 32.0
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 151.1,
+     "concluida": false,
+     "s": 60,
+     "player": {
+      "alvo": 887,
+      "em": 851,
+      "buscando": false,
+      "pronto": 4,
+      "carregado": false
+     },
+     "esperando": "pedido",
+     "recusas": 1
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 212.8,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 227.3,
+     "concluida": true,
+     "s": 63.6
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 292.0,
+     "concluida": true,
+     "s": 29.9
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 322.6,
+     "concluida": true,
+     "s": 0.0
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.0,
+     "concluida": true,
+     "s": 23.3
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 24.0,
+     "concluida": true,
+     "s": 17.7
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 42.7,
+     "concluida": true,
+     "s": 21.9
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 65.2,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 72.0,
+     "concluida": true,
+     "s": 32.1
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 105.1,
+     "concluida": true,
+     "s": 38.7
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 144.4,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 151.2,
+     "concluida": true,
+     "s": 60.0
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 212.4,
+     "concluida": false,
+     "s": 60,
+     "player": {
+      "alvo": 887,
+      "em": 851,
+      "buscando": false,
+      "pronto": 4,
+      "carregado": false
+     },
+     "esperando": "pedido",
+     "recusas": 0
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 274.0,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 298.2,
+     "concluida": true,
+     "s": 28.1
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 327.3,
+     "concluida": true,
+     "s": 9.5
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 337.5,
+     "concluida": true,
+     "s": 0.1
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.0,
+     "concluida": true,
+     "s": 5.6
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 6.4,
+     "concluida": true,
+     "s": 17.1
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 24.5,
+     "concluida": true,
+     "s": 32.5
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 57.6,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 64.4,
+     "concluida": true,
+     "s": 32.3
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 97.7,
+     "concluida": false,
+     "s": 60,
+     "player": {
+      "alvo": 677,
+      "em": 641,
+      "buscando": false,
+      "pronto": 4,
+      "carregado": false
+     },
+     "esperando": "video",
+     "recusas": 0
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 159.0,
+     "concluida": true,
+     "s": 0.2
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 165.9,
+     "concluida": true,
+     "s": 57.7
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 224.6,
+     "concluida": true,
+     "s": 33.7
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 258.9,
+     "concluida": true,
+     "s": 0.1
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.0,
+     "concluida": true,
+     "s": 5.6
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 6.3,
+     "concluida": true,
+     "s": 17.5
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 24.9,
+     "concluida": true,
+     "s": 40.2
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 65.7,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 72.5,
+     "concluida": true,
+     "s": 57.1
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 130.7,
+     "concluida": true,
+     "s": 53.6
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 185.0,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 191.7,
+     "concluida": true,
+     "s": 50.9
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 243.7,
+     "concluida": true,
+     "s": 24.6
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 268.9,
+     "concluida": true,
+     "s": 0.1
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.0,
+     "concluida": true,
+     "s": 5.5
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 6.2,
+     "concluida": true,
+     "s": 22.3
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 29.5,
+     "concluida": true,
+     "s": 35.3
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 65.4,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 72.2,
+     "concluida": true,
+     "s": 85.1
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 158.4,
+     "concluida": false,
+     "s": 60,
+     "player": {
+      "alvo": 677,
+      "em": 641,
+      "buscando": false,
+      "pronto": 4,
+      "carregado": false
+     },
+     "esperando": "video",
+     "recusas": 2
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 220.1,
+     "concluida": true,
+     "s": 0.2
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.0,
+     "concluida": true,
+     "s": 5.6
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 6.3,
+     "concluida": true,
+     "s": 33.8
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 41.2,
+     "concluida": true,
+     "s": 37.3
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 79.2,
+     "concluida": true,
+     "s": 0.0
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 85.9,
+     "concluida": true,
+     "s": 57.7
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 144.7,
+     "concluida": true,
+     "s": 57.3
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 202.7,
+     "concluida": true,
+     "s": 0.1
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.0,
+     "concluida": true,
+     "s": 5.8
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 6.5,
+     "concluida": true,
+     "s": 34.8
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 42.4,
+     "concluida": true,
+     "s": 6.0
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 49.0,
+     "concluida": true,
+     "s": 0.2
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 55.8,
+     "concluida": true,
+     "s": 53.6
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 110.6,
+     "concluida": true,
+     "s": 6.4
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 117.7,
+     "concluida": true,
+     "s": 0.2
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.1,
+     "concluida": true,
+     "s": 5.6
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 6.4,
+     "concluida": true,
+     "s": 34.7
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 42.1,
+     "concluida": true,
+     "s": 6.0
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 48.7,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 55.5,
+     "concluida": true,
+     "s": 75.0
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 131.6,
+     "concluida": true,
+     "s": 5.9
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 138.2,
+     "concluida": true,
+     "s": 0.1
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.1,
+     "concluida": true,
+     "s": 5.6
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 6.4,
+     "concluida": true,
+     "s": 40.2
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 47.7,
+     "concluida": true,
+     "s": 5.9
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 54.2,
+     "concluida": true,
+     "s": 0.2
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 61.1,
+     "concluida": true,
+     "s": 55.4
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 117.7,
+     "concluida": true,
+     "s": 5.9
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 124.2,
+     "concluida": true,
+     "s": 0.1
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.0,
+     "concluida": true,
+     "s": 5.8
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 6.5,
+     "concluida": true,
+     "s": 39.7
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 47.4,
+     "concluida": true,
+     "s": 5.9
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 53.9,
+     "concluida": true,
+     "s": 0.2
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 60.8,
+     "concluida": false
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.1,
+     "concluida": true,
+     "s": 5.6
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 6.5,
+     "concluida": true,
+     "s": 45.1
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 52.6,
+     "concluida": true,
+     "s": 6.0
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 59.3,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 66.1,
+     "concluida": true,
+     "s": 55.8
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 123.0,
+     "concluida": true,
+     "s": 37.7
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 161.3,
+     "concluida": true,
+     "s": 0.2
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.0,
+     "concluida": true,
+     "s": 5.6
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 6.4,
+     "concluida": true,
+     "s": 50.5
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 58.0,
+     "concluida": true,
+     "s": 11.3
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 69.9,
+     "concluida": true,
+     "s": 0.2
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 76.8,
+     "concluida": true,
+     "s": 77.6
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 155.5,
+     "concluida": true,
+     "s": 24.3
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 180.4,
+     "concluida": true,
+     "s": 0.1
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.0,
+     "concluida": true,
+     "s": 7.0
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 7.7,
+     "concluida": true,
+     "s": 51.2
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 60.0,
+     "concluida": true,
+     "s": 41.8
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 102.4,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 109.2,
+     "concluida": true,
+     "s": 72.2
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 182.5,
+     "concluida": true,
+     "s": 24.6
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 207.7,
+     "concluida": true,
+     "s": 0.2
+    }
+   ],
+   [
+    {
+     "etapa": "abertura",
+     "parte": "normal",
+     "inicio_s": 0.0,
+     "concluida": true,
+     "s": 6.6
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 7.4,
+     "concluida": true,
+     "s": 55.0
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 63.5,
+     "concluida": true,
+     "s": 17.3
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 81.4,
+     "concluida": true,
+     "s": 0.1
+    },
+    {
+     "etapa": "salto",
+     "parte": "normal",
+     "inicio_s": 88.1,
+     "concluida": true,
+     "s": 55.3
+    },
+    {
+     "etapa": "alca end alca",
+     "parte": "normal",
+     "inicio_s": 144.5,
+     "concluida": true,
+     "s": 42.4
+    },
+    {
+     "etapa": "play_recorte",
+     "parte": "normal",
+     "inicio_s": 187.6,
+     "concluida": true,
+     "s": 0.1
+    }
+   ]
+  ],
+  "compras_pedidas": 15,
+  "compras_entregues": 15,
+  "compra_s": {
+   "n": 15,
+   "p50": 8.1,
+   "p95": 8.7,
+   "p99": 8.7,
+   "media": 8.3
+  },
+  "carga_s": 345,
+  "observado_depois_s": 120,
+  "filas_vazias_apos_s": 0,
+  "abertos_no_fim": {
+   "previa": 0,
+   "transferencia": 0
+  },
+  "preparo_retomado_apos_s": 7,
+  "preparados_depois": 22,
+  "segunda_previa_no_fim": {
+   "limit": 2,
+   "together": 37,
+   "closed_times": 0,
+   "open": true
+  },
+  "memoria_api_mib": {
+   "antes": 55.91796875,
+   "maxima": 67.75,
+   "depois_inicio": 66.8,
+   "depois_fim": 67.7
+  },
+  "cameras_min": 4,
+  "servidor": {
+   "render_s": [
+    7.465,
+    7.765,
+    7.715,
+    8.514,
+    7.561,
+    8.088,
+    8.482,
+    8.063,
+    7.665,
+    8.174,
+    8.02,
+    8.176,
+    7.966,
+    7.962,
+    8.002
+   ],
+   "fila_s": [
+    0.296,
+    0.167,
+    0.174,
+    0.093,
+    0.086,
+    0.09,
+    0.163,
+    0.142,
+    0.157,
+    0.069,
+    0.179,
+    0.167,
+    0.13,
+    0.066,
+    0.081
+   ],
+   "uploads_r2": 0,
+   "vaapi_fallbacks": 0,
+   "erros_api": 0,
+   "codificacoes": {
+    "previa": {
+     "s": {
+      "n": 86,
+      "p50": 6.0,
+      "p95": 8.0,
+      "p99": 8.2,
+      "media": 6.0
+     },
+     "resultado": {
+      "None": 13,
+      "hardware": 73
+     }
+    },
+    "previa_antecipada": {
+     "s": {
+      "n": 24,
+      "p50": 4.3,
+      "p95": 8.4,
+      "p99": 9.1,
+      "media": 4.6
+     },
+     "resultado": {
+      "None": 2,
+      "hardware": 22
+     }
+    },
+    "exportacao": {
+     "s": {
+      "n": 15,
+      "p50": 7.9,
+      "p95": 8.5,
+      "p99": 8.5,
+      "media": 7.9
+     },
+     "resultado": {
+      "hardware": 15
+     }
+    }
+   },
+   "http": {
+    "respostas": {
+     "pedido": {
+      "200": 98,
+      "503": 57
+     },
+     "previa": {
+      "200": 98
+     },
+     "compra": {
+      "200": 15
+     }
+    },
+    "blocos_gerados_no_pedido": 73,
+    "blocos_esperando_outro": 3,
+    "blocos_prontos": 22,
+    "fila_bloco_s": {
+     "n": 98,
+     "p50": 15.4,
+     "p95": 53.6,
+     "p99": 70.7,
+     "media": 17.7
+    },
+    "codificacao_bloco_s": {
+     "n": 73,
+     "p50": 6.2,
+     "p95": 11.2,
+     "p99": 12.7,
+     "media": 7.1
+    },
+    "transferencia_previa_s": {
+     "n": 98,
+     "p50": 5.0,
+     "p95": 5.1,
+     "p99": 6.4,
+     "media": 5.0
+    },
+    "espera_previa_s": {
+     "n": 98,
+     "p50": 0.2,
+     "p95": 0.2,
+     "p99": 1.5,
+     "media": 0.2
+    },
+    "transferencia_compra_s": {
+     "n": 15,
+     "p50": 18.9,
+     "p95": 21.0,
+     "p99": 21.0,
+     "media": 19.0
+    },
+    "espera_compra_s": {
+     "n": 15,
+     "p50": 0.1,
+     "p95": 0.1,
+     "p99": 0.1,
+     "media": 0.1
+    }
+   },
+   "banda": {
+    "mbps": {
+     "n": 331,
+     "p50": 13.1,
+     "p95": 19.9,
+     "p99": 27.4,
+     "media": 12.7
+    },
+    "maximo_5s_mbps": 27.7,
+    "segundos_com_video": 331,
+    "segundos": 466,
+    "previa_mb": 181.5,
+    "compra_mb": 344.7
+   }
+  },
+  "host": {
+   "cpu_pct": {
+    "media": 68.61,
+    "p95": 91.65,
+    "max": 95.63,
+    "min": 4.43
+   },
+   "ram_mib": {
+    "media": 2018.92,
+    "p95": 2149.91,
+    "max": 2231.64,
+    "min": 1757.92
+   },
+   "temperatura_c": {
+    "media": 71.8,
+    "p95": 80.0,
+    "max": 94.0,
+    "min": 58.0
+   },
+   "cpu_mhz": {
+    "media": 2402.3,
+    "p95": 2975.11,
+    "max": 3688.57,
+    "min": 952.92
+   },
+   "ffmpeg_api": {
+    "media": 1.68,
+    "p95": 3,
+    "max": 3,
+    "min": 0
+   },
+   "ffmpeg_teste": {
+    "media": 9.68,
+    "p95": 11,
+    "max": 11,
+    "min": 8
+   },
+   "ffmpeg_gravador": {
+    "media": 4.0,
+    "p95": 4,
+    "max": 4,
+    "min": 4
+   },
+   "disco_leitura_mib_s": {
+    "media": 0.04,
+    "p95": 0.0,
+    "max": 12.36,
+    "min": 0.0
+   },
+   "disco_escrita_mib_s": {
+    "media": 3.22,
+    "p95": 22.22,
+    "max": 73.7,
+    "min": 0.0
+   },
+   "api_cpu_pct_um_nucleo": {
+    "media": 509.52,
+    "p95": 684.47,
+    "max": 724.6,
+    "min": 5.86
+   },
+   "teste_cpu_pct_um_nucleo": {
+    "media": 530.27,
+    "p95": 710.89,
+    "max": 795.11,
+    "min": 19.55
+   },
+   "gravador_cpu_pct_um_nucleo": {
+    "media": 3.74,
+    "p95": 5.78,
+    "max": 7.67,
+    "min": 0.0
+   },
+   "api_memoria_mib": {
+    "media": 65.83,
+    "p95": 67.74,
+    "max": 67.75,
+    "min": 57.24
+   },
+   "navegadores_no_servidor": {
+    "media": 0.0,
+    "p95": 0,
+    "max": 0,
+    "min": 0
+   },
+   "gpu_ocupada_pct": {
+    "media": 72.79,
+    "p95": 90.53,
+    "max": 95.01,
+    "min": 0
+   },
+   "gpu_video_pct": {
+    "media": 18.3,
+    "p95": 44.04,
+    "max": 47.5,
+    "min": 0
+   },
+   "gpu_render_pct": {
+    "media": 46.33,
+    "p95": 68.26,
+    "max": 72.41,
+    "min": 0
+   },
+   "gpu_mhz": {
+    "media": 367.58,
+    "p95": 1100,
+    "max": 1200,
+    "min": 0
+   },
+   "gpu_limitada_pct": {
+    "media": 3.88,
+    "p95": 0,
+    "max": 100,
+    "min": 0
+   },
+   "gpu_limitada_calor_pct": {
+    "media": 0.0,
+    "p95": 0,
+    "max": 0,
+    "min": 0
+   },
+   "cameras_gravando": {
+    "media": 4.0,
+    "p95": 4,
+    "max": 4,
+    "min": 4
+   }
+  },
+  "linha_do_tempo": [
+   {
+    "t": 0.0,
+    "pessoas": 0,
+    "memoria_mib": 55.91796875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 0,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 2.0,
+    "pessoas": 4,
+    "memoria_mib": 57.73828125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 0,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 4.0,
+    "pessoas": 4,
+    "memoria_mib": 57.73828125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 0,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 6.0,
+    "pessoas": 4,
+    "memoria_mib": 58.59375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 0,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 8.0,
+    "pessoas": 4,
+    "memoria_mib": 58.6015625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 0,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 10.0,
+    "pessoas": 4,
+    "memoria_mib": 58.6015625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 0,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 12.0,
+    "pessoas": 4,
+    "memoria_mib": 58.7734375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 0,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 14.0,
+    "pessoas": 4,
+    "memoria_mib": 59.0078125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 0,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 16.0,
+    "pessoas": 4,
+    "memoria_mib": 59.0078125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 0,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 18.0,
+    "pessoas": 4,
+    "memoria_mib": 59.32421875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 0,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 20.0,
+    "pessoas": 4,
+    "memoria_mib": 59.5625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 0,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 22.0,
+    "pessoas": 4,
+    "memoria_mib": 59.56640625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 1,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 24.0,
+    "pessoas": 4,
+    "memoria_mib": 59.58984375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 1,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 26.0,
+    "pessoas": 4,
+    "memoria_mib": 59.9765625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 2,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 28.0,
+    "pessoas": 4,
+    "memoria_mib": 60.0390625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 2,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 30.0,
+    "pessoas": 4,
+    "memoria_mib": 60.0546875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 2,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 32.0,
+    "pessoas": 4,
+    "memoria_mib": 60.0703125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 2,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 34.0,
+    "pessoas": 4,
+    "memoria_mib": 60.0703125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 2,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 36.0,
+    "pessoas": 4,
+    "memoria_mib": 60.125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 2,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 38.0,
+    "pessoas": 4,
+    "memoria_mib": 60.125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 2,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 40.0,
+    "pessoas": 4,
+    "memoria_mib": 60.125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 2,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 42.0,
+    "pessoas": 4,
+    "memoria_mib": 60.125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 3,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 44.0,
+    "pessoas": 4,
+    "memoria_mib": 60.125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 3,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 46.0,
+    "pessoas": 4,
+    "memoria_mib": 60.125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 3,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 48.1,
+    "pessoas": 4,
+    "memoria_mib": 60.125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 3,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 50.1,
+    "pessoas": 4,
+    "memoria_mib": 60.14453125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 3,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 52.1,
+    "pessoas": 4,
+    "memoria_mib": 60.14453125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 3,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 54.1,
+    "pessoas": 4,
+    "memoria_mib": 60.1484375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 3,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 56.1,
+    "pessoas": 4,
+    "memoria_mib": 60.14453125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 3,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 58.1,
+    "pessoas": 4,
+    "memoria_mib": 60.16796875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 3,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 60.1,
+    "pessoas": 4,
+    "memoria_mib": 60.17578125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 3,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 62.1,
+    "pessoas": 6,
+    "memoria_mib": 60.19140625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 3,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 64.1,
+    "pessoas": 8,
+    "memoria_mib": 60.49609375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 3,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 66.1,
+    "pessoas": 8,
+    "memoria_mib": 61.08203125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 4,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 68.1,
+    "pessoas": 8,
+    "memoria_mib": 61.0859375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 4,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 70.1,
+    "pessoas": 8,
+    "memoria_mib": 63.04296875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 4,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 72.1,
+    "pessoas": 8,
+    "memoria_mib": 63.05078125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 4,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 74.1,
+    "pessoas": 8,
+    "memoria_mib": 63.58203125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 4,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 76.1,
+    "pessoas": 8,
+    "memoria_mib": 63.5859375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 4,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 78.1,
+    "pessoas": 8,
+    "memoria_mib": 63.5859375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 4,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 80.1,
+    "pessoas": 8,
+    "memoria_mib": 63.58984375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 4,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 82.1,
+    "pessoas": 8,
+    "memoria_mib": 63.59375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 6,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 84.1,
+    "pessoas": 8,
+    "memoria_mib": 63.58984375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 6,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 86.1,
+    "pessoas": 8,
+    "memoria_mib": 63.75,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 6,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 88.1,
+    "pessoas": 8,
+    "memoria_mib": 63.79296875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 6,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 90.1,
+    "pessoas": 8,
+    "memoria_mib": 63.79296875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 6,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 92.1,
+    "pessoas": 8,
+    "memoria_mib": 63.8359375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 6,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 94.1,
+    "pessoas": 8,
+    "memoria_mib": 63.84375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 6,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 96.1,
+    "pessoas": 8,
+    "memoria_mib": 63.84375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 6,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 98.1,
+    "pessoas": 8,
+    "memoria_mib": 64.0,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 6,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 100.1,
+    "pessoas": 8,
+    "memoria_mib": 64.01171875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 6,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 102.1,
+    "pessoas": 8,
+    "memoria_mib": 64.015625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 7,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 104.1,
+    "pessoas": 8,
+    "memoria_mib": 64.04296875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 7,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 106.1,
+    "pessoas": 8,
+    "memoria_mib": 64.24609375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 8,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 108.1,
+    "pessoas": 8,
+    "memoria_mib": 64.25,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 8,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 110.1,
+    "pessoas": 8,
+    "memoria_mib": 64.25,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 8,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 112.1,
+    "pessoas": 8,
+    "memoria_mib": 64.25,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 8,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 114.1,
+    "pessoas": 8,
+    "memoria_mib": 64.29296875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 8,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 116.1,
+    "pessoas": 8,
+    "memoria_mib": 64.28125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 8,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 118.1,
+    "pessoas": 8,
+    "memoria_mib": 64.28515625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 8,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 120.1,
+    "pessoas": 8,
+    "memoria_mib": 64.29296875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 8,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 122.1,
+    "pessoas": 8,
+    "memoria_mib": 64.30078125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 8,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 124.1,
+    "pessoas": 12,
+    "memoria_mib": 64.3046875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 8,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 126.1,
+    "pessoas": 16,
+    "memoria_mib": 65.37109375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 10,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 128.1,
+    "pessoas": 16,
+    "memoria_mib": 65.7421875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 10,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 130.2,
+    "pessoas": 16,
+    "memoria_mib": 65.76953125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 10,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 132.2,
+    "pessoas": 16,
+    "memoria_mib": 66.53515625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 10,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 134.2,
+    "pessoas": 16,
+    "memoria_mib": 66.87890625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 10,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 136.2,
+    "pessoas": 16,
+    "memoria_mib": 66.93359375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 10,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 138.2,
+    "pessoas": 16,
+    "memoria_mib": 66.93359375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 10,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 140.2,
+    "pessoas": 16,
+    "memoria_mib": 66.9375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 10,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 142.2,
+    "pessoas": 16,
+    "memoria_mib": 66.94140625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 11,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 144.2,
+    "pessoas": 16,
+    "memoria_mib": 66.9609375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 11,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 146.2,
+    "pessoas": 16,
+    "memoria_mib": 66.99609375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 12,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 148.2,
+    "pessoas": 16,
+    "memoria_mib": 67.0,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 12,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 150.2,
+    "pessoas": 16,
+    "memoria_mib": 67.06640625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 12,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 152.2,
+    "pessoas": 16,
+    "memoria_mib": 67.06640625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 12,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 154.2,
+    "pessoas": 16,
+    "memoria_mib": 67.078125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 12,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 156.2,
+    "pessoas": 16,
+    "memoria_mib": 67.0859375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 12,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 158.2,
+    "pessoas": 16,
+    "memoria_mib": 67.0859375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 12,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 160.2,
+    "pessoas": 16,
+    "memoria_mib": 67.08984375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 12,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 162.2,
+    "pessoas": 16,
+    "memoria_mib": 67.109375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 13,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 164.2,
+    "pessoas": 16,
+    "memoria_mib": 67.109375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 13,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 166.2,
+    "pessoas": 16,
+    "memoria_mib": 67.109375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 15,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 168.2,
+    "pessoas": 16,
+    "memoria_mib": 67.20703125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 15,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 170.2,
+    "pessoas": 16,
+    "memoria_mib": 67.33203125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 15,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 172.2,
+    "pessoas": 16,
+    "memoria_mib": 67.47265625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 15,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 174.2,
+    "pessoas": 16,
+    "memoria_mib": 67.4765625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 15,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 176.2,
+    "pessoas": 16,
+    "memoria_mib": 67.5078125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 15,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 178.2,
+    "pessoas": 16,
+    "memoria_mib": 67.48046875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 15,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 180.2,
+    "pessoas": 16,
+    "memoria_mib": 67.5,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 15,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 182.2,
+    "pessoas": 16,
+    "memoria_mib": 67.50390625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 17,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 184.2,
+    "pessoas": 16,
+    "memoria_mib": 67.50390625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 17,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 186.2,
+    "pessoas": 16,
+    "memoria_mib": 67.50390625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 18,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 188.2,
+    "pessoas": 16,
+    "memoria_mib": 67.50390625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 18,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 190.2,
+    "pessoas": 16,
+    "memoria_mib": 67.50390625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 18,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 192.2,
+    "pessoas": 16,
+    "memoria_mib": 67.52734375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 18,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 194.2,
+    "pessoas": 16,
+    "memoria_mib": 67.53125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 18,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 196.2,
+    "pessoas": 16,
+    "memoria_mib": 67.53125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 18,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 198.2,
+    "pessoas": 16,
+    "memoria_mib": 67.53125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 18,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 200.2,
+    "pessoas": 16,
+    "memoria_mib": 67.53125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 18,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 202.2,
+    "pessoas": 16,
+    "memoria_mib": 67.5234375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 19,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 204.2,
+    "pessoas": 16,
+    "memoria_mib": 67.53125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 19,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 206.2,
+    "pessoas": 16,
+    "memoria_mib": 67.64453125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 20,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 208.2,
+    "pessoas": 16,
+    "memoria_mib": 67.61328125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 20,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 210.2,
+    "pessoas": 16,
+    "memoria_mib": 67.625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 20,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 212.2,
+    "pessoas": 16,
+    "memoria_mib": 67.625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 20,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 214.2,
+    "pessoas": 16,
+    "memoria_mib": 67.62890625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 20,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 216.2,
+    "pessoas": 16,
+    "memoria_mib": 67.62890625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 20,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 218.2,
+    "pessoas": 16,
+    "memoria_mib": 67.62890625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 20,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 220.3,
+    "pessoas": 16,
+    "memoria_mib": 67.62890625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 20,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 222.3,
+    "pessoas": 16,
+    "memoria_mib": 67.62890625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 21,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 224.3,
+    "pessoas": 16,
+    "memoria_mib": 67.62890625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 21,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 226.3,
+    "pessoas": 16,
+    "memoria_mib": 67.64453125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 22,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 228.3,
+    "pessoas": 16,
+    "memoria_mib": 67.66796875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 22,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 230.3,
+    "pessoas": 16,
+    "memoria_mib": 67.67578125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 22,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 232.3,
+    "pessoas": 16,
+    "memoria_mib": 67.67578125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 22,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 234.3,
+    "pessoas": 16,
+    "memoria_mib": 67.67578125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 22,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 236.3,
+    "pessoas": 16,
+    "memoria_mib": 67.68359375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 22,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 238.3,
+    "pessoas": 16,
+    "memoria_mib": 67.68359375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 22,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 240.3,
+    "pessoas": 16,
+    "memoria_mib": 67.68359375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 22,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 242.3,
+    "pessoas": 16,
+    "memoria_mib": 67.69140625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 24,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 244.3,
+    "pessoas": 16,
+    "memoria_mib": 67.69140625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 24,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 246.3,
+    "pessoas": 16,
+    "memoria_mib": 67.68359375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 24,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 248.3,
+    "pessoas": 15,
+    "memoria_mib": 67.68359375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 24,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 250.3,
+    "pessoas": 15,
+    "memoria_mib": 67.71875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 24,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 252.3,
+    "pessoas": 15,
+    "memoria_mib": 67.71875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 24,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 254.3,
+    "pessoas": 15,
+    "memoria_mib": 67.71875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 24,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 256.3,
+    "pessoas": 14,
+    "memoria_mib": 67.71875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 24,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 258.3,
+    "pessoas": 14,
+    "memoria_mib": 67.71875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 24,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 260.3,
+    "pessoas": 14,
+    "memoria_mib": 67.72265625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 24,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 262.3,
+    "pessoas": 14,
+    "memoria_mib": 67.72265625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 25,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 264.3,
+    "pessoas": 14,
+    "memoria_mib": 67.72265625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 25,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 266.3,
+    "pessoas": 14,
+    "memoria_mib": 67.72265625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 26,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 268.3,
+    "pessoas": 13,
+    "memoria_mib": 67.72265625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 26,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 270.3,
+    "pessoas": 13,
+    "memoria_mib": 67.7421875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 26,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 272.3,
+    "pessoas": 12,
+    "memoria_mib": 67.7421875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 26,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 274.3,
+    "pessoas": 12,
+    "memoria_mib": 67.74609375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 26,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 276.3,
+    "pessoas": 11,
+    "memoria_mib": 67.74609375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 26,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 278.3,
+    "pessoas": 11,
+    "memoria_mib": 67.74609375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 26,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 280.3,
+    "pessoas": 11,
+    "memoria_mib": 67.75,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 26,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 282.3,
+    "pessoas": 11,
+    "memoria_mib": 67.75,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 28,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 284.3,
+    "pessoas": 11,
+    "memoria_mib": 67.7421875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 28,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 286.3,
+    "pessoas": 11,
+    "memoria_mib": 67.7421875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 28,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 288.3,
+    "pessoas": 11,
+    "memoria_mib": 67.734375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 28,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 290.3,
+    "pessoas": 10,
+    "memoria_mib": 67.734375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 28,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 292.3,
+    "pessoas": 10,
+    "memoria_mib": 67.734375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 28,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 294.3,
+    "pessoas": 9,
+    "memoria_mib": 67.73828125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 28,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 296.3,
+    "pessoas": 9,
+    "memoria_mib": 67.73828125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 28,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 298.3,
+    "pessoas": 9,
+    "memoria_mib": 67.73828125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 28,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 300.3,
+    "pessoas": 9,
+    "memoria_mib": 67.73828125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 28,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 302.3,
+    "pessoas": 9,
+    "memoria_mib": 67.73828125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 29,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 304.3,
+    "pessoas": 9,
+    "memoria_mib": 67.7421875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 29,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 306.3,
+    "pessoas": 9,
+    "memoria_mib": 67.7421875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 31,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 308.4,
+    "pessoas": 9,
+    "memoria_mib": 67.7421875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 31,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 310.4,
+    "pessoas": 9,
+    "memoria_mib": 67.7421875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 31,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 312.4,
+    "pessoas": 8,
+    "memoria_mib": 67.71484375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 32,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 314.4,
+    "pessoas": 8,
+    "memoria_mib": 67.6875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 32,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 316.4,
+    "pessoas": 8,
+    "memoria_mib": 67.6875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 34,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 318.4,
+    "pessoas": 7,
+    "memoria_mib": 67.6875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 34,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 320.4,
+    "pessoas": 6,
+    "memoria_mib": 67.66015625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 34,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 322.4,
+    "pessoas": 6,
+    "memoria_mib": 67.6328125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 35,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 324.4,
+    "pessoas": 5,
+    "memoria_mib": 67.6328125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 35,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 326.4,
+    "pessoas": 5,
+    "memoria_mib": 67.60546875,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 328.4,
+    "pessoas": 4,
+    "memoria_mib": 66.828125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 330.4,
+    "pessoas": 3,
+    "memoria_mib": 66.828125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 332.4,
+    "pessoas": 3,
+    "memoria_mib": 66.828125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 334.4,
+    "pessoas": 3,
+    "memoria_mib": 66.80078125,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 336.4,
+    "pessoas": 3,
+    "memoria_mib": 66.7734375,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 338.4,
+    "pessoas": 2,
+    "memoria_mib": 66.7890625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 340.4,
+    "pessoas": 1,
+    "memoria_mib": 66.7890625,
+    "preparados": 12,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 342.4,
+    "pessoas": 1,
+    "memoria_mib": 66.81640625,
+    "preparados": 13,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 344.4,
+    "pessoas": 1,
+    "memoria_mib": 66.81640625,
+    "preparados": 13,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 346.4,
+    "pessoas": 0,
+    "memoria_mib": 66.81640625,
+    "preparados": 14,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 348.4,
+    "pessoas": 0,
+    "memoria_mib": 66.81640625,
+    "preparados": 14,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 350.4,
+    "pessoas": 0,
+    "memoria_mib": 66.81640625,
+    "preparados": 14,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 352.4,
+    "pessoas": 0,
+    "memoria_mib": 66.81640625,
+    "preparados": 15,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 354.4,
+    "pessoas": 0,
+    "memoria_mib": 66.81640625,
+    "preparados": 15,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 356.4,
+    "pessoas": 0,
+    "memoria_mib": 66.81640625,
+    "preparados": 16,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 358.4,
+    "pessoas": 0,
+    "memoria_mib": 66.81640625,
+    "preparados": 16,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 360.4,
+    "pessoas": 0,
+    "memoria_mib": 66.81640625,
+    "preparados": 16,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 362.4,
+    "pessoas": 0,
+    "memoria_mib": 66.8203125,
+    "preparados": 18,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 364.4,
+    "pessoas": 0,
+    "memoria_mib": 66.8203125,
+    "preparados": 18,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 366.4,
+    "pessoas": 0,
+    "memoria_mib": 66.8203125,
+    "preparados": 19,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 368.4,
+    "pessoas": 0,
+    "memoria_mib": 66.8203125,
+    "preparados": 19,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 370.4,
+    "pessoas": 0,
+    "memoria_mib": 66.8203125,
+    "preparados": 19,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 372.4,
+    "pessoas": 0,
+    "memoria_mib": 66.8203125,
+    "preparados": 20,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 374.4,
+    "pessoas": 0,
+    "memoria_mib": 66.8515625,
+    "preparados": 20,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 376.4,
+    "pessoas": 0,
+    "memoria_mib": 66.82421875,
+    "preparados": 21,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 378.4,
+    "pessoas": 0,
+    "memoria_mib": 66.82421875,
+    "preparados": 21,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 380.4,
+    "pessoas": 0,
+    "memoria_mib": 66.82421875,
+    "preparados": 21,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 382.4,
+    "pessoas": 0,
+    "memoria_mib": 66.82421875,
+    "preparados": 22,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 384.4,
+    "pessoas": 0,
+    "memoria_mib": 66.85546875,
+    "preparados": 22,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 386.4,
+    "pessoas": 0,
+    "memoria_mib": 66.82421875,
+    "preparados": 23,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 388.4,
+    "pessoas": 0,
+    "memoria_mib": 66.82421875,
+    "preparados": 23,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 390.4,
+    "pessoas": 0,
+    "memoria_mib": 66.82421875,
+    "preparados": 23,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 392.4,
+    "pessoas": 0,
+    "memoria_mib": 66.82421875,
+    "preparados": 23,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 394.4,
+    "pessoas": 0,
+    "memoria_mib": 66.82421875,
+    "preparados": 23,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 396.4,
+    "pessoas": 0,
+    "memoria_mib": 66.82421875,
+    "preparados": 24,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 398.4,
+    "pessoas": 0,
+    "memoria_mib": 66.82421875,
+    "preparados": 24,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 400.5,
+    "pessoas": 0,
+    "memoria_mib": 66.82421875,
+    "preparados": 24,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 402.5,
+    "pessoas": 0,
+    "memoria_mib": 66.82421875,
+    "preparados": 25,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 404.5,
+    "pessoas": 0,
+    "memoria_mib": 66.82421875,
+    "preparados": 25,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 406.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 26,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 408.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 26,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 410.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 26,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 412.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 26,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 414.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 26,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 416.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 28,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 418.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 28,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 420.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 28,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 422.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 28,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 424.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 28,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 426.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 30,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 428.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 30,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 430.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 30,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 432.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 31,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 434.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 31,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 436.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 32,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 438.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 32,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 440.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 32,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 442.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 33,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 444.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 33,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 446.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 34,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 448.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 34,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 450.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 34,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 452.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 35,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 454.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 35,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 456.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 35,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 458.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 35,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 460.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 35,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 462.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 36,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   },
+   {
+    "t": 464.5,
+    "pessoas": 0,
+    "memoria_mib": 67.7421875,
+    "preparados": 36,
+    "segunda_previa": {
+     "limit": 2,
+     "together": 37,
+     "closed_times": 0,
+     "open": true
+    },
+    "cameras": 4
+   }
+  ]
+ }
+}

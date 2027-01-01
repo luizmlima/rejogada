@@ -2,24 +2,31 @@
 
 ## Última medição: `a1faca1`, 01/01/2027
 
-Modo `rapido`, contra a homologada anterior (`0296e77`), uma rodada por cenário. Números informados pelo responsável a partir do relatório; **os arquivos JSON não foram recebidos e não foram conferidos**.
+Modo `rapido`, contra a homologada anterior (`0296e77`), uma rodada por cenário. Dados: [fisico-final-2027-01-01](benchmarks/fisico-final-2027-01-01/README.md).
 
-| | `0296e77` | `a1faca1` |
+| 16 pessoas, nada preparado, uma compra a cada 25 s | `0296e77` | `a1faca1` |
 |---|---:|---:|
-| Paga → pronta, p95 | 13,8 s | **8,7 s** |
+| Paga → pronta, p50 / p95 | 11,7 / 13,8 s | **8,6 / 8,7 s** |
 | Download da compra | 32,3 s | **19,3 s** |
-| Tráfego | | −7,9% |
-| Abertura do vídeo, mediana | **13,9 s** | 18,9 s |
+| Trechos diferentes preparados | 64 | 65 |
+| Abertura do vídeo, p50 / p95 | **13,9** / 24,7 s | 18,9 / **23,7** s |
 | Salto na barra, p95 | **34,1 s** | 41,7 s |
-| Respostas 503 a pedidos de bloco | **79** | 108 |
+| Espera de um trecho, somando recusas, p50 / p95 / máxima | **21,1 / 33,5** / 68,9 s | 26,0 / 37,8 / **57,2** s |
+| Respostas 503 a pedidos de trecho | **79** | 108 |
 
-16 de 16 visitas e todas as compras concluídas. Na recuperação, com até 16 pessoas chegando em sequência, trechos que ninguém havia preparado e compras a cada 20 s, 15 de 16 visitas terminaram, com seis esperas acima do limite do teste (cinco alças acima de 60 s e uma acima de 90 s). As filas esvaziaram e o preparo voltou em 7 s.
+16 de 16 visitas e 10 de 10 compras, sem passo falho, nas duas versões.
 
-**Leitura.** A piora é coerente com a prioridade dada à compra: enquanto uma exporta, só uma prévia por vez é feita, e a segunda que estava em andamento devolve a vaga e recomeça. Isso alonga a fila de quem espera um trecho frio. É o que o código faz, não uma causa demonstrada: foi uma rodada, e 79 contra 108 pode incluir variação. A revisão não achou trabalho repetido evitável: cada bloco é interrompido no máximo uma vez e volta ao primeiro lugar da fila, e quem fechou a página sai dela. **Nada foi alterado.**
+**Por que a prévia ficou mais lenta.** É o preço da compra mais rápida. Em 9 das 10 compras, a prévia mais nova cedeu a vaga e recomeçou: 73 codificações para 64 trechos, cerca de 26 s a mais de trabalho em quase 5 minutos. A primeira compra cai aos 5 s, no meio das aberturas, e atrasa em cerca de 5 s boa parte delas; é daí que vem a diferença da mediana. A quantidade de vídeo preparado foi a mesma. Com uma rodada, o tamanho exato da diferença continua incerto.
 
-O 503 é a recusa controlada quando há gente demais esperando. A página avisa, mantém o lugar na fila e tenta de novo por até 2 minutos; o cliente só vê erro, com botão para tentar novamente, se nem assim conseguir.
+**O tráfego 7,9% menor não é economia por vídeo.** O custo por segundo de vídeo é idêntico (61,8 kB/s). Foram entregues cinco blocos de 30 s a menos, pedidos ao reproduzir e ao mover as alças. No roteiro de arrastes intensos o tráfego foi igual.
 
-**Contagens.** "43 de 41 gerados na hora" comparava coisas diferentes: blocos que o servidor gerou, inclusive para quem já tinha mudado de ponto, e trechos distintos que chegaram às páginas. O relatório agora diz isso.
+**Recuperação.** Até 16 pessoas em trechos que quase ninguém compartilha e uma compra a cada 20 s: 15 de 15 compras entregues, 15 de 16 visitas concluídas e seis esperas acima do limite do teste. O servidor concluiu um trecho a cada 4,7 s. Com os dez lugares da fila ocupados, o último espera cerca de 47 s, mais 6 s de codificação e 5 s de transferência: 58 s, no limite de 60 s do teste. É saturação da vaga de vídeo, não pedido perdido. As cinco pessoas com alça atrasada continuaram a visita; uma desistiu num salto, depois de 90 s. Quando todos saíram, as filas já estavam vazias e o preparo voltou em 7 s. A temperatura teve um pico de 94 °C (p95 de 80 °C): confira a ventilação do computador.
+
+**Nada foi alterado.** Tirar a cessão da vaga devolveria alguns segundos à prévia e tiraria da compra, que tem prioridade. O preparo antecipado continua sendo a proteção contra trechos frios.
+
+O 503 é a recusa controlada quando há gente demais esperando: responde em centésimos de segundo. A página avisa, mantém o lugar na fila e tenta de novo por até 2 minutos; o cliente só vê erro, com botão para tentar novamente, se nem assim conseguir.
+
+**Contagens.** "70 de 64 gerados na hora" comparava pedidos que iniciaram uma codificação com trechos diferentes. O excesso são prévias que cederam a vaga e recomeçaram; nenhum trecho foi produzido duas vezes.
 
 ## Medição ampliada: 31/12/2026
 

@@ -1,0 +1,7 @@
+2027-01-01T14:47:14-03:00
+Linux 6.8.0-163-generic
+8
+model name	: 11th Gen Intel(R) Core(TM) i5-1145G7 @ 2.60GHz
+ffmpeg version 6.1.1-3ubuntu5+esm15 Copyright (c) 2000-2023 the FFmpeg developers
+a1faca1f38856c189a743926257b7dbe433806fd Reverte a licença: decisão adiada pelo responsável
+powersave

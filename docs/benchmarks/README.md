@@ -42,7 +42,8 @@ O resultado é `relatorio-final.md`, dentro do `.tar.gz` indicado no fim.
 | [editor-alcas](editor-alcas/README.md) | medido em nuvem, 31/12/2026 | Alças, miniaturas e gravações antigas contra `12f6a5e`; preliminar, com roteiro para o servidor físico |
 | [fisico-2026-12-31](fisico-2026-12-31/README.md) | benchmark rápido | `cf07a7f` contra `12f6a5e` e auditoria da GPU |
 | [fisico-condensado-2026-12-31](fisico-condensado-2026-12-31/README.md) | comparativo-lyuHb0Wa | 4, 8 e 16 pessoas no servidor físico; metas não atingidas com 16 e a análise das causas |
-| [fisico-ampliado-2026-12-31](fisico-ampliado-2026-12-31/README.md) | comparativo-qRm1E3Zg | Última bateria física: base das decisões atuais |
+| [fisico-ampliado-2026-12-31](fisico-ampliado-2026-12-31/README.md) | comparativo-qRm1E3Zg | Bateria ampliada: base das decisões atuais |
+| [fisico-final-2027-01-01](fisico-final-2027-01-01/README.md) | medicao-ZBaDeu9N | Validação final de `a1faca1` contra `0296e77` |
 
 `cache-r2.json`: 34 verificações com R2 real e relógio injetado. `playwright-r2/`: resultados funcionais da rodada equilibrada, sem capturas nem logs de rede.
 

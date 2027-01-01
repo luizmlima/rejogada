@@ -1,0 +1,231 @@
+{
+ "compra_sozinha_s": {
+  "n": 3,
+  "p50": 18.6,
+  "p95": 18.6,
+  "p99": 18.6,
+  "media": 18.6
+ },
+ "cenarios": [
+  {
+   "cenario": "8 prévias e 3 compras, R2 parado",
+   "esperado": "até 36 Mbps",
+   "ok": true,
+   "total_mbps": 36.0,
+   "por_cliente_mbps": {
+    "10.6.1.1": 2.98,
+    "10.6.1.2": 2.97,
+    "10.6.1.3": 2.97,
+    "10.6.1.4": 2.97,
+    "10.6.1.5": 2.98,
+    "10.6.1.6": 2.97,
+    "10.6.1.7": 2.98,
+    "10.6.1.8": 2.97,
+    "10.5.0.1": 4.08,
+    "10.5.0.2": 4.07,
+    "10.5.0.3": 4.08
+   },
+   "justica": 0.98,
+   "espera_primeiro_byte_s": {
+    "p50": 0.18,
+    "p95": 0.19
+   },
+   "recusas_503": 0,
+   "previa_inteira_s": {
+    "n": 136,
+    "p50": 5.0,
+    "p95": 5.0,
+    "p99": 5.0,
+    "media": 5.0
+   },
+   "compra_inteira_s": {
+    "n": 3,
+    "p50": 45.1,
+    "p95": 45.1,
+    "p99": 45.1,
+    "media": 45.1
+   }
+  },
+  {
+   "cenario": "8 prévias e 3 compras, R2 enviando",
+   "esperado": "até 28 Mbps",
+   "ok": true,
+   "total_mbps": 28.0,
+   "por_cliente_mbps": {
+    "10.6.1.1": 2.53,
+    "10.6.1.2": 2.52,
+    "10.6.1.3": 2.53,
+    "10.6.1.4": 2.52,
+    "10.6.1.5": 2.53,
+    "10.6.1.6": 2.52,
+    "10.6.1.7": 2.53,
+    "10.6.1.8": 2.52,
+    "10.5.0.1": 2.59,
+    "10.5.0.2": 2.59,
+    "10.5.0.3": 2.58
+   },
+   "justica": 1.0,
+   "espera_primeiro_byte_s": {
+    "p50": 0.18,
+    "p95": 0.21
+   },
+   "recusas_503": 0,
+   "previa_inteira_s": {
+    "n": 112,
+    "p50": 5.9,
+    "p95": 5.9,
+    "p99": 5.9,
+    "media": 5.9
+   },
+   "compra_inteira_s": {
+    "n": 3,
+    "p50": 70.8,
+    "p95": 71.0,
+    "p99": 71.0,
+    "media": 70.9
+   }
+  },
+  {
+   "cenario": "16 pessoas para 8 vagas de prévia",
+   "esperado": "até 28 Mbps",
+   "ok": true,
+   "total_mbps": 23.7,
+   "por_cliente_mbps": {
+    "10.6.1.1": 1.78,
+    "10.6.1.2": 1.78,
+    "10.6.1.3": 1.78,
+    "10.6.1.4": 1.78,
+    "10.6.1.5": 1.78,
+    "10.6.1.6": 1.78,
+    "10.6.1.7": 1.78,
+    "10.6.1.8": 1.78,
+    "10.6.1.9": 1.19,
+    "10.6.1.10": 1.18,
+    "10.6.1.11": 1.19,
+    "10.6.1.12": 1.18,
+    "10.6.1.13": 1.19,
+    "10.6.1.14": 1.18,
+    "10.6.1.15": 1.19,
+    "10.6.1.16": 1.18
+   },
+   "justica": 0.96,
+   "espera_primeiro_byte_s": {
+    "p50": 0.19,
+    "p95": 1.19
+   },
+   "recusas_503": 24,
+   "previa_inteira_s": {
+    "n": 37,
+    "p50": 5.0,
+    "p95": 5.9,
+    "p99": 6.0,
+    "media": 5.3
+   },
+   "compra_inteira_s": null
+  },
+  {
+   "cenario": "Uma pessoa com 7 fluxos e 3 com um",
+   "esperado": "até 28 Mbps e pelo menos 1,5 para cada um dos 3",
+   "ok": true,
+   "total_mbps": 14.8,
+   "por_cliente_mbps": {
+    "10.6.2.1": 5.93,
+    "10.6.1.1": 2.96,
+    "10.6.1.2": 2.96,
+    "10.6.1.3": 2.96
+   },
+   "justica": 0.89,
+   "espera_primeiro_byte_s": {
+    "p50": 0.18,
+    "p95": 2.12
+   },
+   "recusas_503": 15,
+   "previa_inteira_s": {
+    "n": 22,
+    "p50": 5.0,
+    "p95": 6.0,
+    "p99": 6.9,
+    "media": 5.2
+   },
+   "compra_inteira_s": null
+  },
+  {
+   "cenario": "Uma pessoa com 7 fluxos e 3 com um, mesmo Wi-Fi",
+   "esperado": "até 28 Mbps e pelo menos 1,5 para cada um dos 3",
+   "ok": true,
+   "total_mbps": 14.8,
+   "por_cliente_mbps": {
+    "10.6.2.1": 5.91,
+    "10.6.1.1": 2.96,
+    "10.6.1.2": 2.96,
+    "10.6.1.3": 2.96
+   },
+   "justica": 0.89,
+   "espera_primeiro_byte_s": {
+    "p50": 0.19,
+    "p95": 2.15
+   },
+   "recusas_503": 15,
+   "previa_inteira_s": {
+    "n": 22,
+    "p50": 5.0,
+    "p95": 6.0,
+    "p99": 6.9,
+    "media": 5.2
+   },
+   "compra_inteira_s": null
+  },
+  {
+   "cenario": "Uma pessoa com 12 fluxos e 3 com um",
+   "esperado": "até 28 Mbps e pelo menos 1,5 para cada um dos 3",
+   "ok": true,
+   "total_mbps": 14.8,
+   "por_cliente_mbps": {
+    "10.6.2.1": 5.93,
+    "10.6.1.1": 2.96,
+    "10.6.1.2": 2.96,
+    "10.6.1.3": 2.96
+   },
+   "justica": 0.89,
+   "espera_primeiro_byte_s": {
+    "p50": 0.19,
+    "p95": 2.12
+   },
+   "recusas_503": 30,
+   "previa_inteira_s": {
+    "n": 23,
+    "p50": 5.0,
+    "p95": 6.9,
+    "p99": 6.9,
+    "media": 5.2
+   },
+   "compra_inteira_s": null
+  },
+  {
+   "cenario": "Uma pessoa com 12 fluxos e 3 com um, mesmo Wi-Fi",
+   "esperado": "até 28 Mbps e pelo menos 1,5 para cada um dos 3",
+   "ok": true,
+   "total_mbps": 14.8,
+   "por_cliente_mbps": {
+    "10.6.2.1": 5.93,
+    "10.6.1.1": 2.97,
+    "10.6.1.2": 2.96,
+    "10.6.1.3": 2.97
+   },
+   "justica": 0.89,
+   "espera_primeiro_byte_s": {
+    "p50": 0.18,
+    "p95": 2.04
+   },
+   "recusas_503": 30,
+   "previa_inteira_s": {
+    "n": 25,
+    "p50": 5.0,
+    "p95": 6.8,
+    "p99": 6.9,
+    "media": 5.2
+   },
+   "compra_inteira_s": null
+  }
+ ]
+}
