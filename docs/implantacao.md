@@ -42,7 +42,7 @@ cd ~/rejogada-comparativo && bash infrastructure/scripts/atualizar.sh --conferir
 cd ~/rejogada-comparativo && bash infrastructure/scripts/atualizar.sh
 ```
 
-Se a arena não abre hoje, acrescente `--arena-fechada`: ignora só o horário de funcionamento, nunca gravação ou pedidos em andamento.
+Se a arena não abre hoje, acrescente `--arena-fechada` **ao ensaio e à atualização**: ignora só o horário de funcionamento e só naquela execução, sem mudar a agenda. Gravação, pagamento, exportação ou download no prazo continuam impedindo.
 
 O que o comando faz:
 

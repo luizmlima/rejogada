@@ -5,7 +5,8 @@
 #   bash infrastructure/scripts/atualizar.sh --conferir      só as verificações e o build
 #   bash infrastructure/scripts/atualizar.sh --reverter      volta à versão anterior
 #
-# Opções: --arena-fechada  hoje não há jogo: ignora só o horário de funcionamento
+# Opções: --arena-fechada  hoje não há jogo: ignora só o horário de funcionamento,
+#                          só nesta execução; vale para qualquer das três ações
 #         --mesmo-em-uso   somente com --reverter: não espera pedidos nem gravação
 #
 # Execute no clone separado, nunca na pasta de produção. Tudo que pode falhar sem parar o
@@ -42,6 +43,15 @@ flock -n 9 || erro 'outra atualização está em andamento.'
 
 sem_uso() { "$novo/.venv/bin/python" "$novo/infrastructure/benchmarks/verificar-ocioso.py" --storage "$producao/storage" "${fechada[@]}" >/dev/null; }
 
+# Quando só o horário impede, diz como autorizar. Nunca autoriza sozinho.
+recusar() {
+    if [[ ${#fechada[@]} == 0 ]]; then
+        fechada=(--arena-fechada)
+        ! sem_uso 2>/dev/null || erro 'só o horário de funcionamento impede. Se a arena não abre hoje, repita o mesmo comando com --arena-fechada.'
+    fi
+    erro "$1"
+}
+
 # A API responde, a página abre e os quatro serviços seguem ativos depois de alguns segundos.
 saudavel() {
     local tentativa unidade caminho
@@ -76,7 +86,7 @@ reverter() {
 
 if [[ $acao == reverter ]]; then
     [[ -L $registro/ultima ]] || erro 'nenhuma atualização registrada.'
-    [[ -n $em_uso ]] || sem_uso || erro 'há uso em andamento. Em emergência, acrescente --mesmo-em-uso.'
+    [[ -n $em_uso ]] || sem_uso || recusar 'há uso em andamento. Em emergência, acrescente --mesmo-em-uso.'
     reverter "$registro/ultima" || erro "a versão anterior não ficou saudável. Veja: sudo journalctl -u arena-api -n 100"
     echo "Versão anterior em funcionamento: $(git -C "$producao" rev-parse HEAD). O banco foi mantido."
     exit 0
@@ -119,7 +129,8 @@ PY
 rm -rf "$ensaio"
 
 passo '3. A arena está sem uso?'
-sem_uso || erro 'tente quando não houver gravação nem pedido aberto.'
+sem_uso || recusar 'tente quando não houver gravação nem pedido aberto.'
+[[ ${#fechada[@]} == 0 ]] || echo 'Arena fechada hoje, por declaração do operador: horário ignorado só nesta execução.'
 echo 'sim'
 [[ $acao != conferir ]] || { printf '\nTudo certo. Nada foi alterado na produção.\n'; exit 0; }
 
@@ -154,7 +165,7 @@ ao_sair() {
     exit 1
 }
 passo '5. Trocar a versão (site fora do ar a partir daqui)'
-sem_uso || erro 'a arena entrou em uso; nada foi parado.'
+sem_uso || recusar 'a arena entrou em uso; nada foi parado.'
 trap ao_sair EXIT; trap 'exit 1' INT TERM HUP
 sudo systemctl stop arena-replay.target "${unidades[@]}"
 git -C "$producao" switch --quiet --detach "$commit"

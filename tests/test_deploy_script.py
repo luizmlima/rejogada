@@ -2,6 +2,7 @@
 
 Real git repositories, database and application; the services, sudo, npm and HTTP are replaced.
 """
+from datetime import datetime, timedelta
 import os
 from pathlib import Path
 import shutil
@@ -9,11 +10,13 @@ import signal
 import subprocess
 import sys
 import time
+from zoneinfo import ZoneInfo
 
 import pytest
 
 from backend.orders import OrderStore
-from recorder.settings import Settings, save_settings
+from recorder.health import publish
+from recorder.settings import Settings, save_settings, settings_path
 
 ROOT = Path(__file__).parents[1]
 UNITS = {'arena-api.service', 'arena-admin.service', 'arena-recorder.service', 'arena-maintenance.service'}
@@ -89,10 +92,10 @@ def arena(tmp_path):
     class Arena:
         before, after = git(prod, 'rev-parse', 'HEAD'), git(clone, 'rev-parse', 'HEAD')
 
-        def run(self, *options, flags=()):
+        def run(self, *options, flags=(), closed=True):
             for flag in flags:
                 (state / flag).touch()
-            process = subprocess.Popen(['bash', str(clone / 'infrastructure' / 'scripts' / 'atualizar.sh'), '--arena-fechada', *options], env=env,
+            process = subprocess.Popen(['bash', str(clone / 'infrastructure' / 'scripts' / 'atualizar.sh'), *(['--arena-fechada'] if closed else []), *options], env=env,
                                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
             (state / 'pid').write_text(str(process.pid))
             try:
@@ -185,3 +188,34 @@ def test_one_update_at_a_time_and_never_from_production(arena):
         os.killpg(lock.pid, signal.SIGKILL)
         lock.wait()
     assert not arena.stopped()
+
+
+def test_a_closed_arena_is_declared_for_one_run_and_only_skips_the_opening_hours(arena):
+    now, storage = datetime.now(ZoneInfo('America/Fortaleza')), arena.prod / 'storage'
+    save_settings(storage, Settings(*((now + timedelta(hours=h)).strftime('%H:%M') for h in (-2, 2, 3))))
+    schedule = settings_path(storage).read_bytes()
+    for options in (['--conferir'], []):  # refused, and told how
+        out, code = arena.run(*options, closed=False)
+        assert code == 1 and 'horário de gravação' in out and 'repita o mesmo comando com --arena-fechada' in out, out
+    publish(storage, {'court01': 'recording'}, now)  # a real recording is never skipped, nor suggested to be
+    for options, closed in ((['--conferir'], True), ([], True), ([], False)):
+        out, code = arena.run(*options, closed=closed)
+        assert code == 1 and '1 câmera(s) gravando' in out and 'repita' not in out, out
+    publish(storage, {'court01': 'reconnecting'}, now)  # no camera installed
+    for status, text in (('paid', 'pago(s) na fila'), ('processing', 'em processamento')):
+        with arena.store.connection() as db:
+            db.execute('UPDATE orders SET status=?', (status,))
+        for options, closed in ((['--conferir'], True), ([], True), ([], False)):
+            out, code = arena.run(*options, closed=closed)
+            assert code == 1 and text in out and 'repita' not in out, out
+    with arena.store.connection() as db:
+        db.execute("UPDATE orders SET status='expired'")
+    out, code = arena.run('--conferir')
+    assert code == 0 and 'só nesta execução' in out and 'Nada foi alterado' in out, out
+    assert not arena.stopped()
+    old(arena)
+    out, code = arena.run('--conferir', closed=False)  # nothing was remembered
+    assert code == 1, out
+    out, code = arena.run()
+    assert code == 0 and 'ATUALIZADO' in out, out
+    assert arena.version() == (arena.after, True) and settings_path(storage).read_bytes() == schedule
