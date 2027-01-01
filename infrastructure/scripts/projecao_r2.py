@@ -8,8 +8,7 @@ from math import ceil
 COURTS, BLOCK_SECONDS = 4, 30
 HOURS = {d: (17, 24) for d in range(5)} | {5: (15, 24), 6: (15, 24)}  # Monday = 0, America/Fortaleza
 FREE = {'GB-mês': 10, 'Classe A': 1_000_000, 'Classe B': 10_000_000}
-PREVIEW_LIMIT_GB, ORDER_LIMIT_GB = 9, 1          # backend/r2_cache.py
-PREVIEW_LANE_MBPS, ORDER_LANE_MBPS = 3, 5        # 3/8 and 5/8 of ARENA_R2_UPLOAD_MBPS=8
+ORDER_LIMIT_GB = 1          # backend/r2_cache.py
 ORDER_STAY_HOURS = 2
 FILMSTRIP_KB = 10
 SCENARIOS = {

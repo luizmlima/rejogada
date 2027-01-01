@@ -248,4 +248,4 @@ def test_search_ambiguous_results_never_bind(order,monkeypatch):
     store,oid,token=order
     provider=Fake(str(oid),accept_new=True)
     monkeypatch.setattr(provider,'_request',lambda *a: {'paging':{'total':'2'},'data':[{'id':OID,'external_reference':str(oid)}]})
-    assert provider.find_reference(str(oid),datetime.now(UTC).isoformat()) is None
+    assert provider.search_reference(str(oid),datetime.now(UTC).isoformat())[1] is None

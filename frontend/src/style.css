@@ -250,7 +250,7 @@ progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress
 .feedbackText{display:flex;gap:10px}
 .feedbackIcon{display:grid;place-items:center;width:21px;height:21px;flex:none;border-radius:50%;border:1.5px solid currentColor;font-size:12px;font-weight:700}
 .feedback-error{padding:12px 14px;border-radius:var(--r);background:var(--danger-bg);color:var(--danger)}
-.feedback-info,.feedback-success{color:var(--soft)}
+.feedback-info{color:var(--soft)}
 .stage .feedback-info{color:var(--mist)}
 .stage .feedback-empty{justify-items:start;gap:16px;padding:22px 20px;border-radius:16px;background:var(--deep)}
 .stage .feedback-empty strong{display:block;margin-bottom:4px;color:#fff;font-size:17px}

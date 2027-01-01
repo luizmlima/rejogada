@@ -77,9 +77,6 @@ class MercadoPagoProduction(MercadoPagoSandbox):
                                          'payment_method':{'id':'pix','type':'bank_transfer'}}]},
         }, identifier)
 
-    def find_reference(self, reference, started_at):
-        return self.search_reference(reference, started_at)[1]
-
     def search_reference(self, reference, started_at):
         """(how many charges exist, the only one). None when it cannot be known."""
         # Only GET, and only an exact unique result is eligible for binding.

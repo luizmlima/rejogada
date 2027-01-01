@@ -69,7 +69,7 @@ def table(found):
         ('Pessoas com alguma falha', lambda g: per(g, lambda c: str(sum(bool(p['erros']) for p in c['visitantes'])))),
         ('Erros por operação', errors),
         ('Respostas 429 e 5xx do servidor', status),
-        ('Cache observado', lambda g: per(g, lambda c: f"{c['cache_observado']['situacao']} ({c['cache_observado']['gerados_no_pedido']} de {c['cache_observado']['trechos_pedidos']} gerados na hora)")),
+        ('Cache observado', lambda g: per(g, lambda c: f"{c['cache_observado']['situacao']} ({c['cache_observado']['gerados_no_pedido']} gerados na hora; {c['cache_observado']['trechos_pedidos']} trechos diferentes recebidos)")),
         ('Cancelados pela página / pedidos de novo depois de recebidos', lambda g: f"{origin(g, 'pedidos_cancelados') + origin(g, 'videos_cancelados')} / {origin(g, 'repetidos_apos_receber')}"),
         ('Duração da rodada (min)', lambda g: per(g, lambda c: number(c['duracao_s'] / 60))),
         ('Abertura do player (s) p50 / p95 / p99', lambda g: joined(g, 'abertura_ms')),

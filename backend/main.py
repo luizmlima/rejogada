@@ -45,7 +45,6 @@ from video_worker.exceptions import VideoError
 from video_worker.processor import generate_preview_pair, generate_preview_pieces
 from video_worker.encoding import background_video, encoder_status, exporting, give_way, video_free, video_idle, video_wanted, VideoBusy, VideoPreempted
 from recorder.substreams import alternate_pieces
-from video_worker.thumbnail import generate_thumbnail
 from recorder.storage_lock import StorageBusy, storage_lock
 
 log = logging.getLogger(__name__)
@@ -60,7 +59,6 @@ class TimeRange(BaseModel):
 
 
 class PreviewRequest(TimeRange):
-    kind: Literal["video", "still"] = "video"
     ahead: bool = False  # the player still has another block to show meanwhile
 
 
@@ -517,11 +515,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         return FileResponse(path, media_type='video/mp4', filename=filename,
                             headers={'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'})
 
-    def encode_preview(court, ranges, pieces, output, still):
-        if still:
-            piece = pieces[0]
-            generate_thumbnail(piece.segment.path, output, offset=piece.start)
-            return
+    def encode_preview(court, ranges, pieces, output):
         # The alternate stream is opt-in per calibrated court. Never use it to
         # authorize a range or to export a paid order.
         alternate = alternate_pieces(storage, court, *ranges[0])
@@ -582,18 +576,15 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         preparation['pairs'] += 1
         return tuple(zip(keys, names, pieces))
 
-    def prepare_preview(court, segments, ranges, *, still=False, background=False, abandoned=None, ready_only=False, evict=True, partner=None, ahead=False):
+    def prepare_preview(court, segments, ranges, *, background=False, abandoned=None, ready_only=False, evict=True, partner=None, ahead=False):
         if previews.is_symlink() or previews.parent.is_symlink():
             raise HTTPException(503, 'Preview storage unavailable')
         pieces = select_range(segments, *ranges[0])
         if any(not private_file(storage, piece.segment.path) for piece in pieces):
             raise HTTPException(404, 'Recording unavailable')
         key = preview_cache.key(court, pieces)
-        extension = 'jpg' if still else 'mp4'
-        if still and key is not None:
-            key = ('still', key)
         # Already prepared media must not wait behind an unrelated warm encode.
-        cached = preview_cache.lookup(key, extension=extension, touch=not background)
+        cached = preview_cache.lookup(key, touch=not background)
         if cached is not None:
             return cached, False
         # Who needs a block now goes before who is only filling the player's memory.
@@ -610,7 +601,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             # Who asked for the block being prepared now is served as soon as it is ready.
             acquired = preview_turn.acquire(60, abandoned, key, delay)
             if acquired is None:
-                cached = preview_cache.lookup(key, extension=extension)
+                cached = preview_cache.lookup(key)
                 if cached is not None:
                     return cached, False
         if not acquired:
@@ -621,7 +612,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         output, prepared = None, []
         try:
             previews.mkdir(parents=True, exist_ok=True)
-            cached = preview_cache.lookup(key, extension=extension)
+            cached = preview_cache.lookup(key)
             if cached is not None:
                 prepared = [key]
                 return cached, False
@@ -631,7 +622,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 raise HTTPException(503, "Recording storage reserve protected") from None
             if not preview_room(background, evict):
                 raise HTTPException(503, 'Preview storage temporarily unavailable')
-            if partner is not None and background and not still and key is not None:
+            if partner is not None and background and key is not None:
                 both = prepare_pair(court, segments, ranges[0], key, partner, urgent)
                 if both is not None:
                     if not preview_room(background, evict):
@@ -649,7 +640,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                     return both[0][1], True
             identifier, begun, together = uuid4(), time.monotonic(), preview_turn.together()
             comparable = not background and not exporting()  # a purchase would slow it down
-            output = previews / f'{identifier}.{extension}'
+            output = previews / f'{identifier}.mp4'
             block = court, ranges[0][0]
             if older or block not in stopped:
                 # Of two visitor previews, the newest returns its slot to a purchase waiting
@@ -658,7 +649,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                           (lambda: exporting() and video_wanted() and preview_turn.spare(key)))
                 try:
                     with give_way(needed):
-                        encode_preview(court, ranges, pieces, output, still)
+                        encode_preview(court, ranges, pieces, output)
                 except VideoBusy:
                     if len(stopped) >= 1024:
                         stopped.clear()
@@ -667,18 +658,15 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                         preview_turn.keep(key, -KEEP_SECONDS)  # first in the queue
                     raise
             else:
-                encode_preview(court, ranges, pieces, output, still)
-            if not still:
-                seconds = time.monotonic() - begun
-                pair_times.add(1, seconds)
-                if comparable and not exporting() and together == preview_turn.together():
-                    second_lane.record(seconds, together)
+                encode_preview(court, ranges, pieces, output)
+            seconds = time.monotonic() - begun
+            pair_times.add(1, seconds)
+            if comparable and not exporting() and together == preview_turn.together():
+                second_lane.record(seconds, together)
             if not preview_room(background, evict):
                 output.unlink(missing_ok=True)
                 raise HTTPException(503, 'Preview storage temporarily unavailable')
             current_key = preview_cache.key(court, pieces)
-            if still and current_key is not None:
-                current_key = ('still', current_key)
             if key is not None and key == current_key:
                 preview_cache.remember(key, identifier)
                 prepared = [key]
@@ -781,26 +769,22 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         segments = catalog(court)
         ranges = validate(court, segments, [request], passes)
         asked = time.time()
-        still = request.kind == 'still'
-        if still and ranges[0][1] - ranges[0][0] != timedelta(seconds=1):
-            raise HTTPException(422, 'Still preview requires a one-second interval.')
         if ranges[0][1] - ranges[0][0] > timedelta(seconds=60):
             raise HTTPException(422, 'Preview is limited to 60 seconds in this prototype.')
         try:
             abandoned = connection.scope.get(ABANDONED)
-            prepare = partial(prepare_preview, court, segments, ranges, still=still, abandoned=abandoned,
+            prepare = partial(prepare_preview, court, segments, ranges, abandoned=abandoned,
                               ready_only=connection.scope.get(READY_ONLY, False), ahead=request.ahead)
             try:
                 identifier, generated = prepare()
             except VideoPreempted:  # a purchase took its slot; the second time it is finished
                 identifier, generated = prepare()
-            if not still:
-                usage.add('preview_misses' if generated else 'preview_hits')
+            usage.add('preview_misses' if generated else 'preview_hits')
             # What already left the public window never goes to R2 again. Nobody
             # downloads what an absent visitor asked for: the finished block stays
             # here, and whoever opens it next, or is waiting for it, sends it.
             gone = abandoned is not None and abandoned.is_set()
-            if cloud is not None and not still and not gone and ranges[0][0] >= cutoff():
+            if cloud is not None and not gone and ranges[0][0] >= cutoff():
                 path = previews/f"{identifier}.mp4"
                 if not cloud.publish_preview(identifier, path, ranges[0][0], demand=True):
                     preview_uploads.offer(identifier, path, ranges[0][0], demand=True)
@@ -819,19 +803,16 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         if public_window is not None and (expires is None or signature is None or not preview_tickets.valid(identifier, "preview", expires, signature)):
             raise HTTPException(404, "Preview not found")
         path = previews / f'{identifier}.mp4'
-        if not private_file(storage, path):
-            path = previews / f'{identifier}.jpg'
         if not private_file(storage, path) or path.stat().st_mtime <= time.time() - PREVIEW_TTL_SECONDS:
             raise HTTPException(404, 'Preview not found')
         preview_cache.touch(identifier)
-        if cloud is not None and not local and path.suffix == '.mp4' and expires is not None:
+        if cloud is not None and not local and expires is not None:
             url = cloud.preview_url(identifier, expires)
             if url:
                 served('preview', True, local)
                 return RedirectResponse(url, status_code=307, headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer'})
-        if path.suffix == '.mp4':
-            served('preview', False, local)
-        return FileResponse(path, media_type='image/jpeg' if path.suffix == '.jpg' else 'video/mp4',
+        served('preview', False, local)
+        return FileResponse(path, media_type='video/mp4',
                             headers={'Cache-Control': 'no-store'})
 
     @app.get('/api/courts/{court}/filmstrip/{second}')

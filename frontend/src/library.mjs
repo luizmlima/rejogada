@@ -1,6 +1,5 @@
 // Only display metadata already held by this browser. Never persist signed URLs.
 const dateFormat = new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Fortaleza',day:'2-digit',month:'2-digit',year:'numeric'});
-const clockFormat = new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Fortaleza',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const statuses = {pending_payment:'Aguardando pagamento',paid:'Pagamento confirmado',processing:'Preparando vídeos',ready:'Vídeos preparados',failed:'Falha no processamento',expired:'Pedido expirado'};
 /** @param {any} entry */
 export function historyDetails(entry){
@@ -25,5 +24,3 @@ export function ticketExpiry(url){
 }
 /** @param {string} url @param {number} now */
 export function ticketExpired(url,now=Date.now()){const expiry=ticketExpiry(url);return expiry!==null&&expiry<=now;}
-/** @param {number} ms */
-export function expiryTime(ms){return clockFormat.format(ms);}

@@ -31,8 +31,8 @@ async function api<T>(path:string,body?:unknown,signal?:AbortSignal,headers:Reco
  return r.json() as Promise<T>;
 }
 const editing48=(court:string,starts:number[])=>{try{return passHeader(sessionStorage,court,starts);}catch{return {};}};
-async function requestPreview(id:string,start:number,end:number,signal:AbortSignal,kind?:'still',onBusy?:(waiting:boolean)=>void,ahead=false){
- const result=await api<{url:string;local_url?:string;edit_pass?:string}>(`/api/courts/${id}/preview`,{start:new Date(start).toISOString(),end:new Date(end).toISOString(),...(kind?{kind}:{}),...(ahead?{ahead}:{})},signal,editing48(id,[start]),
+async function requestPreview(id:string,start:number,end:number,signal:AbortSignal,onBusy?:(waiting:boolean)=>void,ahead=false){
+ const result=await api<{url:string;local_url?:string;edit_pass?:string}>(`/api/courts/${id}/preview`,{start:new Date(start).toISOString(),end:new Date(end).toISOString(),...(ahead?{ahead}:{})},signal,editing48(id,[start]),
   (path,init)=>fetchPreviewWithRetry(path,init,undefined,undefined,undefined,onBusy));
  try{rememberPass(sessionStorage,id,start,result.edit_pass);}catch{/* storage blocked */}
  return result;
