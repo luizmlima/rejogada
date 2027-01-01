@@ -54,7 +54,7 @@ def test_optional_block_stops_for_a_visitor_once_and_is_finished_the_next_time(t
     def generate(source, output, clip):
         needed = encoding._give_way.get()
         optional = encoding._background.get()
-        runs.append((clip.start, optional, needed is not None))
+        runs.append((clip.start, optional, needed is not None and (optional or needed())))
         if optional and needed is not None:
             begun.set()
             limit = time.monotonic() + 3

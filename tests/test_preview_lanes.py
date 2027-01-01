@@ -107,3 +107,37 @@ def test_visitors_share_the_machine_only_without_purchases(tmp_path, monkeypatch
         if purchase:
             paying.__exit__(None, None, None)
     assert answers == [200] * 4 and peak[0] == most
+
+
+def test_the_newest_of_two_previews_gives_its_slot_to_a_waiting_purchase(tmp_path, monkeypatch):
+    monkeypatch.setenv('ARENA_PREVIEW_LANES', '2')
+    monkeypatch.setenv('ARENA_VIDEO_CONCURRENCY', '2')
+    monkeypatch.setattr('video_worker.encoding._slots', None)
+    monkeypatch.setattr('backend.preview_capacity.SecondLane.host', lambda self: True)
+    start, _, _, app = application(tmp_path, monkeypatch, option='0')
+    begun, answers, waited = [], [], []
+
+    def generate(source, output, clip):
+        with encoding.video_slot():
+            begun.append(clip.start)
+            encoding.run_process(['sleep', '1.5'], timeout=5)
+            output.write_bytes(b'watermarked')
+    monkeypatch.setattr('backend.main.generate_preview', generate)
+    with TestClient(app) as client:
+        threads = [Thread(target=lambda n=n: answers.append(ask(client, start, n).status_code)) for n in range(2)]
+        for n, thread in enumerate(threads):
+            thread.start()
+            deadline = time.monotonic() + 2
+            while len(begun) <= n and time.monotonic() < deadline:
+                time.sleep(.01)
+            assert len(begun) == n + 1
+        with encoding.purchase():
+            asked = time.monotonic()
+            with encoding.video_slot():
+                waited.append(time.monotonic() - asked)
+                time.sleep(.3)
+        for thread in threads:
+            thread.join(10)
+    assert waited[0] < .8  # not the end of a whole preview
+    # Nobody is refused: the first was never stopped and the newest began again, once.
+    assert answers == [200] * 2 and len(begun) == 3 and begun[1] == begun[2] != begun[0]

@@ -52,6 +52,11 @@ class PreviewTurn:
         with self.lock:
             return len(self.running) > 1
 
+    def spare(self, key):
+        """Is this the newest of two at the same time, the one that gives way to a purchase?"""
+        with self.lock:
+            return len(self.running) > 1 and key in self.running[-1]
+
     def also(self, key):
         """The work in advance under way prepares this block too."""
         with self.lock:

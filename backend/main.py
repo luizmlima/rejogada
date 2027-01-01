@@ -2,6 +2,7 @@
 from contextlib import asynccontextmanager, ExitStack
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Event, Lock, Thread
@@ -27,7 +28,7 @@ from backend.edit_pass import EditPasses, GRACE_SECONDS, HEADER as EDIT_PASS
 from backend.filmstrips import FILMSTRIP_SECONDS, Filmstrips
 from backend.preview_cache import PreviewCache
 from backend.preview_capacity import SecondLane, calm
-from backend.preview_turn import AHEAD_DELAY, PreviewTurn
+from backend.preview_turn import AHEAD_DELAY, KEEP_SECONDS, PreviewTurn
 from backend.preview_warm import BACKLOG_SECONDS, QUIET_SECONDS, Backlog, PairTimes, pair_of, warm_ranges
 from backend.preview_upload import PreviewUploads
 from backend.r2_cache import R2Cache, make_cache
@@ -43,7 +44,7 @@ from recorder.continuous import ARENA_ZONE, COURTS
 from video_worker import ClipRange, generate_preview
 from video_worker.exceptions import VideoError
 from video_worker.processor import generate_preview_pair, generate_preview_pieces
-from video_worker.encoding import background_video, encoder_status, exporting, give_way, video_free, video_idle, video_wanted, VideoBusy
+from video_worker.encoding import background_video, encoder_status, exporting, give_way, video_free, video_idle, video_wanted, VideoBusy, VideoPreempted
 from recorder.substreams import alternate_pieces
 from video_worker.thumbnail import generate_thumbnail
 from recorder.storage_lock import StorageBusy, storage_lock
@@ -664,14 +665,20 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             comparable = not background and not exporting()  # a purchase would slow it down
             output = previews / f'{identifier}.{extension}'
             block = court, ranges[0][0]
-            if older or background and priority and block not in stopped:
+            if older or (background and priority or not background) and block not in stopped:
+                # Of two visitor previews, the newest returns its slot to a purchase waiting
+                # for one: that purchase used to wait for the end of a whole preview.
+                needed = ((lambda: urgent() or preview_turn.wanted((key,))[1]) if background else
+                          (lambda: exporting() and video_wanted() and preview_turn.spare(key)))
                 try:
-                    with give_way(lambda: urgent() or preview_turn.wanted((key,))[1]):
+                    with give_way(needed):
                         encode_preview(court, segments, ranges, pieces, output, still)
                 except VideoBusy:
                     if len(stopped) >= 1024:
                         stopped.clear()
                     stopped.add(block)
+                    if not background:
+                        preview_turn.keep(key, -KEEP_SECONDS)  # first in the queue
                     raise
             else:
                 encode_preview(court, segments, ranges, pieces, output, still)
@@ -796,8 +803,12 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             raise HTTPException(422, 'Preview is limited to 60 seconds in this prototype.')
         try:
             abandoned = connection.scope.get(ABANDONED)
-            identifier, generated = prepare_preview(court, segments, ranges, still=still, abandoned=abandoned,
-                                                    ready_only=connection.scope.get(READY_ONLY, False), ahead=request.ahead)
+            prepare = partial(prepare_preview, court, segments, ranges, still=still, abandoned=abandoned,
+                              ready_only=connection.scope.get(READY_ONLY, False), ahead=request.ahead)
+            try:
+                identifier, generated = prepare()
+            except VideoPreempted:  # a purchase took its slot; the second time it is finished
+                identifier, generated = prepare()
             if not still:
                 usage.add('preview_misses' if generated else 'preview_hits')
             # What already left the public window never goes to R2 again. Nobody
