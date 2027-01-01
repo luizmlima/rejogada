@@ -14,11 +14,16 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+from recorder.settings import load_settings
+
 PROFILE = ROOT / 'infrastructure' / 'systemd' / 'homologada.env'
 # Names that older versions read. Harmless: what they chose is now the only behaviour.
 RETIRED = ('ARENA_VAAPI_PREVIEW_QP', 'ARENA_VAAPI_PREVIEW_RATE_CONTROL', 'ARENA_PREVIEW_SINGLE_PASS', 'ARENA_PREVIEW_MULTIPASS',
            'ARENA_PREVIEW_PARALLEL_HITS', 'ARENA_PREVIEW_CANVAS', 'ARENA_PREVIEW_REUSE', 'ARENA_PREVIEW_BACKLOG', 'ARENA_PREVIEW_PAIR',
            'ARENA_PREVIEW_PRIORITY', 'ARENA_MEDIA_PREVIEW_MBPS', 'ARENA_MEDIA_DOWNLOAD_MBPS', 'ARENA_MEDIA_BORROW_R2')
+# Set in /etc for this installation: shown, never compared.
+LOCAL = ('ARENA_TEST_PAYMENTS', 'ARENA_PUBLIC_MODE', 'ARENA_TRUST_CLOUDFLARE', 'ARENA_RECORDING_RESERVE_GIB')
 SAFE = re.compile(r'[A-Za-z0-9_./:-]{0,40}')
 
 
@@ -55,12 +60,17 @@ def main():
     except PermissionError:
         sys.exit('Sem permissão para ler o processo. Execute com a conta do serviço (arena) ou repita só este comando com sudo.')
     wanted = profile(PROFILE.read_text())
-    live = selected(raw, wanted.keys() | set(RETIRED))
+    live = selected(raw, wanted.keys() | set(RETIRED) | set(LOCAL))
     del raw
     rows = [('Configuração', 'Em execução', 'Homologado', 'Situação'), *compare(live, wanted)]
     widths = [max(len(r[i]) for r in rows) for i in range(3)]
     for row in rows:
         print('  '.join(cell.ljust(width) for cell, width in zip(row, widths)) + '  ' + row[3])
+    if any(r[3] == 'DIFERENTE' for r in rows[1:]):
+        print('\nUm arquivo de drop-in é lido depois do perfil e prevalece. Para ver quais: systemctl show -p EnvironmentFiles ' + args.unit)
+    print('\nDesta instalação: ' + ', '.join(f'{name}={live.get(name, "padrão")}' for name in LOCAL))
+    hours = load_settings(args.storage)
+    print(f'Gravação (America/Fortaleza): segunda a sexta {hours.start}–{hours.end}; sábado e domingo {hours.weekend_start or hours.start}–{hours.end}; manutenção {hours.maintenance}')
     if old := [name for name in RETIRED if name in live]:
         print('\nSem efeito nesta versão, podem sair dos arquivos em /etc: ' + ', '.join(old))
     device = wanted['ARENA_VAAPI_DEVICE']

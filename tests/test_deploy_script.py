@@ -1,0 +1,187 @@
+"""The update script: everything that can fail fails before the stop, or is undone after it.
+
+Real git repositories, database and application; the services, sudo, npm and HTTP are replaced.
+"""
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+import pytest
+
+from backend.orders import OrderStore
+from recorder.settings import Settings, save_settings
+
+ROOT = Path(__file__).parents[1]
+UNITS = {'arena-api.service', 'arena-admin.service', 'arena-recorder.service', 'arena-maintenance.service'}
+ETC = 'systemd/system'
+STUBS = {
+    'id': 'echo arena', 'pgrep': 'exit 1', 'sleep': 'exec /bin/sleep 0.01',
+    'npm': '[ -e "$STATE/build-falha" ] && exit 1\nmkdir -p dist/assets; echo "<html>nova</html>" >dist/index.html',
+    'sudo': '''[ "$1" = -v ] || [ "$2" = -v ] && exit 0
+[ "$1" = systemd-analyze ] && exit 0
+args=(); for a in "$@"; do case $a in /etc/*) a=$STATE/etc/${a#/etc/};; esac; args+=("$a"); done
+exec "${args[@]}"''',
+    'systemctl': '''echo "$*" >>"$STATE/chamadas"
+action=$1; shift
+[ "$1" = --quiet ] && shift
+case $action in
+  stop) rm -f "$STATE"/ativos/*; [ -e "$STATE/parada-falha" ] && { rm "$STATE/parada-falha"; exit 1; }
+        [ -e "$STATE/interrompe" ] && { rm "$STATE/interrompe"; kill -TERM $(cat "$STATE/pid"); };;
+  start) for u in api admin recorder maintenance; do touch "$STATE/ativos/arena-$u.service"; done
+         [ -e "$STATE/gravador-cai" ] && grep -q nova "$PROD/frontend/dist/index.html" && rm "$STATE/ativos/arena-recorder.service";;
+  is-active) [ -e "$STATE/ativos/$1" ]; exit;;
+esac
+exit 0''',
+    'curl': '''[ -e "$STATE/ativos/arena-api.service" ] || exit 7
+[ -e "$STATE/api-muda" ] && grep -q nova "$PROD/frontend/dist/index.html" && exit 7
+exit 0''',
+}
+
+
+def git(folder, *args):
+    return subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-C', str(folder), *args],
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def arena(tmp_path):
+    clone, prod, state, stubs = (tmp_path / n for n in ('clone', 'producao', 'estado', 'bin'))
+    for folder in (clone / 'frontend', state / 'ativos', state / 'etc' / ETC / 'arena-api.service.d', state / 'etc' / 'arena-replay', stubs):
+        folder.mkdir(parents=True)
+    for name in ('backend', 'recorder', 'video_worker', 'infrastructure/scripts', 'infrastructure/systemd', 'infrastructure/benchmarks'):
+        shutil.copytree(ROOT / name, clone / name, ignore=shutil.ignore_patterns('__pycache__'))
+    shutil.copy(ROOT / 'uv.lock', clone)
+    (clone / '.gitignore').write_text('.venv\nstorage\n__pycache__\nfrontend/dist\n')
+    (clone / 'frontend' / 'package.json').write_text('{}')
+    installer = clone / 'infrastructure' / 'scripts' / 'install-pilot-services.sh'
+    installer.write_text(installer.read_text().replace('/home/arena/Documents/arena-replay', str(prod)))
+    git(clone, 'init', '-q'); git(clone, 'add', '-A'); git(clone, 'commit', '-qm', 'anterior')
+    subprocess.run(['git', 'clone', '-q', str(clone), str(prod)], check=True)
+    (clone / 'NOVIDADE').write_text('nova'); git(clone, 'add', '-A'); git(clone, 'commit', '-qm', 'nova')
+    for folder in (clone, prod):
+        (folder / '.venv' / 'bin').mkdir(parents=True)
+        python = folder / '.venv' / 'bin' / 'python'
+        python.write_text(f'#!/bin/bash\ncase "$*" in *verificar-configuracao.py) exit 0;; esac\nexec {sys.executable} "$@"\n')
+        python.chmod(0o755)
+    (prod / 'frontend' / 'dist' / 'assets').mkdir(parents=True)
+    (prod / 'frontend' / 'dist' / 'index.html').write_text('<html>antiga</html>')
+    store = OrderStore(prod / 'storage' / 'database' / 'orders.sqlite3')
+    with store.connection() as db:
+        db.execute("INSERT INTO orders(id,token_hash,selection,duration_seconds,price_cents,currency,status,created_at) VALUES ('a','b','{}',30,250,'BRL','expired','2026-01-01T00:00:00+00:00')")
+    save_settings(prod / 'storage', Settings())
+    units = state / 'etc' / ETC
+    for unit in UNITS | {'arena-replay.target'}:
+        (units / unit).write_text('unidade antiga')
+    (units / 'arena-api.service.d' / '40-video-optimization.conf').write_text('antigo')
+    (units / 'arena-api.service.d' / '90-mercadopago.conf').write_text('credenciais')
+    (state / 'etc' / 'arena-replay' / 'pilot.env').write_text('SEGREDO=1')
+    for unit in UNITS:
+        (state / 'ativos' / unit).touch()
+    for name, text in STUBS.items():
+        (stubs / name).write_text('#!/bin/bash\n' + text + '\n'); (stubs / name).chmod(0o755)
+    env = os.environ | {'PATH': f'{stubs}:{os.environ["PATH"]}', 'STATE': str(state), 'PROD': str(prod), 'HOME': str(tmp_path),
+                        'REJOGADA_PRODUCAO': str(prod), 'REJOGADA_REGISTRO': str(tmp_path / 'registro'), 'REJOGADA_TENTATIVAS': '3', 'REJOGADA_ESTABILIDADE': '0'}
+
+    class Arena:
+        before, after = git(prod, 'rev-parse', 'HEAD'), git(clone, 'rev-parse', 'HEAD')
+
+        def run(self, *options, flags=()):
+            for flag in flags:
+                (state / flag).touch()
+            process = subprocess.Popen(['bash', str(clone / 'infrastructure' / 'scripts' / 'atualizar.sh'), '--arena-fechada', *options], env=env,
+                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+            (state / 'pid').write_text(str(process.pid))
+            try:
+                return process.communicate(timeout=60)[0], process.returncode
+            finally:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
+        def version(self):
+            return git(prod, 'rev-parse', 'HEAD'), 'nova' in (prod / 'frontend' / 'dist' / 'index.html').read_text()
+
+        def active(self):
+            return {p.name for p in (state / 'ativos').iterdir()}
+
+        def stopped(self):
+            calls = state / 'chamadas'
+            return calls.exists() and 'stop' in calls.read_text()
+
+        def orders(self):
+            with store.connection() as db:
+                return db.execute('SELECT COUNT(*) FROM orders').fetchone()[0]
+    Arena.clone, Arena.prod, Arena.state, Arena.units, Arena.store = clone, prod, state, units, store
+    return Arena()
+
+
+def old(arena):
+    assert arena.version() == (arena.before, False) and arena.active() == UNITS and arena.orders() >= 1
+    assert all((arena.units / unit).read_text() == 'unidade antiga' for unit in UNITS)
+    assert (arena.units / 'arena-api.service.d' / '40-video-optimization.conf').exists()
+
+
+def test_update_then_back(arena):
+    out, code = arena.run()
+    assert code == 0 and 'ATUALIZADO' in out, out
+    assert arena.version() == (arena.after, True) and arena.active() == UNITS
+    assert 'homologada.env' in (arena.units / 'arena-api.service').read_text()
+    # An old value read after the versioned profile would win: the two old drop-ins leave.
+    assert {p.name for p in (arena.units / 'arena-api.service.d').iterdir()} == {'90-mercadopago.conf'}
+    assert list((arena.prod / 'storage').glob('backups/*/manifest.json')) or list((arena.prod / 'storage').rglob('manifest.json'))
+    assert 'SEGREDO' not in out
+    with arena.store.connection() as db:  # sold after the update
+        db.execute("INSERT INTO orders(id,token_hash,selection,duration_seconds,price_cents,currency,status,created_at) VALUES ('c','d','{}',30,250,'BRL','expired','2026-01-01T00:00:00+00:00')")
+    out, code = arena.run('--reverter')
+    assert code == 0, out
+    old(arena)
+    assert arena.orders() == 2
+
+
+@pytest.mark.parametrize('flag', ['api-muda', 'gravador-cai', 'parada-falha', 'interrompe'])
+def test_any_failure_after_the_stop_brings_the_old_version_back(arena, flag):
+    out, code = arena.run(flags=[flag])
+    assert code == 1 and 'REVERTIDO' in out, out
+    old(arena)
+
+
+def test_nothing_stops_when_a_check_fails(arena):
+    out, code = arena.run(flags=['build-falha'])
+    assert code == 1 and 'build falhou' in out, out
+    (arena.state / 'build-falha').unlink()
+    with arena.store.connection() as db:
+        db.execute("UPDATE orders SET status='paid'")
+    out, code = arena.run()
+    assert code == 1 and '1 pedido(s) pago(s) na fila' in out, out
+    with arena.store.connection() as db:
+        db.execute("UPDATE orders SET status='expired'")
+    out, code = arena.run('--conferir')
+    assert code == 0 and 'Nada foi alterado' in out, out
+    (arena.prod / 'uv.lock').write_text('outra')
+    out, code = arena.run()
+    assert code == 1 and 'alterações locais' in out, out
+    git(arena.prod, 'checkout', 'uv.lock')
+    (arena.clone / 'backend' / 'orders.py').write_text('raise SystemExit(1)')
+    git(arena.clone, 'commit', '-qam', 'quebrada')
+    out, code = arena.run()
+    assert code == 1 and 'ensaio' in out, out
+    assert not arena.stopped()
+    old(arena)
+
+
+def test_one_update_at_a_time_and_never_from_production(arena):
+    arena.run('--conferir')
+    lock = subprocess.Popen(['flock', str(arena.prod.parent / 'registro' / '.em-andamento'), '/bin/sleep', '20'], start_new_session=True)
+    try:
+        time.sleep(.3)
+        out, code = arena.run()
+        assert code == 1 and 'outra atualização' in out, out
+    finally:
+        os.killpg(lock.pid, signal.SIGKILL)
+        lock.wait()
+    assert not arena.stopped()
