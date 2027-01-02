@@ -33,8 +33,8 @@ Casos:
   descarte de blocos antigos preservando o bloco anterior e liberação de mídia
   ao trocar de quadra.
 - Desktop: seleção de 30 segundos, prevenção de sobreposição, R$ 2,50, compra
-  simulada em alta qualidade, recuperação por código e link em contextos novos,
-  rejeição de código inexistente e download real com duração conferida por FFprobe.
+  simulada em alta qualidade, recuperação por e-mail e código e por link antigo em
+  contextos novos, rejeição de código errado e download real com duração conferida por FFprobe.
 - Mobile: mesmo fluxo de compra, com qualidade social.
 - Administração desktop: senha fictícia, login incorreto e correto, proteção
   de endpoints, indicadores, filtro e detalhes dos pedidos fictícios, alteração
@@ -47,6 +47,10 @@ Cenários adicionais, com o mesmo isolamento e build prévio:
 - `retorno.py --report <novo>`: depois do pagamento. Página descartada ou fechada,
   conexão perdida, abas múltiplas, link em outro navegador, um só download
   automático, tempo restante e fim das duas horas.
+- `recuperacao.py --device celular|computador --report <novo>`: convite e tutorial da
+  primeira visita, aviso das duas horas, recuperação por e-mail (códigos errado,
+  repetido e esgotado, falha no envio, compra em preparo, vencida e inexistente) e
+  atendimento. As mensagens ficam em um arquivo temporário; nada é enviado.
 - `interface.py --report <novo>`: alvos de toque, etapas e voltar do sistema,
   um só bloco quando a alça sai do trecho carregado, atalhos do desktop, renovação automática de links e
   alertas do painel (estado das câmeras simulado na resposta). Também confere
