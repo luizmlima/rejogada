@@ -1,19 +1,19 @@
-# Estado do projeto — 01/01/2027
+# Estado do projeto — 02/01/2027
 
-Piloto privado de uma arena com quatro quadras, ainda **não liberado comercialmente**. Em aprovação visual; faltam os ajustes dela e os testes com equipamentos reais. Histórico das etapas: [project-status-2026-12](historico/project-status-2026-12.md).
+Piloto privado de uma arena com quatro quadras, ainda **não liberado comercialmente**. Interface aprovada pelo responsável; faltam os testes com equipamentos reais. Histórico das etapas: [project-status-2026-12](historico/project-status-2026-12.md).
 
 | | Situação |
 |---|---|
-| Produção | `ebbe311`, instalada pelo operador para a aprovação visual; os ajustes do editor, da abertura do vídeo e do pós-pagamento ainda não foram instalados |
+| Branch oficial | `main`: é dela que o servidor é atualizado |
+| Produção | `4b6490d`, instalada pelo operador e aprovada em teste de uso, inclusive por uma pessoa de fora do desenvolvimento. Depois dela mudaram só o script de atualização, seus testes e documentos |
 | Última medição física | `a1faca1`, 01/01/2027 ([resultados](desempenho.md)). Depois dela mudaram só a página, a limpeza e a instalação; nada no processamento de vídeo |
 | Novas cobranças | bloqueadas |
 | Compra real | uma, de R$ 2,50, em 29/12/2026, estornada pelo operador e confirmada no banco |
 
 ## Falta, em ordem
 
-1. [Instalação](implantacao.md#atualizar-deploy), com reversão automática em caso de falha.
-2. [Aprovação visual e funcional](homologacao.md#aprovação-visual-e-funcional); depois, merge na `main`.
-3. O que depende de equipamento ou serviço real, no [roteiro](homologacao.md#equipamentos-e-serviços-reais):
+1. Encerrar o modo temporário de teste no servidor e [sincronizar](implantacao.md#atualizar-deploy) com a `main`.
+2. O que depende de equipamento ou serviço real, no [roteiro](homologacao.md#equipamentos-e-serviços-reais):
 
 | Depende de | O que confirmar |
 |---|---|
@@ -24,6 +24,6 @@ Piloto privado de uma arena com quatro quadras, ainda **não liberado comercialm
 | Celulares | iPhone com Safari e Android: corte, reprodução, download e compartilhamento |
 | Hora completa (R$ 50) | gravação real de uma hora, exportação nas duas qualidades, tamanho e download dentro de 2 h |
 
-4. Decisões do responsável: termos, privacidade e uso de imagem, atendimento, licença do código e liberação comercial ([checklist](site-release.md)).
+3. Decisões do responsável: termos, privacidade e uso de imagem, atendimento, licença do código e liberação comercial ([checklist](site-release.md)).
 
 Intenções de Pix em revisão não devem ser apagadas nem liberadas sem confirmação do provedor.
