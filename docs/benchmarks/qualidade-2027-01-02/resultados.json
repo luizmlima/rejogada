@@ -1,0 +1,21 @@
+{"sintetico": true, "ambiente": "nuvem, 4 núcleos, sem GPU; duas medições ao mesmo tempo", "segundos": 12, "camera_mbps": 4,
+"simulado": [
+{"cena": "dia", "qp": 24, "mb_30s": 5.7, "mbps": 1.53, "tempo_s": 5.0, "cpu_s": 9.8, "ssim": 0.9419, "psnr": 40.9, "resolucao": "1920x1080", "duracao": 12.0},
+{"cena": "dia", "qp": 26, "mb_30s": 3.4, "mbps": 0.91, "tempo_s": 4.7, "cpu_s": 8.6, "ssim": 0.925, "psnr": 39.7, "resolucao": "1920x1080", "duracao": 12.0},
+{"cena": "dia", "qp": 28, "mb_30s": 2.3, "mbps": 0.62, "tempo_s": 4.0, "cpu_s": 7.9, "ssim": 0.9085, "psnr": 38.7, "resolucao": "1920x1080", "duracao": 12.0},
+{"cena": "dia", "qp": 30, "mb_30s": 1.5, "mbps": 0.4, "tempo_s": 4.8, "cpu_s": 9.3, "ssim": 0.8932, "psnr": 38.0, "resolucao": "1920x1080", "duracao": 12.0},
+{"cena": "noite", "qp": 24, "mb_30s": 23.5, "mbps": 6.28, "tempo_s": 8.9, "cpu_s": 15.3, "ssim": 0.9755, "psnr": 44.6, "resolucao": "1920x1080", "duracao": 12.0},
+{"cena": "noite", "qp": 26, "mb_30s": 18.9, "mbps": 5.05, "tempo_s": 7.6, "cpu_s": 13.5, "ssim": 0.9668, "psnr": 43.3, "resolucao": "1920x1080", "duracao": 12.0},
+{"cena": "noite", "qp": 28, "mb_30s": 15.6, "mbps": 4.16, "tempo_s": 8.3, "cpu_s": 14.5, "ssim": 0.9571, "psnr": 42.1, "resolucao": "1920x1080", "duracao": 12.0},
+{"cena": "noite", "qp": 30, "mb_30s": 12.5, "mbps": 3.34, "tempo_s": 4.7, "cpu_s": 11.6, "ssim": 0.9465, "psnr": 41.1, "resolucao": "1920x1080", "duracao": 12.0}],
+"cpu": [
+{"cena": "dia", "qp": 20, "mb_30s": 22.9, "mbps": 6.1, "tempo_s": 7.1, "cpu_s": 12.9, "ssim": 0.9824, "psnr": 46.0, "resolucao": "1920x1080", "duracao": 12.0, "crf": 18},
+{"cena": "dia", "qp": 24, "mb_30s": 13.2, "mbps": 3.51, "tempo_s": 6.2, "cpu_s": 11.5, "ssim": 0.9693, "psnr": 43.5, "resolucao": "1920x1080", "duracao": 12.0, "crf": 22},
+{"cena": "dia", "qp": 26, "mb_30s": 8.9, "mbps": 2.38, "tempo_s": 5.7, "cpu_s": 10.8, "ssim": 0.9575, "psnr": 42.1, "resolucao": "1920x1080", "duracao": 12.0, "crf": 24},
+{"cena": "dia", "qp": 28, "mb_30s": 5.1, "mbps": 1.37, "tempo_s": 5.4, "cpu_s": 10.0, "ssim": 0.9414, "psnr": 40.6, "resolucao": "1920x1080", "duracao": 12.0, "crf": 26},
+{"cena": "dia", "qp": 30, "mb_30s": 3.1, "mbps": 0.84, "tempo_s": 4.8, "cpu_s": 9.3, "ssim": 0.9235, "psnr": 39.4, "resolucao": "1920x1080", "duracao": 12.0, "crf": 28},
+{"cena": "noite", "qp": 20, "mb_30s": 47.5, "mbps": 12.67, "tempo_s": 10.5, "cpu_s": 17.9, "ssim": 0.9868, "psnr": 47.2, "resolucao": "1920x1080", "duracao": 12.0, "crf": 18},
+{"cena": "noite", "qp": 24, "mb_30s": 29.3, "mbps": 7.81, "tempo_s": 9.1, "cpu_s": 16.6, "ssim": 0.9791, "psnr": 45.0, "resolucao": "1920x1080", "duracao": 12.0, "crf": 22},
+{"cena": "noite", "qp": 26, "mb_30s": 23.3, "mbps": 6.2, "tempo_s": 8.6, "cpu_s": 15.3, "ssim": 0.972, "psnr": 43.7, "resolucao": "1920x1080", "duracao": 12.0, "crf": 24},
+{"cena": "noite", "qp": 28, "mb_30s": 18.7, "mbps": 4.98, "tempo_s": 7.7, "cpu_s": 14.4, "ssim": 0.9631, "psnr": 42.4, "resolucao": "1920x1080", "duracao": 12.0, "crf": 26},
+{"cena": "noite", "qp": 30, "mb_30s": 14.8, "mbps": 3.96, "tempo_s": 5.1, "cpu_s": 12.2, "ssim": 0.9531, "psnr": 41.3, "resolucao": "1920x1080", "duracao": 12.0, "crf": 28}]}

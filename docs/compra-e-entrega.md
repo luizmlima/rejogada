@@ -19,7 +19,7 @@ A página mostra só o que o servidor informa: aguardando pagamento, na fila, pr
 
 ## Download automático
 
-Quando o vídeo fica pronto, a página pede ao navegador **um** download. Condições: página visível, no aparelho que esperava por essa compra, um único arquivo de até 100 MB, sem modo de economia de dados e fora do navegador interno de aplicativos como o Instagram. Um registro local com trava entre abas impede repetição.
+Quando o vídeo fica pronto, a página pede ao navegador **um** download. Condições: página visível, no aparelho que esperava por essa compra, um único arquivo de até 100 MB, sem modo de economia de dados e fora do navegador interno de aplicativos como o Instagram. A decisão é gravada numa transação do IndexedDB, que o navegador executa uma aba por vez: só a primeira a registrar o pedido baixa. Sem esse registro, nada é baixado sozinho e o botão continua. Cada compra tem o seu registro, e nenhuma consulta ao servidor foi acrescentada.
 
 O navegador pode recusar ou perguntar antes, sobretudo no iPhone; a página não insiste nem consegue saber se foi aceito. "Salvar vídeo" fica sempre disponível e pode ser usado quantas vezes for preciso no prazo, sem nova cobrança nem nova exportação. Com vários arquivos ou hora completa, o download é só manual. Nenhum download continua com o navegador fechado por decisão do site: isso depende do celular.
 
@@ -31,4 +31,4 @@ Contam do momento em que o arquivo fica pronto, não do pedido nem do pagamento.
 - **Retomar** uma transferência interrompida depois do fim não é possível. O link de cada arquivo vale até 10 minutos e é renovado enquanto a página está aberta; um download interrompido por mais tempo que isso precisa começar de novo pelo botão.
 - Se o servidor ficar desligado durante as duas horas, o prazo continua correndo.
 
-Testes: `infrastructure/playwright/retorno.py`, `recuperacao.py` e `checkout_pix.py`, em Chromium de computador com Pix sintético. O comportamento de iPhone e Android reais está no [roteiro de homologação](homologacao.md#celulares).
+Testes: `infrastructure/playwright/retorno.py`, `duas_abas.py`, `recuperacao.py` e `checkout_pix.py`, em Chromium de computador com Pix sintético. O comportamento de iPhone e Android reais está no [roteiro de homologação](homologacao.md#celulares).

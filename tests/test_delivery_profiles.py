@@ -77,3 +77,38 @@ def test_social_hardware_command_vbr():
     assert va[va.index('-rc_mode')+1]=='VBR' and '-maxrate' in va and '-crf' not in va
     cpu = h264_command(args,'cpu',social=True)
     assert '-b:v' not in cpu and '-crf' in cpu and '-maxrate' in cpu
+
+
+def test_cpu_fallback_follows_the_same_setting_and_keeps_the_video(tmp_path, monkeypatch):
+    """When the GPU fails: the same picture size, rate and duration, one encode, a file of a similar level."""
+    import recorder.catalog as catalog
+    commands, run = [], catalog._run
+    def gpu_fails(*args, **options):
+        commands.append(args)
+        if 'h264_vaapi' in args:
+            raise catalog.CatalogError('sem GPU')
+        run(*args, **options)
+    monkeypatch.setattr(catalog, '_run', gpu_fails)
+    monkeypatch.setenv('ARENA_VIDEO_ENCODER', 'vaapi')
+    now = datetime.now(UTC)
+    source = tmp_path/'source.mp4'
+    subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=1280x720:rate=30','-t','2','-c:v','libx264','-threads','2',str(source)],check=True)
+    sizes = {}
+    for qp in (None, 24, 34):
+        monkeypatch.delenv('ARENA_VAAPI_QP', raising=False)
+        if qp:
+            monkeypatch.setenv('ARENA_VAAPI_QP', str(qp))
+        commands.clear()
+        dest = tmp_path/f'{qp}.mp4'
+        export_ranges([Segment(source,now,now+timedelta(seconds=2))],[(now+timedelta(seconds=.5),now+timedelta(seconds=1.5))],dest,delivery_quality='original')
+        gpu, cpu = commands
+        assert gpu[gpu.index('-qp')+1] == str(qp or 28) and cpu[cpu.index('-crf')+1] == str((qp or 28) - 2)
+        info = probe_video(dest)
+        assert (info.width, info.height) == (1280, 720) and abs(info.duration - 1) < .04
+        stream = subprocess.run(['ffprobe','-v','error','-select_streams','v','-show_entries','stream=codec_name,pix_fmt,avg_frame_rate','-of','csv=p=0',str(dest)],check=True,capture_output=True,text=True).stdout.strip()
+        assert stream == 'h264,yuv420p,30/1'
+        sizes[qp] = dest.stat().st_size
+    assert sizes[24] > sizes[None] > sizes[34]
+    commands.clear()
+    export_ranges([Segment(source,now,now+timedelta(seconds=2))],[(now,now+timedelta(seconds=1))],tmp_path/'s.mp4',delivery_quality='social')
+    assert commands[1][commands[1].index('-crf')+1] == '25'  # social: untouched

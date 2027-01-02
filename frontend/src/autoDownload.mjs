@@ -18,14 +18,43 @@ function write(storage, id, state) {
 }
 /** The order was seen here before being ready. @param {Storage} storage @param {string} id */
 export function awaitDownload(storage, id) { if (!downloadStates(storage)[id]) write(storage, id, 'waiting'); }
-/** True once per order; the caller holds the lock shared by every tab. @param {Storage} storage @param {string} id */
-export function claimDownload(storage, id) {
-  if (downloadStates(storage)[id] !== 'waiting') return false;
-  write(storage, id, 'tried');
-  return true;
+/** Records that an order was downloaded here; true only for the first caller in any tab.
+ * Each tab may still see an old localStorage for some milliseconds, even under a shared lock.
+ * IndexedDB writes are serialised between tabs, so two of them cannot both add the same order.
+ * @param {string} id @param {()=>boolean} allowed @param {IDBFactory} factory @returns {Promise<boolean>} */
+export function reserve(id, allowed = () => true, factory = indexedDB) {
+  return new Promise((resolve, reject) => {
+    const opening = factory.open('arena-replay-downloads', 1);
+    opening.onupgradeneeded = () => opening.result.createObjectStore('orders');
+    opening.onerror = () => reject(opening.error);
+    opening.onsuccess = () => {
+      const db = opening.result;
+      try {
+        if (!allowed()) { db.close(); resolve(false); return; }
+        const change = db.transaction('orders', 'readwrite');
+        change.objectStore('orders').add(1, id);
+        change.oncomplete = () => { db.close(); resolve(true); };
+        change.onabort = () => { db.close(); resolve(false); };
+      } catch (error) { db.close(); reject(error); }
+    };
+  });
 }
-/** The customer pressed a button: nothing else to offer alone. @param {Storage} storage @param {string} id */
-export function markSaved(storage, id) { write(storage, id, 'saved'); }
+/** True once per order, in one tab. Without a reliable answer nothing starts alone.
+ * @param {Storage} storage @param {string} id @param {()=>boolean} visible @param {typeof reserve} first */
+export async function claimDownload(storage, id, visible = () => true, first = reserve) {
+  const waiting = () => visible() && downloadStates(storage)[id] === 'waiting';
+  try {
+    if (!waiting() || !await first(id, waiting)) return false;
+    write(storage, id, 'tried');
+    return true;
+  } catch { return false; }
+}
+/** The customer pressed a button: nothing else to offer alone, in any tab.
+ * @param {Storage} storage @param {string} id @param {typeof reserve} first */
+export function markSaved(storage, id, first = reserve) {
+  void Promise.resolve().then(() => first(id)).catch(() => {});
+  write(storage, id, 'saved');
+}
 /** Several files make browsers ask for permission; a large one is the customer's choice of network.
  * In-app browsers may leave the page instead of downloading.
  * @template {{size_bytes?:number}} T

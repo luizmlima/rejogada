@@ -45,6 +45,7 @@ O resultado é `relatorio-final.md`, dentro do `.tar.gz` indicado no fim.
 | [fisico-ampliado-2026-12-31](fisico-ampliado-2026-12-31/README.md) | comparativo-qRm1E3Zg | Bateria ampliada: base das decisões atuais |
 | [fisico-final-2027-01-01](fisico-final-2027-01-01/README.md) | medicao-ZBaDeu9N | Validação final de `a1faca1` contra `0296e77` |
 | [andamento-2027-01-02](andamento-2027-01-02/resultados.json) | medido em nuvem | Custo de acompanhar uma partida em gravação, 1 a 20 clientes; preliminar ([leitura](../partida-em-andamento.md#consumo-antes-e-depois)) |
+| [qualidade-2027-01-02](qualidade-2027-01-02/README.md) | medido em nuvem, sem GPU | Tamanho e semelhança com QP 24, 26, 28 e 30 e a reserva por CPU; preliminar, com comando para a GPU |
 
 `cache-r2.json`: 34 verificações com R2 real e relógio injetado. `playwright-r2/`: resultados funcionais da rodada equilibrada, sem capturas nem logs de rede.
 

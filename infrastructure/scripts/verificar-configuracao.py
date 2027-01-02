@@ -16,6 +16,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from recorder.settings import load_settings
+from video_worker.encoding import purchase_crf, purchase_qp
 
 PROFILE = ROOT / 'infrastructure' / 'systemd' / 'homologada.env'
 # Names that older versions read. Harmless: what they chose is now the only behaviour.
@@ -47,6 +48,17 @@ def compare(live, wanted):
     return [(name, live.get(name, 'ausente'), value, 'igual' if live.get(name) == value else 'DIFERENTE') for name, value in wanted.items()]
 
 
+def purchase(live):
+    """The compression a purchase really gets, by the same code that exports it."""
+    os.environ.pop('ARENA_VAAPI_QP', None)
+    if 'ARENA_VAAPI_QP' in live:
+        os.environ['ARENA_VAAPI_QP'] = live['ARENA_VAAPI_QP']
+    try:
+        return f'QP {purchase_qp()} na GPU; CRF {purchase_crf()} se a CPU precisar refazer'
+    except ValueError:
+        return 'VALOR INVÁLIDO em ARENA_VAAPI_QP: as exportações em alta qualidade falham. Use um número de 0 a 51'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--unit', default='arena-api')
@@ -69,6 +81,7 @@ def main():
     if any(r[3] == 'DIFERENTE' for r in rows[1:]):
         print('\nUm arquivo de drop-in é lido depois do perfil e prevalece. Para ver quais: systemctl show -p EnvironmentFiles ' + args.unit)
     print('\nDesta instalação: ' + ', '.join(f'{name}={live.get(name, "padrão")}' for name in LOCAL))
+    print(f'Compra em alta qualidade: {purchase(live)}.')
     hours = load_settings(args.storage)
     print(f'Gravação (America/Fortaleza): segunda a sexta {hours.start}–{hours.end}; sábado e domingo {hours.weekend_start or hours.start}–{hours.end}; manutenção {hours.maintenance}')
     if old := [name for name in RETIRED if name in live]:

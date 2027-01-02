@@ -71,6 +71,7 @@ Segunda a sexta, 17h–00h; sábado e domingo, 15h–00h, em `America/Fortaleza`
 
 | Variável | Para quê |
 |---|---|
+| `ARENA_VAAPI_QP` | [nitidez e tamanho](#qualidade-do-vídeo-comprado) da compra em alta qualidade |
 | `ARENA_PREVIEW_LANES=1` | desligar a segunda prévia simultânea |
 | `ARENA_PREVIEW_WARM=0` | desligar todo o preparo antecipado |
 | `ARENA_VIDEO_ENCODER=cpu` ou `vaapi-strict` | diagnóstico da GPU; `strict` falha em vez de refazer na CPU |
@@ -79,6 +80,18 @@ Segunda a sexta, 17h–00h; sábado e domingo, 15h–00h, em `America/Fortaleza`
 | `ARENA_EXPORT_WORKERS`, `ARENA_VIDEO_CONCURRENCY`, `ARENA_CPU_VIDEO_*` | outro processador; medir antes |
 
 Nomes de versões anteriores (`ARENA_PREVIEW_PAIR`, `ARENA_PREVIEW_BACKLOG`, `ARENA_MEDIA_PREVIEW_MBPS` e outros) não têm mais efeito: o que eles ligavam virou o único comportamento. O verificador lista os que sobraram em `/etc`.
+
+## Qualidade do vídeo comprado
+
+`ARENA_VAAPI_QP` vale **28**, decisão do responsável em 02/01/2027 (antes, 24). De 0 a 51: maior comprime mais; cada 2 pontos mudam o tamanho em cerca de 20% a 40%. Resolução, 30 FPS e H.264 não mudam. Se a GPU falhar, a CPU usa o equivalente (QP menos 2), então um só número ajusta os dois. Prévias e "redes sociais" têm taxa própria e não são afetadas. Valor fora da faixa faz a exportação falhar; o verificador avisa. Medidas: [comparação](benchmarks/qualidade-2027-01-02/README.md).
+
+Para experimentar outro valor, com a arena fechada, acrescente-o a `local.env` e ligue o arquivo como em [Banda de envio](#banda-de-envio), se ainda não estiver ligado:
+
+```bash
+sudo touch /etc/arena-replay/local.env && sudo sed -i '/^ARENA_VAAPI_QP=/d' /etc/arena-replay/local.env && echo 'ARENA_VAAPI_QP=26' | sudo tee -a /etc/arena-replay/local.env
+```
+
+Depois reinicie a API e confira: o verificador mostra o QP em uso e o marca como DIFERENTE do perfil. Vídeos já prontos não são refeitos.
 
 ## Substream: desligado até a homologação com câmeras
 

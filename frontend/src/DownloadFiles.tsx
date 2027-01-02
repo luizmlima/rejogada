@@ -28,9 +28,8 @@ export default function DownloadFiles({orderId,files,onBusy,renewFile}:{orderId:
  useEffect(()=>{
    const attempt=async()=>{
      const file=automaticFile(files,navigator);
-     if(!file||document.hidden||ticketExpired(file.url)||typeof navigator.locks?.request!=='function')return;
-     const mine=await navigator.locks.request('arena-replay-download',()=>!document.hidden&&claimDownload(localStorage,orderId)).catch(()=>false);
-     if(!mine)return;
+     if(!file||document.hidden||ticketExpired(file.url))return;
+     if(!await claimDownload(localStorage,orderId,()=>!document.hidden))return;
      const link=document.createElement('a');link.href=file.url;link.download=file.name;link.referrerPolicy='no-referrer';
      document.body.append(link);link.click();link.remove();
      if(mounted.current)setMessage('Pedimos ao navegador para baixar o vídeo. Se o download não aparecer, toque em Salvar vídeo.');

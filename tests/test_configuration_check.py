@@ -40,10 +40,24 @@ def test_the_api_unit_loads_the_profile_after_the_file_of_the_installation():
     assert files[1].endswith(str(check.PROFILE.relative_to(ROOT)))
 
 
+def test_the_profile_reaches_the_export_command(monkeypatch):
+    from video_worker.encoding import h264_command, purchase_crf
+    assert PROFILE['ARENA_VAAPI_QP'] == '28'
+    command = ('ffmpeg', '-i', 'in.ts', '-vf', 'fps=30', '-c:v', 'libx264', '-crf', '26', 'out.mp4')
+    for value, crf in ((PROFILE['ARENA_VAAPI_QP'], 26), ('24', 22)):  # changed in local.env, without new code
+        monkeypatch.setenv('ARENA_VAAPI_QP', value)
+        made = h264_command(command, 'vaapi')
+        assert made[made.index('-qp') + 1] == value and purchase_crf() == crf
+        assert check.purchase({'ARENA_VAAPI_QP': value}) == f'QP {value} na GPU; CRF {crf} se a CPU precisar refazer'
+    for bad in ('alto', '60', '(valor oculto)'):
+        assert 'VALOR INVÁLIDO' in check.purchase({'ARENA_VAAPI_QP': bad})
+    assert check.purchase({}).startswith('QP 28')
+
+
 def test_what_the_live_process_has_is_what_is_shown(tmp_path):
     (tmp_path / 'systemctl').write_text('#!/bin/sh\necho $TARGET\n')
     (tmp_path / 'systemctl').chmod(0o755)
-    for changed, code in (({}, 0), ({'ARENA_MEDIA_TOTAL_MBPS': '24'}, 1)):  # an old file read after the profile
+    for changed, code in (({}, 0), ({'ARENA_MEDIA_TOTAL_MBPS': '24'}, 1), ({'ARENA_VAAPI_QP': '24'}, 1)):  # an old file read after the profile
         service = subprocess.Popen(['/bin/sleep', '30'], env=PROFILE | changed | {'ARENA_MP_ACCESS_TOKEN': 'segredo'})
         try:
             shown = subprocess.run([sys.executable, check.__file__, '--storage', str(tmp_path)], capture_output=True, text=True,
@@ -51,5 +65,6 @@ def test_what_the_live_process_has_is_what_is_shown(tmp_path):
         finally:
             service.kill(); service.wait()
         assert shown.returncode == code and 'segredo' not in shown.stdout, shown.stdout + shown.stderr
+        assert f"QP {changed.get('ARENA_VAAPI_QP', 28)} na GPU" in shown.stdout
         assert ('lido depois do perfil' in shown.stdout) == bool(changed)
         assert 'segunda a sexta 17:00–00:00; sábado e domingo 15:00–00:00' in shown.stdout

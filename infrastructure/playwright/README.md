@@ -76,6 +76,9 @@ Cenários adicionais, com o mesmo isolamento e build prévio:
   mesmo recarregando, visitante novo é recusado; e servidor cheio (respostas
   simuladas): a página avisa, espera e abre sozinha.
   `--part aviso|virada|cheio` separa as partes.
+- `duas_abas.py --report <novo>`: a mesma compra em duas abas. Centenas de disputas simultâneas
+  pelo download automático, ao lado da decisão antiga, que precisa falhar para a prova valer;
+  tentativa recusada e botão funcionando; compras diferentes. `--dist` testa outro build.
 - `andamento.py --device celular|computador --part cresce|dedo|pausa|encerrada|virada --report <novo>`:
   hora ainda em gravação. A lista e o editor crescem sem mexer no recorte, no
   player ou na compra; nada muda sob o dedo; nenhuma consulta durante o pagamento

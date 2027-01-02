@@ -42,7 +42,7 @@ Depois da atualização, em um celular e em um computador. Com novas cobranças 
 
 ### Qualidade e tamanho
 
-Nada muda até esta comparação. Use o mesmo minuto de jogo real, de dia e à noite, na tela do celular. Cada opção é avaliada pela pergunta: dá para reconhecer o jogador, seguir a bola e entender o lance?
+O QP 28 foi adotado antes desta comparação; nada mais muda até ela. Use o mesmo minuto de jogo real, de dia e à noite, na tela do celular. Cada opção é avaliada pela pergunta: dá para reconhecer o jogador, seguir a bola e entender o lance?
 
 **Prévia.** Objetivo: a menor que ainda responda sim.
 
@@ -55,12 +55,12 @@ Nada muda até esta comparação. Use o mesmo minuto de jogo real, de dia e à n
 
 Disco, R2, banda e o preparo das 48 h acompanham a coluna de dados. Só a taxa já é configurável (`ARENA_PREVIEW_BITRATE_KBPS`, de 250 a 1000); 360p exige mudança no código.
 
-**Vídeo comprado.** Sempre a 30 FPS. Referência da aprovação visual: R$ 7,33 correspondem a 88 s, e 68 MB em 88 s são cerca de 6,2 Mbps. O número vem de vídeo sintético; quadra real pode ser bem diferente, porque a alta qualidade usa nível de qualidade fixo (`ARENA_VAAPI_QP`, 24), sem teto de taxa.
+**Vídeo comprado.** Sempre a 30 FPS. Compressão atual: QP 28. Referência anterior, com QP 24: R$ 7,33 correspondem a 88 s, e 68 MB em 88 s são cerca de 6,2 Mbps. O número vem de vídeo sintético; quadra real pode ser bem diferente, porque a alta qualidade usa nível de qualidade fixo (`ARENA_VAAPI_QP`), sem teto de taxa.
 
 | Opção | Tamanho por minuto | Exportação | Download no 4G | CPU e GPU | Nitidez |
 |---|---|---|---|---|---|
-| Câmera e arquivo 1080p (atual) | ☐ | ☐ | ☐ | ☐ | ☐ |
-| Câmera 1080p, compressão maior (QP 26, 28 e 30) | ☐ | ☐ | ☐ | ☐ | ☐ |
+| Câmera e arquivo 1080p, QP 28 (atual) | ☐ | ☐ | ☐ | ☐ | ☐ |
+| Câmera 1080p, outra compressão (QP 24, 26 e 30) | ☐ | ☐ | ☐ | ☐ | ☐ |
 | Câmera 1080p, taxa variável com teto (média de 3 Mbps) | ☐ | ☐ | ☐ | ☐ | ☐ |
 | Câmera 1080p, arquivo 720p ("redes sociais", já existe) | ☐ | ☐ | ☐ | ☐ | ☐ |
 | Câmera com taxa menor em 1080p | ☐ | ☐ | ☐ | ☐ | ☐ |
@@ -73,17 +73,17 @@ Disco, R2, banda e o preparo das 48 h acompanham a coluna de dados. Só a taxa j
 | 2,5 Mbps | 9,4 MB | 19 MB | 1,1 GB |
 | 3 Mbps | 11 MB | 23 MB | 1,4 GB |
 | 4 Mbps | 15 MB | 30 MB | 1,8 GB |
-| 6,2 Mbps (sintético, hoje) | 23 MB | 47 MB | 2,8 GB |
+| 6,2 Mbps (sintético, com o QP 24 anterior) | 23 MB | 47 MB | 2,8 GB |
 
 A hora completa não cabe no espaço de 1 GB reservado às compras no R2 em nenhuma dessas taxas: é entregue pelo servidor, a 10 Mbps. A 6,2 Mbps leva cerca de 37 min para baixar; a 3 Mbps, cerca de 18.
 
-A alta qualidade **já é de taxa variável**: com nível fixo, cena parada gasta menos e cena agitada gasta mais. O que falta é saber a média numa quadra real. Candidatas, nesta ordem:
+A alta qualidade **já é de taxa variável**: com nível fixo, cena parada gasta menos e cena agitada gasta mais. O que falta é saber a média numa quadra real. O **QP 28 já está em uso**, por decisão do responsável: na [comparação sintética](benchmarks/qualidade-2027-01-02/README.md) deu de 40% a 66% do tamanho do QP 24. Se a quadra real pedir outra coisa, nesta ordem:
 
-1. **QP 26, 28 e 30.** Só muda `ARENA_VAAPI_QP`, sem código. Pela regra geral de 6 pontos para metade da taxa, dariam cerca de 80%, 63% e 50% do tamanho atual; é estimativa. Mantém a qualidade constante, mas sem teto.
+1. **QP 26 ou 24 (mais nítido) ou 30 (menor).** Só muda `ARENA_VAAPI_QP`, [sem código](configuracao.md#qualidade-do-vídeo-comprado). Mantém a qualidade constante, mas sem teto.
 2. **Taxa variável com média de 3 ou 3,5 Mbps e teto de 6.** Tamanho mais previsível, com folga para cenas agitadas. Exige uma mudança pequena no código: a opção de 720p já usa esse modo.
 3. **Câmera entre 3 e 4 Mbps.** Alivia também a gravação. Depois dela, reveja o QP: um arquivo vendido maior que o original não ganha nitidez, só peso.
 
-Nenhuma acrescenta etapa: a compra já é codificada uma vez, para levar a marca discreta. Se a GPU falhar, a CPU refaz com outra escala (CRF 18, fixa no código), que tende a dar um arquivo maior; ao escolher a opção final, ajuste as duas juntas.
+Nenhuma acrescenta etapa: a compra já é codificada uma vez, para levar a marca discreta. Se a GPU falhar, a CPU refaz no nível equivalente, que acompanha o mesmo ajuste.
 
 Para testar, compare o mesmo lance em cada valor, de dia e à noite. Confira a bola em movimento rápido, a rede e o fundo escuro, onde a compressão aparece primeiro.
 

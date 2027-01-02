@@ -178,6 +178,20 @@ def _qp(name: str, default: int) -> str:
     return str(value)
 
 
+def purchase_qp() -> int:
+    """Compression of purchased videos in high quality: higher means smaller files."""
+    return int(_qp('ARENA_VAAPI_QP', 28))
+
+
+def purchase_crf() -> int:
+    """The same choice on the scale of the CPU encoder, for when the GPU fails.
+
+    One setting moves both. Two points below keeps the sizes close and the fallback slightly
+    sharper: docs/benchmarks/qualidade-2027-01-02.
+    """
+    return max(0, purchase_qp() - 2)
+
+
 def h264_command(args: Sequence[str], encoder: str, *, preview: bool = False, social: bool = False) -> tuple[str, ...]:
     """Keep the established CPU command unchanged; translate only encode options."""
     if encoder == 'cpu':
@@ -223,7 +237,7 @@ def h264_command(args: Sequence[str], encoder: str, *, preview: bool = False, so
     if bounded:
         cmd[index:index] = ['-rc_mode', 'VBR']
     else:
-        cmd[index:index] = ['-rc_mode', 'CQP', '-qp', _qp('ARENA_VAAPI_QP', 24)]
+        cmd[index:index] = ['-rc_mode', 'CQP', '-qp', str(purchase_qp())]
     cmd[1:1] = ['-vaapi_device', os.environ.get('ARENA_VAAPI_DEVICE', '/dev/dri/renderD128')]
     return tuple(cmd)
 

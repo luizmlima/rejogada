@@ -16,12 +16,12 @@ class EncodingTests(unittest.TestCase):
 
     def test_vaapi_command(self):
         with patch.dict(os.environ, {'ARENA_VAAPI_DEVICE': '/dev/dri/renderD129',
-                                    'ARENA_VAAPI_QP': '24'}):
+                                    'ARENA_VAAPI_QP': '30'}):
             result = h264_command(self.command, 'vaapi')
         self.assertEqual(result[1:3], ('-vaapi_device', '/dev/dri/renderD129'))
         self.assertIn('scale=1920:1080,format=nv12,hwupload', result)
         self.assertIn('h264_vaapi', result)
-        self.assertEqual(result[result.index('-qp')+1], '24')
+        self.assertEqual(result[result.index('-qp')+1], '30')
         for flag in ('libx264', '-crf', '-preset', '-pix_fmt'):
             self.assertNotIn(flag, result)
 

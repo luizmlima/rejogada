@@ -2,20 +2,41 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {automaticFile,awaitDownload,claimDownload,downloadStates,markSaved,orderToResume,timeLeft,DOWNLOADS_KEY,MAX_AUTOMATIC_BYTES} from './autoDownload.mjs';
 function storage(){const data=new Map();return {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};}
-test('one attempt per order, only where it was awaited',()=>{
- const s=storage();
- assert.equal(claimDownload(s,'a'),false); // recovered on another device, already ready
+/** What every tab shares, unlike its own view of localStorage. */
+function shared(){const seen=new Set();return async(id,allowed=()=>true)=>{await null;if(!allowed()||seen.has(id))return false;seen.add(id);return true;};}
+test('one attempt per order, only where it was awaited',async()=>{
+ const s=storage(),first=shared(),claim=id=>claimDownload(s,id,undefined,first);
+ assert.equal(await claim('a'),false); // recovered on another device, already ready
  awaitDownload(s,'a');awaitDownload(s,'a');
- assert.equal(claimDownload(s,'a'),true);
- assert.equal(claimDownload(s,'a'),false); // another tab, or a reload
- awaitDownload(s,'a');assert.equal(claimDownload(s,'a'),false);
- awaitDownload(s,'b');markSaved(s,'b');assert.equal(claimDownload(s,'b'),false);
+ assert.equal(await claim('a'),true);
+ assert.equal(await claim('a'),false); // another tab, or a reload
+ awaitDownload(s,'a');assert.equal(await claim('a'),false);
+ awaitDownload(s,'b');markSaved(s,'b',first);assert.equal(await claim('b'),false);
  assert.deepEqual(downloadStates(s),{a:'tried',b:'saved'});
 });
-test('damaged or long history never fails',()=>{
+test('tabs that still see an old localStorage: one download per order, orders apart',async()=>{
+ const first=shared(),tabs=[storage(),storage(),storage()]; // never synchronised: the worst case
+ for(const tab of tabs)for(const id of ['a','b'])awaitDownload(tab,id);
+ for(const id of ['a','b']){
+  const got=await Promise.all(tabs.map(tab=>claimDownload(tab,id,undefined,first)));
+  assert.equal(got.filter(Boolean).length,1);
+ }
+ const late=storage();awaitDownload(late,'c');markSaved(tabs[0],'c',first);await new Promise(r=>setTimeout(r));
+ assert.equal(await claimDownload(late,'c',undefined,first),false); // saved by hand in another tab
+});
+test('hidden or without a reliable record: nothing starts alone and the attempt is not spent',async()=>{
+ const s=storage(),first=shared();awaitDownload(s,'a');
+ assert.equal(await claimDownload(s,'a',()=>false,first),false);
+ assert.equal(await claimDownload(s,'a',undefined,async()=>{throw new Error('blocked');}),false);
+ assert.equal(await claimDownload(s,'a'),false); // no IndexedDB here
+ assert.doesNotThrow(()=>markSaved(storage(),'z'));
+ assert.equal(downloadStates(s).a,'waiting');
+ assert.equal(await claimDownload(s,'a',undefined,first),true);
+});
+test('damaged or long history never fails',async()=>{
  const s=storage();for(const bad of ['{','[]','null','3']){s.setItem(DOWNLOADS_KEY,bad);assert.deepEqual(downloadStates(s),{});}
  for(let i=0;i<60;i++)awaitDownload(s,`order-${i}`);
- assert.equal(Object.keys(downloadStates(s)).length,50);assert.equal(claimDownload(s,'order-59'),true);
+ assert.equal(Object.keys(downloadStates(s)).length,50);assert.equal(await claimDownload(s,'order-59',undefined,shared()),true);
 });
 test('automatic only for one file of moderate size in a browser that can download',()=>{
  const file={size_bytes:30e6};

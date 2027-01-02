@@ -18,7 +18,7 @@ from tempfile import TemporaryDirectory
 
 from recorder.continuous import ARENA_ZONE, COURTS
 from video_worker import probe_video
-from video_worker.encoding import h264_command, run_process, with_encoder, subprocess_command
+from video_worker.encoding import h264_command, purchase_crf, run_process, with_encoder, subprocess_command
 from video_worker.exceptions import VideoProcessingError
 
 
@@ -311,7 +311,7 @@ def _export_ranges_encoded(pieces: list[Piece], destination: Path, encoder: str,
                 filters += (",drawtext=text='REJOGADA':fontcolor=white@0.8:"
                             "fontsize=max(10\\,h/36):box=1:boxcolor=black@0.25:boxborderw=3:"
                             "x=w-tw-max(8\\,w/60):y=h-th-max(8\\,h/60)")
-            crf = '25' if delivery_quality == 'social' else '18' if delivery_quality == 'original' else '20'
+            crf = '25' if delivery_quality == 'social' else str(purchase_crf()) if delivery_quality == 'original' else '20'
             rate = ('-b:v', '1400k', '-maxrate', '1800k', '-bufsize', '3600k') if delivery_quality == 'social' else ()
             _run(*h264_command(("ffmpeg", "-v", "error", "-xerror", "-nostdin", "-y", "-i", str(source),
                  "-map", "0:v:0", "-an", "-vf", filters, "-t", str(piece.end-piece.start), "-c:v", "libx264", "-preset", "fast",
