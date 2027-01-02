@@ -70,7 +70,7 @@ cd ~/rejogada-comparativo && bash infrastructure/scripts/atualizar.sh --reverter
 
 Em emergência, com pedidos abertos, acrescente `--mesmo-em-uso`: o site para por instantes e os pedidos continuam depois.
 
-**O banco nunca é restaurado**, porque isso apagaria pedidos e pagamentos recentes. A versão nova só acrescenta duas tabelas (`payment_checks` e `provider_health`); a `12f6a5e` abre o mesmo banco e as ignora. Isso foi ensaiado com um banco sintético. A cópia serve só para banco danificado, com ajuda.
+**O banco nunca é restaurado**, porque isso apagaria pedidos e pagamentos recentes. A versão nova só acrescenta tabelas (`payment_checks`, `provider_health` e `order_contacts`); as anteriores abrem o mesmo banco e as ignoram. Compras feitas durante uma reversão não ficam associadas ao e-mail. Isso foi ensaiado com um banco sintético. A cópia serve só para banco danificado, com ajuda.
 
 Riscos conhecidos: a versão antiga não corrige sozinha um pagamento recusado pelo provedor, e não conhece as miniaturas `.webp` em `storage/previews/api`, que ficam sem uso.
 
