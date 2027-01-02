@@ -72,6 +72,7 @@ def mobile(page, base, report):
                     item['url'] = re.sub(r'expires=\d+', f'expires={int(time.time()) + 2}', item['url'])
         route.fulfill(response=response, json=data)
     page.route('**/api/orders/*/files', files)
+    suite.fill_email(page)
     page.locator('#arena-checkout-form button[type=submit]').click()
     page.get_by_role('button', name='Simular pagamento').click()
     save = page.locator('a.nativeDownload')
@@ -140,7 +141,7 @@ def session(page, base, report):
     }""")
     page.reload()
     suite.wait_media_property(page, page.locator('.replayPlayer video'), '(v) => v.readyState >= 2')
-    assert page.evaluate('Object.keys(localStorage)') == ['unrelated'], old
+    assert sorted(page.evaluate('Object.keys(localStorage)')) == ['arena-replay.tutorial.v1', 'unrelated'], old
     page.screenshot(path=report / 'sessao-nova.png')
     watching(page, calls)
     suite.start_cut(page)
@@ -183,7 +184,7 @@ def desktop(page, base, report):
     expect(page.locator('.cutter [role=alert]')).to_have_count(0)
     # Typing in the purchase panel never reaches the player.
     page.get_by_role('button', name='Meus vídeos').click()
-    page.get_by_placeholder('Código de recuperação').press_sequentially('i o')
+    page.get_by_label('E-mail usado no pagamento').press_sequentially('i o')
     expect(page.get_by_role('button', name='Reproduzir', exact=True)).to_be_visible()
     expect(start).to_have_attribute('aria-valuenow', '10')
     page.screenshot(path=report / 'desktop.png')

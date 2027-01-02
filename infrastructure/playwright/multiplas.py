@@ -228,6 +228,7 @@ def purchase(site, delivery, quality, report, name, reference, orders):
     page.get_by_role('radio', name=re.compile('^' + QUALITIES[quality])).check()
     if not orders:
         site.shot(report / f'{name}-opcoes-de-entrega.png')
+    suite.fill_email(page)
     with page.expect_response(lambda r: r.request.method == 'POST' and urlsplit(r.url).path.endswith('/orders')) as created:
         page.locator('#arena-checkout-form button[type=submit]').click()
     response, body = created.value, created.value.request.post_data_json
@@ -289,6 +290,7 @@ def main():
                     if orders:
                         page.get_by_role('button', name='Fazer nova compra').click()
                         expect(page.locator('.cartClip')).to_have_count(0)
+                        expect(page.locator('.editorHandle')).to_have_count(0)
                         if name == 'mobile':
                             page.locator('.hours button').first.click()
                         for wanted in FINAL:

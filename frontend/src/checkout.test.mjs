@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readSaved,saveEntry,requestOrder,STORAGE_KEY} from './checkout.mjs';
+import {payBlock,readSaved,saveEntry,requestOrder,STORAGE_KEY} from './checkout.mjs';
 const memory=()=>{const map=new Map();return {getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v)};};
 const entry={token:'token-for-test',court:'court01',id:null,body:{mode:'replay',delivery:'both',ranges:[{start:'2026-11-26T03:00:00Z',end:'2026-11-26T03:00:10Z'}]}};
 const result={id:'order-1',price_cents:500,status:'pending_payment'};
@@ -82,4 +82,9 @@ test('purchase replaces only a never-paid expired order, never one that may hold
  for(const order of [{status:'expired',download_expires_at:'2026-01-01'},{status:'paid'},{status:'failed'},{status:'ready'},{status:'pending_payment',pix:{state:'review'}}])assert.deepEqual((await run([order])).reserved,[null]);
  // A second expired answer is shown, not retried in a loop.
  assert.equal((await run([{status:'expired'},{status:'expired'}])).asked.length,2);
+});
+test('the simulated payment asks for the e-mail as the real one does',async()=>{
+ const config={test_payments:true,pix_sandbox:false,pix_production:false,pix_accept_new:false,pix_max_cents:0};
+ assert.equal(payBlock(config,250,''),'email');assert.equal(payBlock(config,250,'a@b.com'),'');assert.equal(payBlock(null,250,'a@b.com'),'unavailable');
+ await simulatePayment({id:'order-id',token:'t'},async(url,init)=>{assert.deepEqual(JSON.parse(init.body),{email:'a@b.com'});return Response.json({});},'a@b.com');
 });

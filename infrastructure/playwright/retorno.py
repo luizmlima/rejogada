@@ -28,6 +28,8 @@ def main():
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
     args.report.mkdir(parents=True)
+    base_suite.os.environ['ARENA_EMAIL_PROVIDER'] = 'resend'  # real Pix refuses the test mailbox; never contacted here
+    base_suite.os.environ.update(ARENA_EMAIL_API_KEY='re_' + 'x' * 20, ARENA_EMAIL_FROM='Rejogada <codigo@example.com>')
     provider, passed = Provider(), []
     base_suite.create_pilot_app = lambda dist, storage, **_: create_pilot_app(
         dist, storage, test_payments=False, pix_provider=provider, pix_webhook_secret='synthetic-signature-secret')
@@ -124,7 +126,7 @@ def main():
                 page.locator('a.nativeDownload').click()
             assert chosen.value.failure() is None
             page.screenshot(path=args.report / 'pronto-computador.png', full_page=True)
-            case('link em outro navegador abre o pedido pronto')
+            case('link de versões anteriores ainda abre em outro navegador')
 
             # 3. The two hours start when the video is ready and end for every device.
             def ready_since(**ago):
@@ -179,12 +181,12 @@ def main():
                 route.fulfill(response=answer, json=answer.json() | {'status': 'processing'})
             context.route(failing, preparing)
             expect(page.get_by_text('Pode guardar o celular e continuar jogando.')).to_be_visible(timeout=15000)
-            expect(page.get_by_label('Link privado')).to_be_visible()
-            expect(page.get_by_label('Código', exact=True)).to_be_visible()
+            expect(page.locator('.purchase').get_by_text('use Recuperar compra com o e-mail do pagamento', exact=False)).to_be_visible()
+            expect(page.get_by_label('Link privado')).to_have_count(0)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 2')
             page.screenshot(path=args.report / 'preparando-celular.png', full_page=True)
             context.close()
-            case('sem conexão ao abrir; aviso, link e código durante o preparo')
+            case('sem conexão ao abrir; aviso durante o preparo')
 
             assert provider.creates == 3 and rows('SELECT COUNT(*) FROM orders') == [(3,)], 'Cobrança ou pedido a mais.'
             browser.close()

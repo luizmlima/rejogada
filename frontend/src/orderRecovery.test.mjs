@@ -1,10 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {recoveryCode,codeFromHash,recoveryLink,recoverOrder} from './orderRecovery.mjs';
+import {recoveryCode,codeFromHash,recoverOrder} from './orderRecovery.mjs';
 const token='a1234567-1234-4234-8234-123456789abc';
-test('private link uses fragment and normalized recovery code',()=>{
- const link=new URL(recoveryLink('https://rejogada.com.br',token));
- assert.equal(link.pathname,'/');assert.equal(link.search,'');assert.equal(codeFromHash(link.hash),token);
+test('links saved before e-mail recovery still open',()=>{
+ assert.equal(codeFromHash(new URL('https://rejogada.com.br/#recuperar='+token).hash),token);
  assert.equal(recoveryCode(' '+token.toUpperCase()+' '),token);assert.equal(codeFromHash('#meus-videos'),null);
  assert.equal(recoveryCode('bad'),null);
 });

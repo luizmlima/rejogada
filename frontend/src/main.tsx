@@ -15,6 +15,8 @@ import {passHeader,rememberPass} from './editPass.mjs';
 import ExtraTime from './ExtraTime';
 import {fetchPreviewWithRetry} from './previewRetry.mjs';
 import {checkoutConfig,paymentNotice,type PaymentConfig} from './checkout.mjs';
+import {NO_SITE,siteConfig,type Site} from './site.mjs';
+import Support from './Support';
 import {recordingSelection} from './selection.mjs';
 import {tick,useStep,useWide,type Step} from './steps';
 
@@ -57,6 +59,9 @@ function App(){
  // A single available recording leaves nothing to choose after a court QR code.
  const [directLink,setDirectLink]=useState(false);
  const [openedKey,setOpenedKey]=useState('');
+
+ const [site,setSite]=useState<Site>(NO_SITE);
+ useEffect(()=>{siteConfig().then(setSite).catch(()=>{/* optional links only */});},[]);
 
  // The cart lasts for this visit (tab): it survives a reload, not a new session.
  useEffect(()=>{try{forgetPermanentCarts(localStorage);}catch{/* storage blocked */}},[]);
@@ -222,7 +227,7 @@ function App(){
     </section>}
    </div>
    <aside id="step-pay" className="purchase" tabIndex={-1} aria-label="Compra">
-    <Checkout court={court} mode={mode} ranges={requestRanges(cart)} quote={quote} held={changed} revision={cartRevision} libraryRequest={libraryRequest} closeRequest={closeRequest} payment={payment} wide={wide} onOpen={openOrder} onShow={showPayment}
+    <Checkout court={court} mode={mode} ranges={requestRanges(cart)} quote={quote} held={changed} revision={cartRevision} libraryRequest={libraryRequest} closeRequest={closeRequest} payment={payment} site={site} wide={wide} onOpen={openOrder} onShow={showPayment}
      onNew={clear=>{if(clear)changeCart([]);go(!clear&&cart.length&&selected?'cut':'find');}}>
      <div className="purchaseHead"><h2>Sua compra</h2>{cart.length>0&&<span>{count}</span>}</div>
      {cartNotice&&<Notice kind="info">{cartNotice}</Notice>}
@@ -236,10 +241,11 @@ function App(){
    </aside>
   </main>
   {!wide&&step!=='pay'&&cart.length>0&&<div className="mobileCartBar"><div key={cart.length} className="mobileCartInfo"><strong>{quote?money(quote.price_cents):quoteError?'Preço indisponível':'Calculando…'}</strong><small>{count} · {elapsed(lengthSeconds(cart))}</small></div><button type="button" onClick={()=>{if(settle())go('pay');}}>Continuar<Icon name="next"/></button></div>}
-  <footer><details className="siteHelp"><summary>Como funciona?</summary>
+  <footer><nav className="footerLinks" aria-label="Ajuda">{site.recovery&&<button type="button" className="quiet" onClick={()=>setLibraryRequest(n=>n+1)}>Recuperar compra</button>}<Support href={site.instagram}/></nav><details className="siteHelp"><summary>Como funciona?</summary>
    <p>Escolha a quadra e o horário, comece um recorte de 30 segundos, ajuste as pontas e adicione a jogada. Nada entra na compra sem esse toque. As gravações ficam disponíveis por 48 horas, em horários estimados da arena.</p>
    <p>R$ 5,00 por minuto, proporcional à duração: 30 segundos custam R$ 2,50. Hora completa: R$ 50,00. O valor é confirmado antes do pagamento.</p>
-   <p>O vídeo comprado fica disponível por 2 horas depois de pronto. Guarde seu código ou link privado. Em caso de falha, procure a administração da arena.</p>
+   <p>O vídeo comprado fica disponível por 2 horas depois de pronto. {site.recovery?'Em outro aparelho, use Recuperar compra com o e-mail do pagamento. ':''}Em caso de falha, {site.instagram?'fale conosco pelo Instagram':'procure a administração da arena'}.</p>
+   {site.tutorial_video&&<p><a href={site.tutorial_video} target="_blank" rel="noopener noreferrer">Assistir ao tutorial em vídeo</a></p>}
    <p>{paymentNotice(payment)}</p></details></footer>
  </div>;
 }

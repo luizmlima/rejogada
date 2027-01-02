@@ -31,6 +31,7 @@ for key in tuple(os.environ):
     if key.startswith(('ARENA_', 'MERCADO_PAGO_', 'MERCADOPAGO_', 'MP_')):
         del os.environ[key]
 os.environ['ARENA_VIDEO_ENCODER'] = 'cpu'
+os.environ['ARENA_EMAIL_PROVIDER'] = 'test'  # a private file; nothing is sent
 
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
@@ -146,7 +147,17 @@ def exclusive_cloud_fixture(report):
         print(f'R2: {len(keys)} objetos sintéticos removidos.', flush=True)
 
 
-def no_external_requests(context, base, report=None):
+EMAIL = 'comprador@example.com'
+
+
+def fill_email(page, email=EMAIL):
+    """The simulated checkout asks what the real one does."""
+    page.get_by_label('E-mail para o pagamento').fill(email)
+
+
+def no_external_requests(context, base, report=None, *, first_visit=False):
+    if not first_visit:  # recuperacao.py covers the offer made to who arrives first
+        context.add_init_script("try { localStorage.setItem('arena-replay.tutorial.v1', '1'); } catch {}")
     # Log only route category, HTTP code and browser error category; no URLs,
     # signatures, token headers, request payloads or account identifiers.
     def category(url):
@@ -219,6 +230,24 @@ def start_cut(page):
     expect(page.locator('.selectionSummary')).to_contain_text('0:30')
     assert page.evaluate("document.querySelector('.selectionSummary').getBoundingClientRect().right <= document.documentElement.clientWidth"), 'O recorte excede a largura da tela.'
     expect(page.locator('.cartClip')).to_have_count(0)
+
+
+def ask_code(page, storage, email=EMAIL):
+    """Asks for a code in the open library and reads it in the test mailbox."""
+    mailbox = storage / '.email-teste.txt'
+    before = mailbox.read_text() if mailbox.exists() else ''
+    page.get_by_label('E-mail usado no pagamento').fill(email)
+    page.get_by_role('button', name='Receber código').click()
+    expect(page.get_by_label('Código de 6 dígitos')).to_be_visible(timeout=15000)
+    deadline = time.monotonic() + 10
+    while not mailbox.exists() or mailbox.read_text() == before:
+        assert time.monotonic() < deadline, 'Nenhuma mensagem na caixa de teste.'
+        time.sleep(.05)
+    return re.search(r'código é ([0-9]{6})', mailbox.read_text())[1]
+
+
+def enter_code(page, code):
+    page.get_by_label('Código de 6 dígitos').fill(code)  # the sixth digit confirms
 
 
 def video_requests(page):
@@ -398,6 +427,9 @@ def purchase_case(page, base, report, browser, context_args, storage=None):
     submit = page.locator('#arena-checkout-form button[type=submit]')
     expect(submit).to_be_visible()
     expect(page.locator('.mobileCartBar button[type=submit]')).to_have_count(0)
+    expect(submit).to_be_disabled()
+    buyer = quality + '-' + EMAIL  # one address waits between two codes
+    fill_email(page, buyer)
     with page.expect_response(lambda r: r.request.method == 'POST' and urlsplit(r.url).path.endswith('/orders')) as created:
         submit.click()
     response = created.value
@@ -446,10 +478,9 @@ def purchase_case(page, base, report, browser, context_args, storage=None):
     if pre_file is not None:
         assert pre_file.stat().st_mtime_ns == before, 'O vídeo foi codificado novamente após o pagamento.'
         (report/'pre-export.json').write_text(json.dumps({'prepared_before_payment':True,'reused':True,'payment_to_visible_s':round(time.monotonic()-paid_at,3)}))
-    page.get_by_text('Guardar link ou código de recuperação', exact=True).click()
-    code = page.get_by_label('Código', exact=True).input_value()
-    link = page.get_by_label('Link privado', exact=True).input_value()
-    assert link == base + '/#recuperar=' + code
+    # Nothing to keep any more; links saved from earlier versions must still open.
+    expect(page.get_by_text(re.compile('link privado|código de recuperação', re.I))).to_have_count(0)
+    link = base + '/#recuperar=' + response.request.headers['x-order-token']
     page.screenshot(path=report / 'compra-concluida.png', full_page=True)
     # A clean browser context cannot inherit the first browser's storage or cookies.
     other = browser.new_context(**context_args)
@@ -458,12 +489,11 @@ def purchase_case(page, base, report, browser, context_args, storage=None):
         p = other.new_page()
         p.goto(base + '/')
         p.locator('.libraryToggle').click()
-        p.get_by_placeholder('Código de recuperação').fill(str(uuid4()))
-        p.get_by_role('button', name='Recuperar pedido').click()
-        expect(p.get_by_text('Pedido não encontrado.', exact=False)).to_be_visible(timeout=15000)
-        p.get_by_placeholder('Código de recuperação').fill(code)
-        p.get_by_role('button', name='Recuperar pedido').click()
-        expect(p.get_by_role('heading', name='Disponível para download')).to_be_visible(timeout=20000)
+        code = ask_code(p, storage, buyer)
+        enter_code(p, f'{(int(code) + 1) % 10**6:06}')
+        expect(p.get_by_text('Código incorreto ou vencido.')).to_be_visible(timeout=15000)
+        enter_code(p, code)
+        expect(p.get_by_role('heading', name='Suas compras')).to_be_visible(timeout=20000)
         # Pedidos prontos consultam os arquivos automaticamente.
         native = p.locator('a.nativeDownload')
         expect(native).to_be_visible(timeout=15000)
@@ -498,7 +528,7 @@ def purchase_case(page, base, report, browser, context_args, storage=None):
         no_external_requests(third, base, report)
         p = third.new_page()
         p.goto(link)
-        # The link opens the order by itself; the typed code was checked above.
+        # Offered by earlier versions: it still opens the order by itself.
         expect(p.get_by_role('heading', name='Disponível para download')).to_be_visible(timeout=20000)
         assert urlsplit(p.url).fragment == 'meus-videos'
     except Exception:

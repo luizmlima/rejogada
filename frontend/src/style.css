@@ -168,7 +168,7 @@ kbd{display:inline-block;min-width:22px;margin:0 3px 0 10px;padding:1px 6px;bord
 
 /* Step 3: buy */
 .purchase{flex:1;background:var(--paper);padding:26px var(--gap) 32px}
-.checkout,.checkoutForm,.orderSummary,.videoLibrary,.pix,.recoverForm{display:grid;gap:16px;min-width:0;align-content:start}
+.checkout,.checkoutForm,.orderSummary,.videoLibrary,.pix{display:grid;gap:16px;min-width:0;align-content:start}
 .purchaseHead{display:flex;align-items:baseline;justify-content:space-between;gap:12px}.purchaseHead span{color:var(--soft);font-size:14px;font-weight:600}
 .cartEmpty{display:grid;gap:6px;color:var(--soft);font-size:15px}.cartEmpty strong{color:var(--text);font-size:16px}
 .cartEmpty dl{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}.cartEmpty dd{color:var(--text)}
@@ -204,6 +204,7 @@ input[type=email],input[type=text],input[readonly],input:not([type]),textarea{wi
 input:hover,textarea:hover{border-color:var(--text)}
 textarea{resize:none;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 .checkoutForm>small{margin-top:-8px}
+.deadlineNote{font-size:14px;line-height:1.4;color:var(--text)}
 .fold{border-block:1px solid var(--line);min-width:0}
 .fold+.fold{border-top:0;margin-top:-16px}
 .fold summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;font-size:14px;font-weight:600;cursor:pointer;list-style:none}
@@ -265,7 +266,15 @@ progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress
 .libraryList{list-style:none;border-top:1px solid var(--line)}
 .libraryItem{width:100%;justify-content:space-between;padding:12px 0;border-width:0 0 1px;border-radius:0;background:transparent;text-align:left}
 .libraryItem>span{display:grid;gap:1px}.libraryItem small{font-weight:400}
-.recoverForm{gap:10px}
+.recovery,.recovery form,.recoveredList{display:grid;gap:12px;min-width:0}
+.videoLibrary:has(.recovery[data-open=true])>.cartEmpty{display:none} /* one answer at a time */
+.recovery h3{margin:0;font-size:18px;font-weight:700;outline:none}
+.recovery form p,.recovered p{color:var(--soft);font-size:15px}.recovery strong{overflow-wrap:anywhere}
+.codeInput{letter-spacing:.35em;font-variant-numeric:tabular-nums}.recovery form .codeInput{font-size:24px;font-weight:600}
+.recoveryMore{display:flex;justify-content:space-between;margin-inline:-10px}
+.recoveredList{list-style:none}.recovered{display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--line)}
+.recovered>p:first-child{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}.recovered>p strong{color:var(--text)}
+.support{font-size:14px;color:var(--soft)}.support a{display:inline-block;padding:10px 0;color:inherit;font-weight:600;text-underline-offset:3px}
 
 /* Loading and messages */
 .feedbackNotice{display:grid;gap:10px;font-size:15px}
@@ -296,6 +305,8 @@ progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress
 .mobileCartBar button{min-height:52px;padding-inline:22px;border-radius:26px;border-color:var(--ink);background:var(--ink);color:#fff}.mobileCartBar .icon{color:var(--lime)}
 @keyframes arrive{from{transform:translateY(8px);opacity:.3}}
 footer{background:var(--ink);color:var(--mist);padding:4px var(--gap) 12px;font-size:14px}
+footer button.quiet{padding:8px 0;color:var(--mist)}footer .support{color:var(--mist)}footer a{color:inherit}
+.footerLinks{display:flex;flex-wrap:wrap;align-items:center;gap:0 22px}
 .siteHelp summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer}
 .siteHelp p{max-width:68ch;margin-bottom:10px}
 

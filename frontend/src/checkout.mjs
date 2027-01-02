@@ -32,10 +32,10 @@ export async function requestOrder(entry, fetcher = fetch) {
   return order;
 }
 
-/** @param {any} entry @param {typeof fetch} fetcher */
-export async function simulatePayment(entry, fetcher = fetch) {
+/** @param {any} entry @param {typeof fetch} fetcher @param {string|null} email */
+export async function simulatePayment(entry, fetcher = fetch, email = null) {
   if (!entry.id) throw new Error('Pedido ainda não foi criado.');
-  const response = await fetcher(`/api/orders/${encodeURIComponent(entry.id)}/simulate-payment`, {method:'POST',headers:{'X-Order-Token':entry.token},cache:'no-store'});
+  const response = await fetcher(`/api/orders/${encodeURIComponent(entry.id)}/simulate-payment`, {method:'POST',headers:{'X-Order-Token':entry.token,...(email===null?{}:{'Content-Type':'application/json'})},cache:'no-store',...(email===null?{}:{body:JSON.stringify({email})})});
   if (!response.ok) throw new Error('Não foi possível confirmar o pagamento de teste.');
   return response.json();
 }
@@ -110,8 +110,13 @@ export function pixBlock(config,cents,email){
   if(config.pix_sandbox)return cents===5000?'':'amount';
   if(!config.pix_accept_new)return 'suspended';
   if(cents>config.pix_max_cents)return 'amount';
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())?'':'email';
+  return validEmail(email)?'':'email';
 }
+/** @param {string} email */
+export function validEmail(email){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());}
+/** The simulated payment asks what the real one does, so that a test covers the whole path.
+ * @param {PaymentConfig|null} config @param {number} cents @param {string} email */
+export function payBlock(config,cents,email){return config?.test_payments?(validEmail(email)?'':'email'):pixBlock(config,cents,email);}
 /** Resolve the order for an explicit purchase. A never-paid expired order for the
  * same selection holds no charge, so it is replaced; any other state is reused.
  * @template {{token:string}} T

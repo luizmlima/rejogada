@@ -1,4 +1,5 @@
-// The checkout UUID is a bearer secret. Never put it in a query string or path.
+// The checkout UUID is a bearer secret. Never put it in a query string or path. Private
+// links are no longer offered, but those already saved by customers keep working.
 /** @param {string} value */
 export function recoveryCode(value){
  const code=value.trim().toLowerCase();
@@ -6,8 +7,6 @@ export function recoveryCode(value){
 }
 /** @param {string} hash */
 export function codeFromHash(hash){return hash.startsWith('#recuperar=')?recoveryCode(hash.slice(11)):null;}
-/** @param {string} origin @param {string} token */
-export function recoveryLink(origin,token){const code=recoveryCode(token);if(!code)throw new Error('Código inválido.');return `${origin}/#recuperar=${code}`;}
 /** @param {string} value @param {typeof fetch} fetcher */
 export async function recoverOrder(value,fetcher=fetch){
  const token=recoveryCode(value);if(!token)throw new Error('Código de recuperação inválido.');
