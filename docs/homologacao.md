@@ -10,13 +10,13 @@ Depois da atualização, em um celular e em um computador. Com novas cobranças 
 |---|---|:-:|:-:|
 | Início | nome, cores, "Como funciona?", sem rolagem lateral | ☐ | ☐ |
 | Quadra, data e horário | quatro quadras; trocar de quadra e de dia; quadra sem gravação mostra aviso | ☐ | ☐ |
-| Abertura do vídeo | indicador enquanto carrega; primeira imagem; só os primeiros 30 s baixados | ☐ | ☐ |
-| Reprodução e barra | um toque reproduz vários blocos seguidos; pausar; saltar para longe e voltar | ☐ | ☐ |
+| Abertura do vídeo | indicador enquanto carrega; primeira imagem; reprodução começa antes de a barra de carregado completar 30 s; nunca fica só preto | ☐ | ☐ |
+| Reprodução e barra | um toque reproduz vários blocos seguidos; pausar; saltar para longe: a última imagem fica até a nova chegar; voltar é imediato | ☐ | ☐ |
 | Recorte | as duas alças aparecem depois de "Começar recorte"; miniatura acompanha o dedo; ao soltar, o player mostra o ponto escolhido; play respeita início e fim | ☐ | ☐ |
 | Preço | 30 s custam R$ 2,50; muda com a duração; hora completa R$ 50,00 | ☐ | ☐ |
-| Várias jogadas | adicionar três, conferir, editar, remover; aviso de trecho repetido | ☐ | ☐ |
+| Várias jogadas | adicionar três; **no próprio editor**, abrir a primeira, ajustar, salvar, desfazer, excluir e voltar ao corte atual; total atualizado; conferir e editar também na compra; aviso de trecho repetido | ☐ | ☐ |
 | Pagamento | código Pix, botão de copiar, prazo | ☐ | ☐ |
-| Preparo | "Pode guardar o celular"; link e código visíveis | ☐ | ☐ |
+| Preparo | etapas com animação; "Pode guardar o celular"; link e código visíveis | ☐ | ☐ |
 | Vídeo pronto | um download automático ou, se recusado, o botão; tempo restante; baixar de novo | ☐ | ☐ |
 | Recuperação | link e código em outro navegador | ☐ | ☐ |
 | Retorno | bloquear a tela durante o preparo, voltar e ver o estado atual | ☐ | — |
@@ -38,6 +38,33 @@ Depois da atualização, em um celular e em um computador. Com novas cobranças 
 - ☐ 72 horas seguidas sem falha.
 - ☐ Exportar uma hora completa real nas duas qualidades; anotar tamanho e tempo.
 - ☐ Só depois, avaliar o [substream](configuracao.md#substream-desligado-até-a-homologação-com-câmeras).
+
+### Qualidade e tamanho
+
+Nada muda até esta comparação. Use o mesmo minuto de jogo real, de dia e à noite, na tela do celular. Cada opção é avaliada pela pergunta: dá para reconhecer o jogador, seguir a bola e entender o lance?
+
+**Prévia.** Objetivo: a menor que ainda responda sim.
+
+| Opção | Dados por bloco de 30 s, estimados pela taxa | Jogador, bola, movimento | Primeira imagem no 4G | CPU, GPU e tempo de preparo |
+|---|---|---|---|---|
+| 480p a 500 kbps (atual) | 1,9 MB | ☐ | ☐ | ☐ |
+| 480p a 400 kbps | 1,5 MB | ☐ | ☐ | ☐ |
+| 360p a 350 kbps | 1,3 MB | ☐ | ☐ | ☐ |
+| 360p a 250 kbps | 0,9 MB | ☐ | ☐ | ☐ |
+
+Disco, R2, banda e o preparo das 48 h acompanham a coluna de dados. Só a taxa já é configurável (`ARENA_PREVIEW_BITRATE_KBPS`, de 250 a 1000); 360p exige mudança no código.
+
+**Vídeo comprado.** Sempre a 30 FPS. Referência da aprovação visual: R$ 7,33 correspondem a 88 s, e 68 MB em 88 s são cerca de 6,2 Mbps. O número vem de vídeo sintético; quadra real pode ser bem diferente, porque a alta qualidade usa nível de qualidade fixo (`ARENA_VAAPI_QP`, 24), sem teto de taxa.
+
+| Opção | Tamanho por minuto | Exportação | Download no 4G | CPU e GPU | Nitidez |
+|---|---|---|---|---|---|
+| Câmera e arquivo 1080p (atual) | ☐ | ☐ | ☐ | ☐ | ☐ |
+| Câmera 1080p, compressão maior (QP 26 e 28) | ☐ | ☐ | ☐ | ☐ | ☐ |
+| Câmera 1080p, arquivo 720p ("redes sociais", já existe) | ☐ | ☐ | ☐ | ☐ | ☐ |
+| Câmera com taxa menor em 1080p | ☐ | ☐ | ☐ | ☐ | ☐ |
+| Câmera em 720p | ☐ | ☐ | ☐ | ☐ | ☐ |
+
+Comece pela câmera: resolução e taxa menores na origem aliviam gravação, disco, preparo, exportação e envio de uma vez, mas o que ela não grava não volta. O substream só alivia as prévias.
 
 ### Internet e R2
 

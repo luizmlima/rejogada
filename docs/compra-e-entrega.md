@@ -9,6 +9,8 @@ Tudo que conclui uma compra acontece no servidor: aviso do Mercado Pago, concili
 | Servidor reiniciado no meio | o pedido volta à fila ao ligar | — |
 | Entregar | arquivo local, ou R2 quando o envio já terminou | o botão oferece o servidor da arena |
 
+A página mostra só o que o servidor informa: aguardando pagamento, na fila, preparando, liberando o download, pronto ou falha. A animação não indica porcentagem e não muda o ritmo das consultas. Recorte e finalização do arquivo são um único estado no servidor, por isso aparecem juntos.
+
 ## Quando o cliente volta
 
 - A página reabre a compra em andamento, ou a pronta que ainda não foi salva, e consulta o estado atual.
@@ -30,3 +32,7 @@ Contam do momento em que o arquivo fica pronto, não do pedido nem do pagamento.
 - Se o servidor ficar desligado durante as duas horas, o prazo continua correndo.
 
 Testes: `infrastructure/playwright/retorno.py` e `checkout_pix.py`, em Chromium de computador com Pix sintético. O comportamento de iPhone e Android reais está no [roteiro de homologação](homologacao.md#celulares).
+
+## Em aberto: recuperação por e-mail
+
+Não aprovada e não implementada. Exigiria um serviço de envio, guardar ou reutilizar o e-mail do pagamento e um texto de privacidade. Hoje valem o link privado, o código e a reabertura no mesmo aparelho. Decidir depois dos testes com celulares reais.

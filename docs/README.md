@@ -16,6 +16,6 @@ Comece por aqui. O que está em [historico/](historico/README.md) não vale como
 
 **Pagamentos:** [Pix em produção](pix-producao.md) · [estados e erros](pix-estados-e-erros.md) · [pedidos não pagos](pending-payment-expiry.md) · [estornos](order-refunds.md) · [ambiente de teste](pix-sandbox.md)
 
-**Vídeo e entrega:** [depois do pagamento](compra-e-entrega.md) · [preparo antecipado](preparo-antecipado.md) · [limites e capacidade](capacidade-e-limites.md) · [entrega de mídia](media-delivery.md) · [gravações de 24 a 48 h](gravacoes-24-48h.md) · [R2](r2-piloto.md) · [catálogo](recording-catalog.md) · [API](backend-api.md)
+**Vídeo e entrega:** [player e blocos de vídeo](player.md) · [depois do pagamento](compra-e-entrega.md) · [preparo antecipado](preparo-antecipado.md) · [limites e capacidade](capacidade-e-limites.md) · [entrega de mídia](media-delivery.md) · [gravações de 24 a 48 h](gravacoes-24-48h.md) · [R2](r2-piloto.md) · [catálogo](recording-catalog.md) · [API](backend-api.md)
 
 **Repositório:** [segurança](../SECURITY.md) · [publicação do código](publication.md) · [instruções para agentes](../CLAUDE.md)
