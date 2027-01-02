@@ -21,6 +21,7 @@ from recorder.continuous import COURTS
 from recorder.storage_lock import storage_lock
 from backend.fulfillment import filenames
 from backend.orders import download_deadline, payment_deadline, expire_pending
+from backend.recovery import forget_contacts
 from backend.public_security import PREVIEW_TTL_SECONDS
 
 LOG = logging.getLogger(__name__)
@@ -342,6 +343,7 @@ def apply_plan(storage: Path, now: datetime, days: int, apply: bool) -> list[Can
             with db:
                 db.execute('BEGIN IMMEDIATE')
                 expired = expire_pending(db, now)
+                forget_contacts(db, now)
         if expired:
             LOG.info('Expired %d unpaid pilot orders; history preserved', expired)
     for item in items:

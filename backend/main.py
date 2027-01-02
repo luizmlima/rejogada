@@ -12,7 +12,7 @@ from math import ceil
 import os
 import time
 
-from fastapi import FastAPI, Header, HTTPException, Path as PathField, Request
+from fastapi import Cookie, FastAPI, Header, HTTPException, Path as PathField, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ConfigDict, Field, UUID4
@@ -38,6 +38,9 @@ from recorder.deployment import StorageUnavailable, require_recording_capacity
 from backend.media_delivery import MediaDelivery
 from backend.fulfillment import Tickets, filenames, worker, worker_lease
 from backend.order_upload import upload_loop
+from backend.mailer import make_mailer
+from backend.recovery import COOKIE, SESSION_SECONDS, Recovery, Refused
+from backend.site import public_links
 from recorder.catalog import CatalogError, load_catalog, select_range, utc
 from recorder.continuous import ARENA_ZONE, COURTS
 from video_worker import ClipRange, generate_preview
@@ -79,11 +82,22 @@ class PixRequest(BaseModel):
     email: str = Field(max_length=254)
 
 
+class SimulatedPayment(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    email: str | None = Field(None, max_length=254)
+
+
+class RecoveryCheck(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    challenge: str = Field(min_length=20, max_length=60)
+    code: str = Field(pattern=r'^[0-9]{6}$')
+
+
 def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = None,
                public_mode: bool | None = None, pix_provider=None, pix_webhook_secret: str | None = None,
                recording_window_hours: int | None = None,
                trust_cloudflare: bool = False, catalog_cache_seconds: float = 0,
-               expose_docs: bool = True, cloud=None) -> FastAPI:
+               expose_docs: bool = True, cloud=None, mailer=None) -> FastAPI:
     storage = Path(storage).resolve()
     enabled = os.getenv('ARENA_TEST_PAYMENTS') == '1' if test_payments is None else test_payments
     public_mode = os.getenv('ARENA_PUBLIC_MODE') == '1' if public_mode is None else public_mode
@@ -108,6 +122,8 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
     preview_uploads = PreviewUploads(cloud) if cloud is not None else None
     if cloud is not None and recording_window_hours != 48:
         raise ValueError("R2 requires the bounded 48-hour pilot")
+    recovery = Recovery(storage, mailer if mailer is not None else make_mailer(storage, live=pix_live))
+    links = public_links()
     speculative = None
     speculate_enabled = fulfill_enabled and os.getenv("ARENA_SPECULATIVE_EXPORT", "0") == "1"
     pix = None
@@ -431,7 +447,8 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         if pix is None:
             raise HTTPException(404, 'Pix disabled')
         try:
-            order = pix.start(identifier, x_order_token, payment.email if payment else None)
+            order = pix.start(identifier, x_order_token, payment.email if payment else None,
+                              recovery.binder(payment.email) if payment else None)
         except PixError as exc:
             raise HTTPException(409, str(exc)) from None
         if order is None:
@@ -459,11 +476,11 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         return {'received': True}
 
     @app.post('/api/orders/{identifier}/simulate-payment')
-    def simulate_payment(identifier: UUID, x_order_token: UUID4 = Header()):
+    def simulate_payment(identifier: UUID, x_order_token: UUID4 = Header(), payment: SimulatedPayment | None = None):
         if not enabled:
             raise HTTPException(404, 'Test payments disabled')
         try:
-            order = order_store().mark_test_paid(identifier, x_order_token)
+            order = order_store().mark_test_paid(identifier, x_order_token, recovery.binder(payment.email) if payment and payment.email else None)
         except OrderCapacity as exc:
             raise HTTPException(503, str(exc), headers={'Retry-After': '60'}) from None
         if order is None:
@@ -475,6 +492,11 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         order = order_store().get(identifier, x_order_token)
         if order is None:
             raise HTTPException(404, 'Order not found')
+        return files_of(order)
+
+    def files_of(order):
+        """Signed links of an order whose owner was already checked."""
+        identifier = UUID(order['id'])
         if order['status'] == 'expired':
             raise HTTPException(410, 'Prazo do pedido encerrado.' if not order['download_expires_at'] else 'Prazo de download encerrado.')
         if order['status'] != 'ready':
@@ -495,6 +517,63 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 item['local_url'] = item['url'] + '&local=1'
             files.append(item)
         return files
+
+    @app.get('/api/site')
+    def site():
+        return {'recovery': recovery.mailer is not None, **links}
+
+    def refused(exc):
+        return HTTPException(exc.status, exc.detail, headers={'Retry-After': str(exc.retry_after)} if exc.retry_after else None)
+
+    def recovering():
+        if recovery.mailer is None:
+            raise HTTPException(404, 'Recuperação por e-mail indisponível.')
+        return recovery
+
+    def recovered(session):
+        contact = recovering().owner(session)
+        if contact is None:
+            raise HTTPException(401, 'Confirme seu e-mail novamente.')
+        return recovery.orders(order_store(), contact)
+
+    @app.post('/api/recovery/code', status_code=202)
+    def recovery_code(request: PixRequest, connection: Request):
+        # The same answer with or without purchases: only the mailbox owner finds out.
+        try:
+            return recovering().request(order_store(), request.email, order_quota.origin(connection.scope, trust_cloudflare))
+        except Refused as exc:
+            raise refused(exc) from None
+
+    @app.get('/api/recovery/code/{challenge}')
+    def recovery_code_state(challenge: str = PathField(max_length=60)):
+        return {'failed': recovering().failed(challenge)}
+
+    @app.post('/api/recovery/verify')
+    def recovery_verify(check: RecoveryCheck, connection: Request, response: Response):
+        try:
+            session, contact = recovering().verify(check.challenge, check.code)
+        except Refused as exc:
+            raise refused(exc) from None
+        # Out of reach of scripts, only for these routes and never sent by another site.
+        response.set_cookie(COOKIE, session, max_age=SESSION_SECONDS, path='/api/recovery', httponly=True, samesite='strict',
+                            secure='https' in (connection.url.scheme, connection.headers.get('x-forwarded-proto')))
+        return recovery.orders(order_store(), contact)
+
+    @app.get('/api/recovery/orders')
+    def recovery_orders(session: str | None = Cookie(None, alias=COOKIE)):
+        return recovered(session)
+
+    @app.get('/api/recovery/orders/{identifier}/files')
+    def recovery_files(identifier: UUID, session: str | None = Cookie(None, alias=COOKIE)):
+        order = next((o for o in recovered(session) if o['id'] == str(identifier)), None)
+        if order is None:
+            raise HTTPException(404, 'Order not found')
+        return files_of(order)
+
+    @app.post('/api/recovery/close', status_code=204)
+    def recovery_close(response: Response, session: str | None = Cookie(None, alias=COOKIE)):
+        recovering().close(session)
+        response.delete_cookie(COOKIE, path='/api/recovery', httponly=True, samesite='strict')
 
     @app.get('/api/downloads/{identifier}/{filename}')
     def download(identifier: UUID, filename: str, expires: int, signature: str, local: bool = False):

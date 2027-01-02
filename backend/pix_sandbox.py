@@ -446,7 +446,7 @@ class PixService:
         if alert and alert != before:
             LOG.error('Pix requires an operator for %s: %s', oid, detail)
 
-    def start(self, identifier: UUID, token: UUID, email=None):
+    def start(self, identifier: UUID, token: UUID, email=None, bind=None):
         oid = str(identifier)
         owner = False
         try:
@@ -472,6 +472,8 @@ class PixService:
                     self._starting.add(oid)
                 db.execute(f'INSERT INTO {self.table} (order_id,state,started_at) VALUES (?,\'creating\',?)', (oid,now.isoformat()))
                 db.execute('UPDATE orders SET payment_hold=1 WHERE id=?', (oid,))
+                if bind is not None:
+                    bind(db, oid)  # who can recover this purchase later
             try:
                 response = self.create_provider(oid, row['price_cents'], email)
                 self._answered()

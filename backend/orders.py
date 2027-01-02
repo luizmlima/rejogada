@@ -246,7 +246,7 @@ class OrderStore:
             row = db.execute('SELECT * FROM orders WHERE token_hash = ?', (self.digest(token),)).fetchone()
         return self.public(row) if row is not None else None
 
-    def mark_test_paid(self, identifier: UUID, token: UUID) -> dict | None:
+    def mark_test_paid(self, identifier: UUID, token: UUID, bind=None) -> dict | None:
         with self.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT * FROM orders WHERE id = ?', (str(identifier),)).fetchone()
@@ -259,6 +259,8 @@ class OrderStore:
                     if queued >= MAX_TEST_PAID_QUEUE:
                         raise OrderCapacity('Test fulfillment queue full. Please retry later.')
                 db.execute('UPDATE orders SET status=?, payment_source=? WHERE id=?', ('paid' if status == 'pending_payment' else 'expired', 'simulated' if status == 'pending_payment' else 'unknown', str(identifier)))
+                if bind is not None and status == 'pending_payment':
+                    bind(db, str(identifier))
             return self.public(db.execute('SELECT * FROM orders WHERE id=?', (str(identifier),)).fetchone())
 
     def recover_interrupted(self):

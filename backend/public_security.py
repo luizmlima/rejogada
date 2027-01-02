@@ -70,7 +70,8 @@ def preview_capacity(root: Path, *, reserve_bytes=0) -> bool:
 # Simultaneous unpaid orders per origin; the store accepts 300 in total.
 UNPAID_ORDERS_PER_ORIGIN = 60
 # (per-client, across all clients), per fixed 60-second window.
-LIMITS = {'all': (240, 1200), 'preview': (24, 48), 'catalog': (60, 240), 'order': (30, 120), 'image': (120, 480)}
+LIMITS = {'all': (240, 1200), 'preview': (24, 48), 'catalog': (60, 240), 'order': (30, 120), 'image': (120, 480),
+          'recovery': (30, 120)}
 # Protected tunnel pilot: accommodate several players behind the same Wi-Fi/NAT.
 # This is request admission, not an increase in simultaneous encoding/transfers.
 TUNNEL_LIMITS = LIMITS | {'preview': (90, 180), 'image': (480, 960)}
@@ -104,7 +105,7 @@ BUSY_DETAIL = 'Server busy. Please retry.'
 # Optional editor pictures: they only ever wait for each other.
 IMAGE_ADMISSION_SLOTS = 8
 IMAGE = re.compile(r'/api/courts/[^/]+/filmstrip/[^/]+')
-PUBLIC_READ = re.compile(r'/api/(?:health|courts|checkout/config|courts/court0[1-4]/(?:recordings|filmstrip/[0-9]{1,10})|previews/[0-9a-fA-F-]{36})')
+PUBLIC_READ = re.compile(r'/api/(?:health|courts|site|checkout/config|courts/court0[1-4]/(?:recordings|filmstrip/[0-9]{1,10})|previews/[0-9a-fA-F-]{36})')
 PUBLIC_POST = re.compile(r'/api/courts/court0[1-4]/(?:preview|quote)')
 
 
@@ -201,6 +202,8 @@ def group_for(path, method):
         return 'image'
     if method == 'POST' and path.endswith('/preview'):
         return 'preview'
+    if method == 'POST' and path.startswith('/api/recovery/'):
+        return 'recovery'
     if path.endswith(('/recordings', '/quote')):
         return 'catalog'
     if method == 'POST' and path.endswith(('/orders', '/simulate-payment', '/pix', '/orders/recover')):
