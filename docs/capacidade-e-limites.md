@@ -120,6 +120,8 @@ Consulta à documentação oficial em 31/12/2026: o plano Standard inclui por m�
 
 ### Projeção mensal
 
+**O volume esperado é muito menor que o destas tabelas:** até 20 clientes por *dia*. A estimativa para ele, e a revisão do teto de armazenamento, estão em [r2-consumo-e-limites.md](r2-consumo-e-limites.md). O que segue, por *hora*, serve para saber onde o sistema encosta nos limites.
+
 Contas em `infrastructure/scripts/projecao_r2.py`, com quatro quadras e a agenda atual (227 horas por mês). **As premissas de público são suposições**, não medições: no cenário realista, 12 blocos por pessoa, 10% de trechos com mais de 24 h, 20% compram 60 s; no conservador, 40 blocos, 30% antigos, 50% compram 120 s. O tamanho do bloco vem das medições (1,88 MB) e o da compra supõe câmera de 4 ou 6 Mbps.
 
 #### Cenário realista

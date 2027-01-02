@@ -1,6 +1,6 @@
-# Recording catalog v0.2
+# Recording catalog
 
-Run from repository root with the recorder stopped. No new Python dependencies.
+Command-line use, for development and diagnosis, from the repository root.
 
 ```sh
 uv run python -m recorder.catalog list --court court01
@@ -21,9 +21,7 @@ Important: absolute wall-clock times are estimates (session creation UTC plus
 CSV media-relative offsets). Connection latency, camera buffering, clock drift
 and GOP alignment can shift them. Before commercial use we must persist a
 capture-time anchor and validate it against real cameras; the exact sports
-moment is not guaranteed by this catalog. Do not use while recording or during
-retention cleanup. No database, schedule, retention, protected streaming or
-payment integration yet.
+moment is not guaranteed by this catalog.
 
 Export re-encodes each selected piece with H.264, yuv420p, 30 fps, no audio,
 retaining the source dimensions (rounded to even). It concatenates pieces
@@ -44,4 +42,4 @@ When both corroborate the offset, only the first segment start is advanced;
 its end and later boundaries remain unchanged. The original CSV is untouched.
 An unverified discrepancy (including when no second segment exists) fails
 closed rather than inventing footage. The wall-clock anchor is still estimated.
-This version is for stopped sessions only.
+The site waits for the second segment in that case.

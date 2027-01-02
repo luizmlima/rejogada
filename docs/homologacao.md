@@ -44,7 +44,7 @@ Depois da atualização, em um celular e em um computador. Com novas cobranças 
 
 O QP 28 foi adotado antes desta comparação; nada mais muda até ela. Use o mesmo minuto de jogo real, de dia e à noite, na tela do celular. Cada opção é avaliada pela pergunta: dá para reconhecer o jogador, seguir a bola e entender o lance?
 
-**Prévia.** Objetivo: a menor que ainda responda sim.
+**Prévia.** Objetivo: a menor que ainda responda sim. Candidata: **400 kbps em 480p** ([por quê](r2-consumo-e-limites.md#recomendação)); comece comparando-a com a atual, à noite.
 
 | Opção | Dados por bloco de 30 s, estimados pela taxa | Jogador, bola, movimento | Primeira imagem no 4G | CPU, GPU e tempo de preparo |
 |---|---|---|---|---|

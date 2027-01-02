@@ -17,7 +17,7 @@ A ordem das etapas está no [roadmap](project-status.md#roadmap-até-a-abertura)
 - [ ] Validar Safari/iPhone e Android físicos: recorte preciso, continuidade, busca, pausa, preço, recuperação em outro aparelho, download e compartilhamento. Checar CSP e responsividade.
 - [ ] Verificar Pix real, autenticação webhook, idempotência, conciliação tardia, estornos (inclusive fora da janela ativa) e recuperação de pedidos. Testar reembolso automático real só com autorização explícita, em piloto controlado. Não alterar manualmente estados financeiros.
 - [ ] Confirmar segurança de origem loopback, admin inacessível publicamente, R2 privado e apenas webhook como exceção Access durante piloto. Revisar exposição pública de API/docs, rate limits, abuse, segredos, atualizações e recuperação.
-- [ ] Concluir os nove itens da [preparação operacional](preparacao-operacional.md).
+- [ ] Concluir os onze itens da [preparação operacional](preparacao-operacional.md).
 - [ ] Aprovar termos e privacidade, uso de imagem (inclusive menores), atendimento e operação comercial com responsáveis. Só então remover proteção pública, manter administração privada, ajustar limite de homologação de R$2,50 e habilitar novas cobranças mediante aprovação.
 
 As evidências atuais estão em docs/desempenho.md. Não substituir teste real por resultado sintético. Não usar `git reset --hard` nem apagar storage para resolver falhas.

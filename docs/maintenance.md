@@ -1,22 +1,27 @@
 # Coordinated daily storage maintenance
 
-The retention policy is unchanged: seven days for complete recording sessions, 48 hours for local API previews (24 hours until 2026-12-31; R2 keeps its own 24-hour rule); unresolved orders pin source sessions and purchased exports are not removed. The scheduler runs at 04:00 America/Fortaleza (retry window until 16:45 on weekdays and 14:45 on weekends with the new default schedule, polling every 30 seconds). It persists the last successful local date in `storage/.maintenance-last-success`. An absent database or malformed index fails safely. Only run on local Linux storage and upgrade **all** cooperating processes together.
+`arena-maintenance.service` starts with the server, as part of `arena-replay.target`, and restarts by itself after a failure. What each rule deletes, and what is never deleted, is in [storage-manager.md](storage-manager.md).
 
-From the repository root, restart the backend and recorder using the new code. Check the current storage without deleting anything:
+## Schedule
+
+- **Daily cleanup:** 04:00 America/Fortaleza by default, set in the admin panel. If storage is busy, it retries every 30 seconds until 15 minutes before opening (16:45 on weekdays and 14:45 on weekends with the default hours). A server that was off at 04:00 does it after starting, within that window. The last successful local date is kept in `storage/.maintenance-last-success`, so it runs once per day.
+- **Purchased videos:** checked every 30 seconds, day and night. Each one is deleted after its two-hour window, counted from the moment it became ready. Orders and payments stay in the database. If a recording, export or download holds the storage, the deletion waits; the site already refuses new downloads by then.
+
+Before the daily cleanup, a verified database backup is made. Without it, or with a missing or unreadable database, nothing is deleted.
+
+## Checking by hand
+
+List what would be deleted, without deleting, while the arena is closed:
 
 ```sh
-uv run python -m recorder.maintenance
+.venv/bin/python -m recorder.maintenance
 ```
 
-Explicitly enable daily deletion in a separate terminal:
+The service itself runs `--scheduled --apply`. Do not start a second copy, and do not write to managed files during maintenance. Status: `systemctl status arena-maintenance`, or Operação in the admin panel.
 
-```sh
-uv run python -m recorder.maintenance --scheduled --apply
-```
+## Concurrency
 
-Outside the window the process waits, logging `outside_window`. If busy, it retries; after a successful run, it will not repeat that day. Ctrl+C stops the scheduler. No automatic start on reboot yet. The existing manual `recorder.storage_manager` command remains dry-run by default. Do not start multiple old/new versions or write directly to managed files during maintenance.
-
-Concurrency: the API holds a shared lock through each API response, including streamed files, and the fulfillment worker holds it during claim/processing/commit. The recorder holds a shared lock for the entire active recording window and releases it only after FFmpeg shutdown. The demo and catalog CLIs also cooperate. Maintenance takes an exclusive nonblocking lock before planning and deleting. New API requests during cleanup receive HTTP 503 with Retry-After; existing operations finish before cleanup can acquire the lock. Active recording or long downloads may defer cleanup; no forced deletion. An unusually long maintenance run could delay recording startup; the 15-minute guard interval is not a hard execution deadline. Monitor logs and disk space. Unpaid orders expire after 30 minutes (see pending-payment-expiry.md) and purchased exports after their two-hour window. No emergency purge. Automatic start with systemd and performance/long-running tests are future deployment work.
+The API holds a shared lock through each response, including streamed files; the export worker holds it while it works; the recorder holds it for the whole recording window. Maintenance takes an exclusive lock without waiting, so active work is never interrupted and may postpone the cleanup. Requests that arrive during a cleanup receive HTTP 503 with `Retry-After`. A very long cleanup could delay the start of recording: the 15-minute margin is not a hard deadline. There is no emergency purge when the disk fills up. Unpaid orders follow [their own deadline](pending-payment-expiry.md).
 
 ## Damaged and empty recording sessions
 
@@ -24,7 +29,6 @@ Power loss, a killed process or an offline camera can leave a session with a mis
 
 - **Catalog:** only the damaged session is withheld; valid sessions of the same court remain on sale. A final row without its line terminator is ignored, finalized rows before it are kept, and no timestamp is ever guessed. While a reconnected camera has a single segment, only that segment waits for confirmation. If nothing of a court can be read because of a disk error, the API still fails instead of reporting an empty court. The admin panel shows the number of isolated sessions per court.
 - **Retention:** the same seven days (48 hours for substreams), counted from the latest of session start, listed rows and file modification times. A session is only eligible when idle for more than one hour, not required by any order in that period, and made exclusively of names written by the recorder. Symlinks, unknown files and future timestamps are left for an operator. The candidate is listed as `recording_damaged` in the dry-run.
-- **First run after upgrading:** old damaged sessions that were never removed become eligible. Review the dry-run before enabling `--apply`.
 
 ## Preview cache
 

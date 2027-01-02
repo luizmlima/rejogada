@@ -16,32 +16,45 @@ Piloto privado de uma arena com quatro quadras, ainda **não liberado comercialm
 
 A [revisão final](#revisão-final) não encontrou problema crítico. Nada abaixo está feito, salvo indicação. O **como** de cada item operacional está em [preparacao-operacional.md](preparacao-operacional.md); os testes, em [homologacao.md](homologacao.md#equipamentos-e-serviços-reais).
 
-### 1. Ao instalar as câmeras
+Volume previsto no início: **até 20 clientes por dia**, somadas as quatro quadras, além de visitantes que não compram. Não há necessidade de ampliar limites nem infraestrutura.
+
+### 1. Serviços externos
+
+Próxima etapa. Pode começar sem as câmeras, com o site protegido e sem pagamentos reais.
+
+| Pendência | Como |
+|---|---|
+| R2: teto de 8 GB + 1 GB, regras do bucket e alertas de cobrança | [configurar](r2-consumo-e-limites.md#configurar-no-r2) |
+| Resend, se aprovado, sem cartão | [item 10](preparacao-operacional.md#10-resend) |
+| CodeQL | [item 4](preparacao-operacional.md#4-codeql) |
+| Segunda cópia dos backups, chave guardada à parte e restauração com a cópia real | [itens 1 e 2](preparacao-operacional.md#1-segunda-cópia-dos-backups-e-da-chave) |
+| Limite dos logs, inclusive MediaMTX e Docker | [item 5](preparacao-operacional.md#5-tamanho-dos-logs) |
+
+### 2. Ao instalar as câmeras
 
 | Pendência | Risco que evita |
 |---|---|
 | Configurar `court01` a `court04` no MediaMTX com os endereços reais, guardando as senhas fora do Git, e documentar o passo a passo | o repositório ainda não traz essa configuração |
 | Câmeras em H.264, com endereço fixo e relógio sincronizado | horários errados; outro formato não foi testado |
 | HD externo por UUID. A 4 a 6 Mbps por câmera, 7 dias ocupam cerca de 380 a 570 GB (cálculo) | com menos de 30 GB livres, a gravação para |
-| Servidor que liga sozinho após queda de energia e não suspende; nobreak recomendável | noite sem gravação |
-| [Limite de tamanho dos logs](preparacao-operacional.md#5-tamanho-dos-logs) | disco do sistema cheio |
-| [Segunda cópia dos backups e da chave](preparacao-operacional.md#1-segunda-cópia-dos-backups-e-da-chave) e [teste de restauração](preparacao-operacional.md#2-teste-de-restauração) | hoje as cópias ficam no mesmo SSD do banco: uma falha leva tudo |
+| [Servidor que liga sozinho após queda de energia](preparacao-operacional.md#11-volta-após-queda-de-energia) e não suspende; nobreak recomendável | noite sem gravação |
 
-### 2. Homologação física
+### 3. Homologação física
 
 | Pendência | O que confirmar |
 |---|---|
-| Gravação | um dia inteiro, jogos à noite, [qualidade e tamanho](homologacao.md#qualidade-e-tamanho), 72 h seguidas, quedas de energia, rede e câmera |
+| Gravação nas quatro câmeras | um dia inteiro, jogos à noite, [qualidade e tamanho](homologacao.md#qualidade-e-tamanho), 72 h seguidas, quedas de energia, rede e câmera |
 | Internet da arena | envio medido por cabo em horário de movimento. Os [limites de banda](configuracao.md#banda-de-envio) supõem 50 Mbps, ainda não medidos |
-| [Wi-Fi compartilhado](preparacao-operacional.md#7-limite-compartilhado-no-wi-fi) | por cálculo, perto de 20 pessoas durante um jogo atingem o limite por endereço |
+| [Wi-Fi compartilhado](preparacao-operacional.md#7-limite-compartilhado-no-wi-fi) | por cálculo, perto de 20 pessoas **ao mesmo tempo** atingem o limite por endereço; o esperado é bem menos |
 | Espera com trechos não preparados | com 16 pessoas, mediana de 13,5 s na [última medição](desempenho.md) |
-| [R2 e seus custos](preparacao-operacional.md#6-franquias-e-custos-do-r2) | uma semana de uso normal |
+| [R2 e seus custos](preparacao-operacional.md#6-franquias-e-custos-do-r2) | uma semana de uso normal, comparada à [estimativa](r2-consumo-e-limites.md) |
+| Prévia de 400 kbps | aprovação na tela do celular, sobretudo à noite; depois, mudar só a configuração |
 | Celulares | iPhone com Safari e Android: corte, reprodução, download e compartilhamento |
 | Hora completa (R$ 50) | exportação nas duas qualidades e download dentro de 2 h. Acima de 1 GB não cabe no espaço de compras do R2 e sai pelo servidor: cerca de 37 min a 6,2 Mbps |
 
 Só depois disso, avaliar o [substream](configuracao.md#substream-desligado-até-a-homologação-com-câmeras).
 
-### 3. Decisões do responsável e serviços externos
+### 4. Decisões do responsável
 
 | Pendência | Observação |
 |---|---|
@@ -49,11 +62,10 @@ Só depois disso, avaliar o [substream](configuracao.md#substream-desligado-até
 | Uso de imagem, menores e aviso de filmagem nas quadras | com o advogado |
 | Prazo de guarda de pedidos, aceites e atendimentos | hoje não há exclusão |
 | [Recuperação por e-mail](recuperacao-por-email.md): ativar ou retirar dos Termos | os Termos a prometem e ela está desligada |
-| [CodeQL](preparacao-operacional.md#4-codeql) | independe do servidor; pode ser feito a qualquer momento |
 | Endereço do Instagram | opcional; sem ele, nada aparece no site |
 | Quem abre o painel todos os dias e quem responde ao atendimento | não há aviso fora do painel |
 
-### 4. Preparação da abertura
+### 5. Preparação da abertura
 
 Nesta ordem, com o site ainda protegido pelo Cloudflare Access:
 
@@ -65,7 +77,9 @@ Nesta ordem, com o site ainda protegido pelo Cloudflare Access:
 6. Concluir o [checklist de liberação](site-release.md) e autorizar as cobranças.
 7. Abrir o site, mantendo o painel privado, e ligar o [monitoramento externo](preparacao-operacional.md#3-monitoramento-externo).
 
-### 5. Depois da abertura
+### 6. Depois da abertura
+
+Trocar as suposições da [estimativa de consumo](r2-consumo-e-limites.md#volume-considerado) pelos números do primeiro mês. As [proteções que faltam no código](r2-consumo-e-limites.md#proteções-que-faltam-no-código) do R2 só devem ser feitas se o sinal descrito aparecer.
 
 Sem urgência: remover `pydantic-settings`, dependência sem uso, e avaliar as propostas abertas do Dependabot, uma por vez e com testes.
 

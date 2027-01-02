@@ -1,8 +1,8 @@
-# Falhas de entrega e reembolsos (pacote 13)
+# Falhas de entrega e reembolsos
 
-A aplicação continua em piloto protegido. Não habilita Pix de produção, nem recebe
-pagamentos reais. O sandbox Mercado Pago existente continua isolado e restrito à
-fixture de R$ 50,00. A compra permanece sem conta de cliente.
+A aplicação continua em piloto protegido, com novas cobranças reais bloqueadas. As
+regras abaixo valem também para o Pix de produção ([pix-producao.md](pix-producao.md)).
+O sandbox continua isolado e restrito ao valor fixo de R$ 50,00. A compra permanece sem conta de cliente.
 
 - O worker tenta exportar até três vezes. Ao esgotar as tentativas, registra a
   falha e o estado do reembolso na mesma transação SQLite.
@@ -36,7 +36,7 @@ fixture de R$ 50,00. A compra permanece sem conta de cliente.
 Referência do provedor:
 https://www.mercadopago.com.br/developers/pt/docs/checkout-api-orders/payment-management/refunds-cancellations
 
-Pendente: validação de GET/POST com a conta sandbox de fato, análise dos campos
-obrigatórios do pagador na modalidade Pix comercial, credenciais de produção,
-conciliação real e reembolso real. Não substituir dados obrigatórios do pagador
-por valores fictícios em produção. Não remover a proteção do piloto.
+O estorno real feito pelo operador em dezembro foi reconhecido no banco. O reembolso **automático**
+com dinheiro real ainda não foi testado e exige autorização própria
+([roadmap](project-status.md#5-preparação-da-abertura)). Não substituir dados obrigatórios do pagador
+por valores fictícios em produção.

@@ -72,6 +72,8 @@ Segunda a sexta, 17h–00h; sábado e domingo, 15h–00h, em `America/Fortaleza`
 | Variável | Para quê |
 |---|---|
 | `ARENA_VAAPI_QP` | [nitidez e tamanho](#qualidade-do-vídeo-comprado) da compra em alta qualidade |
+| `ARENA_PREVIEW_BITRATE_KBPS` | taxa da prévia, de 250 a 1000; 400 é [candidata](r2-consumo-e-limites.md#recomendação), a aprovar com câmera real |
+| `ARENA_R2_PREVIEW_BYTES`, `ARENA_R2_ORDER_BYTES` | tetos do R2, em `r2.env`; [recomendados](r2-consumo-e-limites.md#recomendação) 8 GB e 1 GB |
 | `ARENA_PREVIEW_LANES=1` | desligar a segunda prévia simultânea |
 | `ARENA_PREVIEW_WARM=0` | desligar todo o preparo antecipado |
 | `ARENA_VIDEO_ENCODER=cpu` ou `vaapi-strict` | diagnóstico da GPU; `strict` falha em vez de refazer na CPU |

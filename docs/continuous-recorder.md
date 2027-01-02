@@ -1,4 +1,4 @@
-# Continuous recorder v0.1
+# Continuous recorder
 
 From the repository root, with MediaMTX and the camera simulator running:
 
@@ -18,10 +18,10 @@ frame. Unique session directories prevent overwrites on reconnect. The CSV
 manifest records media-relative segment intervals, not exact wall-clock times.
 The final segment may be shorter, and an abrupt interruption can truncate it.
 
-The recorder remains a local prototype. Storage limits, retention and public
-serving are not implemented in this module. The separate catalog provides
-approximate wall-clock indexing and cross-segment exports. Run only one
-instance and stop it when done. Never serve the storage directory directly.
+On the server this runs as `arena-recorder.service`, which starts at boot and restarts
+after a failure. Retention is a separate service ([storage-manager.md](storage-manager.md));
+the catalog provides approximate wall-clock indexing and cross-segment exports.
+Run only one instance: the commands here are for development. Never serve the storage directory directly.
 
 Tests: `uv run python -m pytest tests/test_continuous_recorder.py -v`.
 
@@ -47,8 +47,8 @@ uv run python -m recorder.continuous --check-schedule
 ```
 
 Tests use injected clock values to cover the transition at midnight without
-waiting for it in real time. Run only one recorder instance. Boot-time service
-installation, disk space guards, retention and protection of purchased recording
-sources remain separate tasks. Clock boundaries are supervisor decisions, not
+waiting for it in real time. Run only one recorder instance. It stops and retries
+when the disk is below the configured reserve or the external volume is missing
+([operacao.md](operacao.md)). Clock boundaries are supervisor decisions, not
 frame-exact timestamps: connection delays, keyframes and graceful FFmpeg shutdown
 can shift the actual first/last captured frame. This is not a production SLA.

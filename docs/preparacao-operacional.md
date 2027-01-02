@@ -1,6 +1,6 @@
 # Preparação operacional
 
-Nove pendências que não são de programação. **Nenhuma está feita.** Cada uma diz quando e como resolver; a ordem geral está no [roadmap](project-status.md#roadmap-até-a-abertura). Os comandos são para o servidor, com o usuário `arena`.
+Onze pendências que não são de programação. **Nenhuma está feita.** Cada uma diz quando e como resolver; a ordem geral está no [roadmap](project-status.md#roadmap-até-a-abertura). Os comandos são para o servidor, com o usuário `arena`.
 
 | # | Item | Quando | Pronto quando |
 |---|---|---|---|
@@ -13,6 +13,8 @@ Nove pendências que não são de programação. **Nenhuma está feita.** Cada u
 | 7 | Limite compartilhado no Wi-Fi | na homologação física, com câmeras gravando | 16 pessoas usam sem aviso de espera |
 | 8 | Limite por pedido | depois dos testes com Pix real, antes de abrir | valor aprovado e conferido |
 | 9 | Limpeza dos dados sintéticos | pelo menos sete dias antes de abrir | nenhuma gravação sintética no site |
+| 10 | Resend | depois de aprovar o serviço e antes dos Termos definitivos | código recebido em Gmail, Outlook e iCloud |
+| 11 | Volta após queda de energia | na instalação, e de novo nas 72 h | servidor e quatro câmeras voltam sem ninguém tocar |
 
 ## 1. Segunda cópia dos backups e da chave
 
@@ -93,13 +95,14 @@ Câmera desligada gera muitas mensagens: confira o uso de novo ao fim das 72 h.
 
 ## 6. Franquias e custos do R2
 
-**Situação:** o código limita o armazenamento a 9 GB de prévias e 1 GB de compras, igual à franquia de 10 GB-mês. As operações são **contadas, mas não têm teto**. Acima da franquia, a Cloudflare cobra. [Projeção](capacidade-e-limites.md#r2).
+**Situação:** o código limita o armazenamento a 9 GB de prévias e 1 GB de compras, igual à franquia de 10 GB-mês. As operações são **contadas, mas não têm teto**. Acima da franquia, a Cloudflare cobra. Com até 20 clientes por dia, a previsão é folgada: [estimativas, revisão do teto e valores recomendados](r2-consumo-e-limites.md).
 
 **Antes de ligar o R2:**
 
-- criar alertas de cobrança e de uso na Cloudflare, com valores baixos. São avisos, **não interrompem a cobrança**;
+- criar alerta de orçamento de US$ 1 e notificações de uso em 50% e 80% da franquia. São avisos, **não interrompem a cobrança**;
+- usar o teto de 8 GB para prévias e 1 GB para compras;
 - usar o bucket só para o Rejogada, sem outros na mesma conta: a franquia é da conta;
-- criar a regra de segurança de 2 dias e o aborto de envios incompletos, descritos em [r2-piloto.md](r2-piloto.md).
+- criar a regra de segurança de 2 dias e o cancelamento de envios incompletos com 1 dia.
 
 **Acompanhar** no painel da Cloudflare, comparando com a seção Nuvem R2 do painel, que é estimativa: todo dia na primeira semana, toda semana no primeiro mês e depois uma vez por mês.
 
@@ -109,11 +112,13 @@ Câmera desligada gera muitas mensagens: confira o uso de novo ao fim das 72 h.
 | 70% a 90% | descobrir a causa: público maior, compras longas ou repetição |
 | acima de 90% | decidir com o responsável. `ARENA_R2_ENABLED=0` interrompe novos envios, mas a entrega passa toda para a internet da arena. Os arquivos que já estão no bucket dependem da regra de 2 dias para sair |
 
-O armazenamento tende a ficar entre 73% e 85% mesmo em uso normal; para ele, o sinal de alerta é passar de 90%. Confira também, uma vez por mês, o uso do Resend, se ativado, e as taxas do Mercado Pago.
+O armazenamento faturável deve ficar perto de 77% da franquia com prévias de 500 kbps, ou 63% com 400, já com as compras; para ele, o sinal de alerta é passar de 85%. Confira também, uma vez por mês, o uso do Resend, se ativado, e as taxas do Mercado Pago.
 
 ## 7. Limite compartilhado no Wi-Fi
 
 **Situação:** os celulares no Wi-Fi da arena podem aparecer para o servidor com o mesmo endereço. O primeiro limite a apertar é o de lista e preço, de 60 consultas por minuto. Durante um jogo, cada página consulta a lista cerca de uma vez por minuto, além das duas consultas de uso normal: por cálculo, 16 pessoas somam perto de 48 e 20 chegam a 60. A tabela de [capacidade](capacidade-e-limites.md#quantas-pessoas-cabem) é anterior a essa atualização.
+
+Com até 20 clientes por dia, a previsão é de poucas pessoas ao mesmo tempo ([estimativa](r2-consumo-e-limites.md#volume-considerado)). O teste confirma que há folga; não é preciso preparar o site para mais do que isso.
 
 **Como:**
 
@@ -159,3 +164,30 @@ Não apague nada à mão em `storage/`: a retenção normal resolve quase tudo.
 8. Quando a versão estiver aprovada, apagar as cópias antigas em `~/rejogada-implantacoes/` e `/etc/arena-replay-anterior/`, que contém credenciais. **Manter `~/rejogada-comparativo`**, usado para atualizar o servidor.
 
 **Pedidos de teste ficam no banco.** O painel já os separa das vendas reais, e recriar o banco apagaria a compra real de dezembro e seu estorno. Não edite nem apague pedidos.
+
+## 10. Resend
+
+**Situação:** a recuperação por e-mail está pronta e desligada. Os Termos a prometem.
+
+**Como:** seguir o [passo a passo](recuperacao-por-email.md#ativar-depende-de-aprovação-do-responsável), no plano grátis e **sem cadastrar cartão**. Mudanças no DNS e a criação da conta dependem de aprovação do responsável. Para 20 clientes por dia, a previsão vai de 60 a 1.200 mensagens por mês; o código para em 2.700 por mês e 90 por dia.
+
+Depois, recuperar uma compra em outro aparelho com Gmail, Outlook e iCloud, e conferir o spam.
+
+## 11. Volta após queda de energia
+
+**Situação:** os serviços iniciam com o sistema e reiniciam após falha. Ligar o computador sozinho depende da BIOS e **não foi testado**.
+
+**Como:**
+
+1. Na BIOS, procurar a opção de ligar quando a energia voltar. Em notebook, a bateria segura quedas curtas; o teste precisa cobrir também a bateria esgotada.
+2. Impedir a suspensão, inclusive com a tampa fechada.
+3. Conferir se os serviços e o MediaMTX estão habilitados:
+
+```bash
+systemctl is-enabled arena-replay.target docker cloudflared
+```
+
+4. Com a arena fechada, gravando em teste, desligar a energia do servidor, das câmeras e da rede. Religar e não tocar em nada.
+5. Conferir em até 10 minutos: painel, quatro quadras gravando, site e HD montado. Perde-se só o minuto em gravação.
+
+Repetir durante um jogo, como previsto no [roteiro](homologacao.md#câmeras-e-gravação).
