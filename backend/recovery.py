@@ -3,16 +3,19 @@
 The database keeps only a keyed digest of the address, tied to the order in the same
 transaction that starts the payment. The key lives outside the database and its backups.
 Codes, sessions and counters exist only in the memory of this single process: a restart
-withdraws them all. Nothing here logs an address, a code or a session.
+withdraws them all. Only the number of messages sent is written down, so that a restart
+never hands out the day's allowance again. Nothing here logs an address, a code or a session.
 """
 from collections import deque
 from datetime import UTC, datetime, timedelta
 import hashlib
 import hmac
+import json
 import logging
 import os
 from pathlib import Path
 import secrets
+import tempfile
 from threading import Lock, Thread
 import time
 
@@ -27,12 +30,17 @@ SESSION_SECONDS = 60 * 60
 ATTEMPTS = 5                 # wrong codes before the code dies
 RESEND_SECONDS = 60
 HOUR = 60 * 60
+DAY = 24 * HOUR
 PER_ADDRESS = 5              # codes per hour to one address
+PER_ADDRESS_ORIGIN = 3       # of those, asked by one connection: nobody spends another's alone
+PER_ADDRESS_DAY = 10
 PER_ORIGIN = 20              # codes per hour asked by one connection (the arena's Wi-Fi is one)
 # Messages per UTC day. Strangers cannot spend what customers need: an address without an
 # available purchase stops receiving earlier, and the answer does not tell which case it is.
 PER_DAY = 90
 PER_DAY_UNKNOWN = 40
+PER_DAY_FIRST = 25           # the last ones of the day, only for who received none yet
+PER_MONTH = 2700             # the free plan stops at 100 a day and 3,000 a month
 MAX_ENTRIES = 2000
 QUEUE = 20
 CONTACT_LIMIT = timedelta(days=30)
@@ -88,6 +96,51 @@ def contact_key(storage: Path) -> bytes:
     return key
 
 
+class Allowance:
+    """Messages sent in this UTC day and month, kept across restarts. Numbers only."""
+
+    def __init__(self, storage: Path):
+        self.path = storage / 'config' / 'email-uso.json'
+        self.loaded = False
+        self.day = self.month = ''
+        self.sent = self.unknown = self.sent_month = 0
+
+    def roll(self, now):
+        if not self.loaded:
+            try:
+                saved = json.loads(self.path.read_text())
+                day, month = str(saved['day']), str(saved['month'])
+                sent, unknown, sent_month = (int(saved[k]) for k in ('sent', 'unknown', 'sent_month'))
+                if min(sent, unknown, sent_month) < 0:
+                    raise ValueError('negative')
+                self.day, self.month, self.sent, self.unknown, self.sent_month = day, month, sent, unknown, sent_month
+            except FileNotFoundError:
+                pass
+            self.loaded = True
+        today = datetime.fromtimestamp(now, UTC).strftime('%Y-%m-%d')
+        if self.day != today:
+            self.day, self.sent, self.unknown = today, 0, 0
+        if self.month != today[:7]:
+            self.month, self.sent_month = today[:7], 0
+
+    def spend(self, known):
+        """Written before the message leaves: a count lost is a count that may be exceeded."""
+        value = {'day': self.day, 'month': self.month, 'sent': self.sent + 1,
+                 'unknown': self.unknown + (not known), 'sent_month': self.sent_month + 1}
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd, name = tempfile.mkstemp(prefix='.email-uso-', dir=self.path.parent)
+        try:
+            with os.fdopen(fd, 'w') as f:
+                json.dump(value, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(name, self.path)
+        except OSError:
+            Path(name).unlink(missing_ok=True)
+            raise
+        self.sent, self.unknown, self.sent_month = value['sent'], value['unknown'], value['sent_month']
+
+
 class Refused(RuntimeError):
     def __init__(self, status, detail, retry_after=None):
         super().__init__(detail)
@@ -102,7 +155,7 @@ class Recovery:
         self._contact_key = None
         self.codes, self.sessions = {}, {}
         self.asked = {}            # ('address' or 'origin', digest) -> recent times
-        self.day, self.sent, self.sent_unknown = None, 0, 0
+        self.allowance, self.warned = Allowance(storage), None
         self.queue, self.sending = deque(), False
 
     def _digest(self, *parts) -> str:
@@ -149,13 +202,13 @@ class Recovery:
         for entries in (self.codes, self.sessions):
             for key in [k for k, v in entries.items() if v['until'] <= now]:
                 del entries[key]
-        for key in [k for k, times in self.asked.items() if times[-1] <= now - HOUR]:
+        for key in [k for k, times in self.asked.items() if times[-1] <= now - (DAY if k[0] == 'address' else HOUR)]:
             del self.asked[key]
 
-    def _count(self, key, limit, now):
-        times = [t for t in self.asked.get(key, ()) if t > now - HOUR]
+    def _count(self, key, limit, now, span=HOUR):
+        times = [t for t in self.asked.get(key, ()) if t > now - span]
         if len(times) >= limit:
-            raise Refused(429, 'Muitos pedidos de código. Tente novamente mais tarde.', int(times[0] + HOUR - now) + 1)
+            raise Refused(429, 'Muitos pedidos de código. Tente novamente mais tarde.', int(times[-limit] + span - now) + 1)
         return times
 
     def request(self, store: OrderStore, email: str, origin: str | None) -> dict:
@@ -167,35 +220,50 @@ class Recovery:
         challenge, code = secrets.token_urlsafe(24), f'{secrets.randbelow(10**6):06}'
         with self.lock:
             self._prune(now)
-            address_key, origin_key = ('address', contact), ('origin', self._digest('origin', origin or ''))
-            mine = self._count(address_key, PER_ADDRESS, now)
+            keys = {('address', contact): self._count(('address', contact), PER_ADDRESS_DAY, now, DAY)}
+            self._count(('address', contact), PER_ADDRESS, now)
+            mine = keys['address', contact]
             if mine and now - mine[-1] < RESEND_SECONDS:
                 raise Refused(429, 'Aguarde um instante para pedir outro código.', int(mine[-1] + RESEND_SECONDS - now) + 1)
             # Without the address given by the tunnel, everybody would share one counter.
-            theirs = self._count(origin_key, PER_ORIGIN, now) if origin else None
-            day = int(now // 86400)
-            if day != self.day:
-                self.day, self.sent, self.sent_unknown = day, 0, 0
-            if self.sent >= PER_DAY or len(self.queue) >= QUEUE or len(self.codes) >= MAX_ENTRIES:
-                LOG.warning('Recovery e-mail limit reached')
-                raise Refused(503, 'Não foi possível enviar o código agora. Tente novamente mais tarde.', 60)
-            self.asked[address_key] = [*mine, now]
-            if theirs is not None:
-                self.asked[origin_key] = [*theirs, now]
+            if origin:
+                for key, limit in ((('origin', self._digest('origin', origin)), PER_ORIGIN),
+                                   (('pair', self._digest('pair', origin, contact)), PER_ADDRESS_ORIGIN)):
+                    keys[key] = self._count(key, limit, now)
+            use = self.allowance
+            later = Refused(503, 'Não foi possível enviar o código agora. Tente novamente mais tarde.', 60)
+            try:
+                use.roll(now)
+                if (use.sent >= PER_DAY - (PER_DAY_FIRST if mine else 0) or use.sent_month >= PER_MONTH
+                        or len(self.queue) >= QUEUE or len(self.codes) >= MAX_ENTRIES):
+                    self._warn('Recovery e-mail limit reached')
+                    raise later
+                sending = known or use.unknown < PER_DAY_UNKNOWN
+                if sending:
+                    use.spend(known)
+                else:
+                    self._warn('Recovery e-mails kept for customers until tomorrow')
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                # Without a trustworthy count nothing is sent: the allowance is never exceeded.
+                LOG.error('Recovery e-mail count unavailable (%s)', type(exc).__name__)
+                raise later from None
+            for key, times in keys.items():
+                self.asked[key] = [*times, now]
             entry = self.codes[challenge] = {'contact': contact, 'hash': self._digest(challenge, code), 'tries': 0,
                                              'until': now + CODE_SECONDS, 'failed': False}
-            if known or self.sent_unknown < PER_DAY_UNKNOWN:
-                self.sent += 1
-                self.sent_unknown += not known
-                self.queue.append((email.strip(), code, challenge, entry, address_key, now))
+            if sending:
+                self.queue.append((email.strip(), code, challenge, entry, tuple(keys), now))
                 # Sent apart, so that the time of the answer says nothing either.
                 if not self.sending:
                     self.sending = True
                     Thread(target=self._deliver, name='recovery-mail', daemon=True).start()
-            elif self.sent_unknown == PER_DAY_UNKNOWN:
-                self.sent_unknown += 1
-                LOG.warning('Recovery e-mails kept for customers until tomorrow')
         return {'challenge': challenge, 'expires_in': CODE_SECONDS, 'retry_after': RESEND_SECONDS}
+
+    def _warn(self, text):
+        """Once per day each, however many requests arrive."""
+        if self.warned != (self.allowance.day, text):
+            self.warned = (self.allowance.day, text)
+            LOG.warning(text)
 
     def _deliver(self):
         while True:
@@ -203,7 +271,7 @@ class Recovery:
                 if not self.queue:
                     self.sending = False
                     return
-                to, code, challenge, entry, address_key, asked = self.queue.popleft()
+                to, code, challenge, entry, keys, asked = self.queue.popleft()
             try:
                 self.mailer.send(to, code, CODE_SECONDS // 60, self._digest('key', challenge))
             except Exception as exc:
@@ -211,10 +279,11 @@ class Recovery:
                 with self.lock:
                     entry['failed'] = True
                     # A failure of ours neither costs a try nor makes the customer wait.
-                    if asked in (times := self.asked.get(address_key, [])):
-                        times.remove(asked)
-                        if not times:
-                            del self.asked[address_key]
+                    for key in keys:
+                        if key[0] != 'origin' and asked in (times := self.asked.get(key, [])):
+                            times.remove(asked)
+                            if not times:
+                                del self.asked[key]
             del to, code
 
     def failed(self, challenge: str) -> bool:

@@ -213,8 +213,11 @@ def test_limits_per_address_and_connection(tmp_path):
         answer = client.post('/api/recovery/code', json={'email': email}, headers={'CF-Connecting-IP': ip})
         arena.settle()
         return answer
+    # One connection cannot spend every code of somebody else's address.
     for n in range(module.PER_ADDRESS):
-        assert ask(EMAIL, f'203.0.113.{n}').status_code == 202
+        if n == module.PER_ADDRESS_ORIGIN:
+            assert ask(EMAIL, '203.0.113.0').status_code == 429
+        assert ask(EMAIL, '203.0.113.0' if n < module.PER_ADDRESS_ORIGIN else f'203.0.113.{n}').status_code == 202
         arena.now += 61
     assert ask(EMAIL, '203.0.113.99').status_code == 429
     for n in range(module.PER_ORIGIN):
@@ -238,7 +241,7 @@ def test_strangers_cannot_spend_the_messages_of_customers(arena):
     assert set(recovery.request(store, 'robo99@example.com', None)) == set(recovery.request(store, EMAIL, None))
     arena.settle()
     assert arena.mailbox.sent[-1][0] == EMAIL
-    recovery.sent = module.PER_DAY
+    recovery.allowance.sent = module.PER_DAY
     arena.now += 61
     for email in (EMAIL, 'robo100@example.com'):
         with pytest.raises(Refused) as limit:
@@ -246,6 +249,81 @@ def test_strangers_cannot_spend_the_messages_of_customers(arena):
         assert limit.value.status == 503
     arena.now += 86400
     assert recovery.request(store, EMAIL, None)
+
+
+def test_one_customer_cannot_spend_what_the_others_need(arena, monkeypatch):
+    arena.buy()
+    for n in range(module.PER_ADDRESS_DAY):
+        assert arena.ask().status_code == 202
+        arena.now += 721
+    assert arena.ask().status_code == 429 and len(arena.mailbox.sent) == module.PER_ADDRESS_DAY
+    # The end of the day's allowance goes to who received no code yet.
+    arena.recovery.asked.clear()
+    arena.buy('nova@example.com')
+    assert arena.ask().status_code == 202
+    arena.recovery.allowance.sent = module.PER_DAY - module.PER_DAY_FIRST
+    arena.now += 61
+    assert arena.ask().status_code == 503
+    assert arena.ask('nova@example.com').status_code == 202
+    assert arena.mailbox.sent[-1][0] == 'nova@example.com'
+
+
+def test_the_free_allowance_survives_restarts_and_is_never_exceeded(tmp_path):
+    arena = Arena(tmp_path)
+    noon = datetime(2027, 1, 30, 12, tzinfo=UTC).timestamp()
+    arena.now = noon
+    arena.buy()
+    arena.ask()
+    arena.ask('nunca@example.com')
+    path = tmp_path / 'config' / 'email-uso.json'
+    assert json.loads(path.read_text()) == {'day': '2027-01-30', 'month': '2027-01', 'sent': 2, 'unknown': 1, 'sent_month': 2}
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    again = Arena(tmp_path)
+    again.now = noon + 3600
+    again.ask()
+    assert json.loads(path.read_text())['sent'] == 3
+    # A full month stops everything until the next one, whatever the day.
+    path.write_text(json.dumps({'day': '2027-01-30', 'month': '2027-01', 'sent': 0, 'unknown': 0, 'sent_month': module.PER_MONTH}))
+    full = Arena(tmp_path)
+    full.now = noon + 86400
+    assert full.ask().status_code == 503 and not full.mailbox.sent
+    full.now = datetime(2027, 2, 1, tzinfo=UTC).timestamp()
+    assert full.ask().status_code == 202
+    assert json.loads(path.read_text()) == {'day': '2027-02-01', 'month': '2027-02', 'sent': 1, 'unknown': 0, 'sent_month': 1}
+    assert module.PER_DAY < 100 and module.PER_MONTH < 3000
+    # A damaged count sends nothing, instead of starting again from zero.
+    path.write_text('{')
+    broken = Arena(tmp_path)
+    assert broken.ask().status_code == 503 and not broken.mailbox.sent
+
+
+def test_codes_asked_together_never_pass_the_daily_limit(arena, monkeypatch):
+    monkeypatch.setattr(module, 'PER_DAY_UNKNOWN', 7)
+    monkeypatch.setattr(module, 'QUEUE', 100)
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda n: arena.recovery.request(arena.store, f'p{n}@example.com', None), range(40)))
+    arena.settle()
+    assert len(arena.mailbox.sent) == 7 == arena.recovery.allowance.unknown
+
+
+def test_guessing_identifiers_or_links_opens_nothing(arena):
+    mine, _ = arena.buy()
+    theirs, token = arena.buy('outra@example.com')
+    browser = arena.browser()
+    arena.enter(browser)
+    for path in (f'/api/recovery/orders/{theirs}/files', f'/api/orders/{theirs}', f'/api/orders/{theirs}/files'):
+        assert browser.get(path, headers={'X-Order-Token': str(uuid4())}).status_code == 404, path
+        assert browser.get(path).status_code in (404, 422), path
+    good = browser.get(f'/api/recovery/orders/{mine}/files').json()[0]['url']
+    assert browser.get(good).status_code == 200
+    last = 'a' if good[-1] != 'a' else 'b'
+    for bad in (good.replace(mine, theirs), good[:-1] + last, good.replace('expires=', 'expires=9'),
+                good.replace('jogada-01', 'jogada-02'), good.split('&signature')[0]):
+        assert browser.get(bad).status_code in (404, 422), bad
+    # The end of the two hours also ends a link already given.
+    with arena.store.connection() as db:
+        db.execute('UPDATE orders SET ready_at=? WHERE id=?', ((datetime.now(UTC) - timedelta(hours=2, seconds=1)).isoformat(), mine))
+    assert browser.get(good).status_code == 404
 
 
 def test_a_message_that_fails_can_be_asked_again_at_once(arena, caplog):
@@ -382,7 +460,7 @@ def test_daily_maintenance_forgets_and_the_backup_has_no_key(arena):
 
 def test_without_a_provider_or_in_public_mode_there_is_no_route(tmp_path):
     client = TestClient(create_app(tmp_path, test_payments=True))
-    assert client.get('/api/site').json() == {'recovery': False, 'instagram': None, 'tutorial_video': None}
+    assert client.get('/api/site').json() == {'recovery': False, 'controller': None, 'instagram': None, 'tutorial_video': None}
     public = TestClient(create_app(tmp_path, public_mode=True, mailer=Mailbox()))
     for client in (client, public):
         assert client.post('/api/recovery/code', json={'email': EMAIL}).status_code == 404
