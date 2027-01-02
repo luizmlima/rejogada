@@ -9,8 +9,10 @@ Replay esportivo para uma arena de beach tennis com quatro quadras. Clientes esc
 - Agenda em America/Fortaleza: segunda a sexta 17h–00h, sábado e domingo 15h–00h; 53 h semanais por quadra. Manutenção fora da gravação.
 - Catálogo móvel de 48 horas; originais no HD por sete dias, respeitando pedidos não resolvidos.
 - Editor virtual com a duração da gravação, abertura sem nada selecionado, recorte de 30 s iniciado pelo cliente, duas alças de corte e buffer sob demanda. R$ 5/min proporcional; 30 s = R$ 2,50; hora completa de relógio = R$ 50.
+- Partida em andamento: aparece minuto a minuto e pode ser cortada e comprada até o último minuto gravado. Não é transmissão ao vivo.
 - Qualidade original recodificada ou social até 720p, mesmo preço, marca-d'água discreta. Prévias protegidas com marca visível.
 - Pix Mercado Pago Orders, e-mail obrigatório pelo provedor (sem conta no site), exportação antecipada limitada e download somente após confirmação autenticada. Duas horas de disponibilidade após o pedido pago ficar pronto. Recuperação em outro aparelho pelo e-mail do pagamento e código temporário.
+- Aceite obrigatório dos Termos e da Política de Privacidade antes do pagamento. Os dois ainda são preliminares, e isso também bloqueia cobranças reais. Atendimento no próprio site.
 - R2 privado: cache quente de 24h, dia anterior sob demanda por 15 min, fallback local. Originais nunca enviados ao R2.
 
 ## Desenvolvimento

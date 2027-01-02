@@ -1,6 +1,19 @@
 # Compressão do vídeo comprado: QP 24, 26, 28 e 30
 
-Medido na nuvem em 02/01/2027, **sem GPU**: preliminar. Serve para comparar níveis entre si, não para prever o tamanho de um jogo real. Vídeo: 12 s sintéticos em 1080p a 30 FPS, com quadra, quatro jogadores, bola rápida e ruído de câmera, gravados a 4 Mbps. O mesmo trecho passa pela exportação real em cada nível. Tamanhos convertidos para 30 s.
+## Na GPU do servidor
+
+Medido pelo operador em 02/01/2027, com o mesmo roteiro. Valores informados por ele; os de QP 26 e 30 não foram registrados aqui.
+
+| QP | Dia, 30 s | Noite com ruído, 30 s | Exportação de 12 s |
+|---|---:|---:|---:|
+| 24 | 9 MB | 25,1 MB | 2,1 s |
+| **28** | 3 MB | 15,3 MB | 2,1 s |
+
+O QP 28 ficou com 33% e 61% do tamanho do QP 24, sem mudar o tempo. **Mantido por decisão do responsável.** O vídeo ainda é sintético: falta a quadra real, de dia e à noite.
+
+## Na nuvem
+
+Medido em 02/01/2027, **sem GPU**: preliminar. Serve para comparar níveis entre si, não para prever o tamanho de um jogo real. Vídeo: 12 s sintéticos em 1080p a 30 FPS, com quadra, quatro jogadores, bola rápida e ruído de câmera, gravados a 4 Mbps. O mesmo trecho passa pela exportação real em cada nível. Tamanhos convertidos para 30 s.
 
 "Simulado" é o x264 com QP constante, o modo que a GPU usa. SSIM e PSNR comparam com uma exportação sem perda: quanto maior, mais parecido.
 

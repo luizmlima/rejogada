@@ -14,8 +14,10 @@ Rejogada lets players at a four-court beach tennis venue find their matches, tri
 - Continuous recording for four courts, with a rolling 48-hour public catalog and seven-day local retention of originals, subject to unresolved orders.
 - Hardware-accelerated video processing using Intel VAAPI and FFmpeg, reusable watermarked previews, and parallel export workers.
 - Private Cloudflare R2 storage with a rolling 24-hour hot cache, on-demand caching of older footage for 15 minutes, and local delivery fallback. Original recordings are never uploaded to R2.
-- Mercado Pago Orders API integration for Pix payments, authenticated webhooks, reconciliation, and private order recovery links or codes. The provider requires an email address, but no Rejogada account is required.
+- Mercado Pago Orders API integration for Pix payments, authenticated webhooks, and reconciliation. The provider requires an email address, but no Rejogada account is required; a purchase is recovered on another device with that address and a temporary code.
 - Bounded speculative exports during payment, separate export and upload queues, and download authorization only after payment confirmation.
+- Matches still being recorded appear minute by minute and can be trimmed and purchased up to the last finished minute. This is not live streaming.
+- Mandatory acceptance of terms and privacy policy before payment (both still preliminary; real charges stay blocked until they are approved) and a built-in support page.
 - Private administrative dashboard and automated regression, browser, and load tests.
 
 ## Architecture and technology
@@ -72,7 +74,7 @@ Physical cameras, venue internet, real phones, and a 72-hour stability test rema
 - Recording schedule (`America/Fortaleza`): Monday–Friday, 17:00–00:00; Saturday–Sunday, 15:00–00:00. Total: 53 hours per court per week. Maintenance runs outside recording hours.
 - Clip pricing: R$5 per minute, proportional to duration (30 seconds = R$2.50). A complete aligned clock hour costs R$50.
 - Purchased clips are available in re-encoded original resolution or a social-media preset up to 720p, at the same price, with a discreet watermark. Previews carry a visible watermark.
-- Purchased media remains available for two hours after the paid order is ready. Orders can be recovered through a private link or code.
+- Purchased media remains available for two hours after the paid order is ready. Orders can be recovered on another device with the payment email and a temporary code.
 
 ## Local development
 

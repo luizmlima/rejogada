@@ -5,14 +5,15 @@ Piloto privado de uma arena com quatro quadras, ainda **não liberado comercialm
 | | Situação |
 |---|---|
 | Branch oficial | `main`: é dela que o servidor é atualizado |
-| Produção | `4b6490d`, instalada pelo operador e aprovada em teste de uso, inclusive por uma pessoa de fora do desenvolvimento. Depois dela mudaram só o script de atualização, seus testes e documentos |
-| Última medição física | `a1faca1`, 01/01/2027 ([resultados](desempenho.md)). Depois dela mudaram só a página, a limpeza e a instalação; nada no processamento de vídeo |
-| Novas cobranças | bloqueadas |
+| Produção | `dbbb95c`, instalada pelo operador e aprovada em testes funcionais e visuais em 02/01/2027. Depois dela mudaram só documentos |
+| Última medição física | `a1faca1`, 01/01/2027 ([resultados](desempenho.md)). Depois dela, no processamento de vídeo, mudou só a compressão da compra em alta qualidade: [QP 28, medido na GPU do servidor](benchmarks/qualidade-2027-01-02/README.md) |
+| Funcionalidades | fase encerrada; o foco é operação, homologação física, segurança e lançamento |
+| Novas cobranças | bloqueadas, também porque os Termos e a Política são preliminares |
 | Compra real | uma, de R$ 2,50, em 29/12/2026, estornada pelo operador e confirmada no banco |
 
 ## Falta, em ordem
 
-1. Encerrar o modo temporário de teste no servidor e [sincronizar](implantacao.md#atualizar-deploy) com a `main`.
+1. Encerrar o modo temporário de teste no servidor, antes da abertura.
 2. O que depende de equipamento ou serviço real, no [roteiro](homologacao.md#equipamentos-e-serviços-reais):
 
 | Depende de | O que confirmar |
@@ -24,6 +25,6 @@ Piloto privado de uma arena com quatro quadras, ainda **não liberado comercialm
 | Celulares | iPhone com Safari e Android: corte, reprodução, download e compartilhamento |
 | Hora completa (R$ 50) | gravação real de uma hora, exportação nas duas qualidades, tamanho e download dentro de 2 h |
 
-3. Decisões do responsável: serviço de envio da [recuperação por e-mail](recuperacao-por-email.md) e seus registros DNS, endereço do Instagram, termos, privacidade e uso de imagem, licença do código e liberação comercial ([checklist](site-release.md)).
+3. Decisões do responsável: serviço de envio da [recuperação por e-mail](recuperacao-por-email.md) e seus registros DNS, endereço do Instagram, [termos, privacidade](termos-e-atendimento.md), identificação do fornecedor e uso de imagem, licença do código e liberação comercial ([checklist](site-release.md)).
 
 Intenções de Pix em revisão não devem ser apagadas nem liberadas sem confirmação do provedor.

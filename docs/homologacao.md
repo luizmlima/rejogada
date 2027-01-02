@@ -77,7 +77,7 @@ Disco, R2, banda e o preparo das 48 h acompanham a coluna de dados. Só a taxa j
 
 A hora completa não cabe no espaço de 1 GB reservado às compras no R2 em nenhuma dessas taxas: é entregue pelo servidor, a 10 Mbps. A 6,2 Mbps leva cerca de 37 min para baixar; a 3 Mbps, cerca de 18.
 
-A alta qualidade **já é de taxa variável**: com nível fixo, cena parada gasta menos e cena agitada gasta mais. O que falta é saber a média numa quadra real. O **QP 28 já está em uso**, por decisão do responsável: na [comparação sintética](benchmarks/qualidade-2027-01-02/README.md) deu de 40% a 66% do tamanho do QP 24. Se a quadra real pedir outra coisa, nesta ordem:
+A alta qualidade **já é de taxa variável**: com nível fixo, cena parada gasta menos e cena agitada gasta mais. O que falta é saber a média numa quadra real. O **QP 28 já está em uso**, por decisão do responsável: na [GPU do servidor, com vídeo sintético](benchmarks/qualidade-2027-01-02/README.md), deu 3 MB de dia e 15,3 MB à noite por 30 s, contra 9 e 25,1 MB do QP 24. Se a quadra real pedir outra coisa, nesta ordem:
 
 1. **QP 26 ou 24 (mais nítido) ou 30 (menor).** Só muda `ARENA_VAAPI_QP`, [sem código](configuracao.md#qualidade-do-vídeo-comprado). Mantém a qualidade constante, mas sem teto.
 2. **Taxa variável com média de 3 ou 3,5 Mbps e teto de 6.** Tamanho mais previsível, com folga para cenas agitadas. Exige uma mudança pequena no código: a opção de 720p já usa esse modo.
