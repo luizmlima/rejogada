@@ -266,6 +266,10 @@ progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress
 .libraryList{list-style:none;border-top:1px solid var(--line)}
 .libraryItem{width:100%;justify-content:space-between;padding:12px 0;border-width:0 0 1px;border-radius:0;background:transparent;text-align:left}
 .libraryItem>span{display:grid;gap:1px}.libraryItem small{font-weight:400}
+.emailHint:empty{display:none}
+.emailHint button{display:inline;min-height:44px;padding:0;border:0;background:none;color:inherit;font-size:15px;font-weight:400;text-align:left;text-decoration:underline;text-underline-offset:3px}.emailHint strong,.address{overflow-wrap:anywhere}
+small .privacyLink{display:inline;min-height:0;padding:0;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:3px}
+.privacy{font-size:16px}.privacy .tutorialHead{margin-bottom:-4px}.privacyText{padding-bottom:8px}.privacyText h3{margin:14px 0 0;font-size:16px;font-weight:600}.privacyText p{margin-top:2px;color:var(--mist);font-size:15px;line-height:1.45}.privacyText a{color:#fff}
 .recovery,.recovery form,.recoveredList{display:grid;gap:12px;min-width:0}
 .videoLibrary:has(.recovery[data-open=true])>.cartEmpty{display:none} /* one answer at a time */
 .recovery h3{margin:0;font-size:18px;font-weight:700;outline:none}

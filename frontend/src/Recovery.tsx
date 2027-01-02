@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import DownloadFiles,{type DownloadFile} from './DownloadFiles';
+import EmailField from './EmailField';
 import {Notice} from './Feedback';
 import {validEmail} from './checkout.mjs';
 import {friendlyError} from './feedback.mjs';
@@ -80,7 +81,7 @@ export default function Recovery({onBusy}:{onBusy:(busy:boolean)=>void}){
     <div className="recoveryMore"><button type="button" className="quiet" disabled={busy||wait>0} onClick={()=>{if(validEmail(email))void send();else restart();}}>{wait?`Reenviar em ${wait} s`:'Reenviar código'}</button><button type="button" className="quiet" disabled={busy} onClick={restart}>Trocar e-mail</button></div>
     <small>Não chegou? Veja o spam e confira o e-mail digitado.</small></form>
   :<form onSubmit={e=>{e.preventDefault();void send();}}>
-    <label>E-mail usado no pagamento<input type="email" autoComplete="email" maxLength={254} value={email} disabled={busy} onChange={e=>setEmail(e.target.value)} placeholder="seu@email.com"/></label>
+    <EmailField label="E-mail usado no pagamento" value={email} onChange={setEmail} disabled={busy}/>
     <button type="submit" disabled={busy||wait>0||!validEmail(email)}>{busy?'Enviando…':wait&&wait<=60?`Aguarde ${wait} s`:'Receber código'}</button></form>}
   {error&&<Notice kind="error">{error}</Notice>}
  </section>;

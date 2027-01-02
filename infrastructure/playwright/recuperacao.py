@@ -176,8 +176,31 @@ def recovery_case(visit, base, report, device, storage):
     page.get_by_role('button', name=re.compile('Adicionar jogada')).click()
     if device == 'celular':
         page.locator('.mobileCartBar').get_by_role('button', name='Continuar').click()
-    suite.fill_email(page)
     submit = page.locator('#arena-checkout-form button[type=submit]')
+    # A slip in the address is pointed out, without stopping the payment.
+    address = page.get_by_label('E-mail para o pagamento')
+    address.press_sequentially('ana@gmial.com', delay=20)
+    hint = page.get_by_role('button', name=re.compile('Você quis dizer'))
+    expect(hint).to_be_visible()
+    expect(submit).to_be_enabled()
+    fits(page)
+    page.screenshot(path=report / f'{device}-5a-sugestao.png', full_page=True)
+    hint.click()
+    expect(address).to_have_value('ana@gmail.com')
+    expect(hint).to_have_count(0)
+    page.locator('.purchase').get_by_role('button', name='Privacidade').click()
+    privacy = page.get_by_role('dialog', name='Privacidade')
+    expect(privacy).to_contain_text('Aqui guardamos só um resumo codificado')
+    expect(privacy).to_contain_text('Arena Exemplo')
+    fits(page)
+    page.wait_for_timeout(400)
+    expect(privacy.get_by_role('heading', name='Privacidade')).to_be_in_viewport()
+    expect(privacy.get_by_text('Seus direitos')).to_be_visible()
+    page.screenshot(path=report / f'{device}-5b-privacidade.png')
+    page.keyboard.press('Escape')
+    expect(privacy).to_have_count(0)
+    expect(address).to_have_value('ana@gmail.com')
+    suite.fill_email(page)
     notice = page.get_by_text(NOTICE, exact=True)
     expect(notice).to_be_visible()
     gap = submit.bounding_box()['y'] - (notice.bounding_box()['y'] + notice.bounding_box()['height'])
@@ -200,12 +223,27 @@ def recovery_case(visit, base, report, device, storage):
     assert suite.EMAIL not in everything
     with store.connection() as db:
         bought = db.execute('SELECT * FROM orders').fetchone()
+        assert db.execute('SELECT COUNT(DISTINCT contact), COUNT(*) FROM order_contacts').fetchone()[:] == (1, 1)
         contact = db.execute('SELECT contact FROM order_contacts').fetchone()[0]
     # Same browser: nothing to confirm.
     page.reload()
     page.get_by_role('button', name='Meus vídeos', exact=True).click()
     page.locator('.libraryItem').first.click()
     expect(page.get_by_role('heading', name='Disponível para download')).to_be_visible(timeout=20000)
+    # A second purchase with the same address.
+    page.get_by_role('button', name='Fazer nova compra').click()
+    if device == 'celular':
+        page.locator('.hours button').first.click()
+    expect(page.locator('.editorHandle')).to_have_count(0)
+    page.get_by_role('button', name='Começar recorte').click()
+    page.get_by_role('slider', name='Fim da jogada').press('Shift+ArrowRight')
+    page.get_by_role('button', name=re.compile('Adicionar jogada')).click()
+    if device == 'celular':
+        page.locator('.mobileCartBar').get_by_role('button', name='Continuar').click()
+    suite.fill_email(page)
+    submit.click()
+    page.get_by_role('button', name='Simular pagamento').click()
+    expect(page.get_by_role('heading', name='Disponível para download')).to_be_visible(timeout=120000)
     context.close()
 
     # More purchases of the same address, still being prepared or already over.
@@ -256,17 +294,19 @@ def recovery_case(visit, base, report, device, storage):
     code = suite.ask_code(page, storage)
     page.reload()  # the phone discards the tab while the customer reads the e-mail
     expect(page.get_by_label('Código de 6 dígitos')).to_be_visible(timeout=15000)
+    used = page.evaluate("JSON.parse(sessionStorage.getItem('arena-replay.recovery.v1')).challenge")
     suite.enter_code(page, f' {code[:3]} {code[3:]} ')
     expect(page.get_by_role('heading', name='Suas compras')).to_be_focused(timeout=15000)
-    expect(page.locator('.recovered')).to_have_count(2)
+    expect(page.locator('.recovered')).to_have_count(3)
+    assert visit().request.post(f'{base}/api/recovery/verify', data={'challenge': used, 'code': code}).status == 400, 'Código reutilizado.'
     expect(page.locator('.recovered').filter(has_text='Preparando seus vídeos…')).to_have_count(1)
-    expect(page.get_by_text(re.compile(r'Baixe até \d\d:\d\d \(restam 1 h \d+ min\)\.'))).to_be_visible()
+    expect(page.get_by_text(re.compile(r'Baixe até \d\d:\d\d \(restam 1 h \d+ min\)\.'))).to_have_count(2)
     save = page.locator('.recovered a.nativeDownload')
-    expect(save).to_be_visible(timeout=15000)
+    expect(save).to_have_count(2, timeout=15000)
     fits(page)
     page.screenshot(path=report / f'{device}-9-compras.png', full_page=True)
     with page.expect_download() as download:
-        save.click()
+        save.last.click()  # the oldest purchase comes last
     file = report / 'recuperado.mp4'
     download.value.save_as(file)
     assert abs(suite.probe_video(file).duration - 30) < .3
@@ -278,7 +318,7 @@ def recovery_case(visit, base, report, device, storage):
     for source in (storage / 'exports' / 'orders' / bought['id']).iterdir():
         (storage / 'exports' / 'orders' / preparing / source.name).write_bytes(source.read_bytes())
     change("UPDATE orders SET status='ready', ready_at=? WHERE id=?", datetime.now(UTC).isoformat(), preparing)
-    expect(save).to_have_count(2, timeout=15000)
+    expect(save).to_have_count(3, timeout=15000)
     # The session belongs to this browser and to these orders only.
     cookies = {c['name']: c for c in context.cookies()}
     cookie = cookies[limits.COOKIE]
@@ -290,9 +330,9 @@ def recovery_case(visit, base, report, device, storage):
     stranger.close()
     page.reload()
     page.get_by_role('button', name='Meus vídeos', exact=True).click()
-    expect(page.locator('.recovered')).to_have_count(2, timeout=15000)
+    expect(page.locator('.recovered')).to_have_count(3, timeout=15000)
     # The end of the two hours ends it here too.
-    change('UPDATE orders SET ready_at=? WHERE id IN (?,?)', (datetime.now(UTC) - timedelta(hours=2, seconds=1)).isoformat(), bought['id'], preparing)
+    change('UPDATE orders SET ready_at=?', (datetime.now(UTC) - timedelta(hours=2, seconds=1)).isoformat())
     page.reload()
     page.get_by_role('button', name='Meus vídeos', exact=True).click()
     expect(page.get_by_text('Nenhum vídeo disponível')).to_be_visible(timeout=15000)
@@ -308,6 +348,14 @@ def recovery_case(visit, base, report, device, storage):
     expect(page.get_by_text(EMPTY)).to_be_visible(timeout=15000)
     assert page.locator('.recovery').inner_text() == expired, 'Compra vencida e inexistente aparecem diferentes.'
     page.get_by_role('button', name='Usar outro e-mail').click()
+    # The right code, after its time.
+    life, limits.CODE_SECONDS = limits.CODE_SECONDS, 2
+    code = suite.ask_code(page, storage, 'tarde@example.com')
+    page.wait_for_timeout(2100)
+    suite.enter_code(page, code)
+    expect(page.get_by_text('Código incorreto ou vencido.')).to_be_visible()
+    limits.CODE_SECONDS = life
+    page.get_by_role('button', name='Trocar e-mail').click()
     # The provider is down: said on the page, and it can be tried again at once.
     mailbox.unlink(); mailbox.mkdir()
     page.get_by_label('E-mail usado no pagamento').fill('outra@example.com')
@@ -334,6 +382,7 @@ def main():
     args = parser.parse_args()
     args.report.mkdir(parents=True)
     os.environ['ARENA_INSTAGRAM_URL'] = INSTAGRAM
+    os.environ['ARENA_PRIVACY_CONTROLLER'] = 'Arena Exemplo'
     passed = []
     with tempfile.TemporaryDirectory(prefix='rejogada-recuperacao-') as tmp:
         storage = Path(tmp) / 'storage'

@@ -18,7 +18,7 @@ test('three short steps within twenty seconds, always inside the made-up minute'
 });
 test('site links appear only when they are really of the network',async()=>{
  const read=value=>siteConfig(async()=>Response.json(value));
- assert.deepEqual(await read({recovery:true,instagram:'https://www.instagram.com/perfil.exemplo/',tutorial_video:null}),{recovery:true,instagram:'https://www.instagram.com/perfil.exemplo/',tutorial_video:null});
+ assert.deepEqual(await read({recovery:true,controller:'Arena Exemplo',instagram:'https://www.instagram.com/perfil.exemplo/',tutorial_video:null}),{recovery:true,controller:'Arena Exemplo',instagram:'https://www.instagram.com/perfil.exemplo/',tutorial_video:null});
  assert.deepEqual(await read({recovery:1,instagram:'javascript:alert(1)',tutorial_video:'https://instagram.com.evil.example/x'}),NO_SITE);
  await assert.rejects(siteConfig(async()=>new Response(null,{status:500})));
 });
