@@ -1,0 +1,106 @@
+Rejogada
+Copyright (c) 2026-2027 Luiz Anselmo Medeiros Lima.
+Todos os direitos reservados. / All rights reserved.
+
+(English version below.)
+
+==============================================================================
+PORTUGUÊS
+==============================================================================
+
+1. Direitos reservados
+
+O código-fonte, a documentação, os textos, a identidade visual e os demais
+materiais próprios deste repositório ("Material") pertencem a Luiz Anselmo
+Medeiros Lima ("Titular"). Este repositório é público apenas para portfólio e
+demonstração técnica. Ele não é software livre nem de código aberto.
+
+2. Nenhuma autorização geral
+
+A disponibilização pública do Material não concede autorização geral, expressa
+ou implícita, para utilizá-lo, executá-lo, copiá-lo, modificá-lo, distribuí-lo,
+sublicenciá-lo, vendê-lo, oferecê-lo como serviço ou explorá-lo comercialmente,
+no todo ou em parte. Qualquer uso além do previsto no item 3 depende de
+autorização prévia e por escrito do Titular.
+
+3. O que continua permitido
+
+Este aviso não restringe:
+
+a) os direitos que os Termos de Serviço do GitHub dão aos usuários da
+   plataforma sobre repositórios públicos, como visualizar e fazer fork pelas
+   funcionalidades do próprio serviço. O fork não concede direitos adicionais
+   sobre o Material;
+b) os usos permitidos por lei sem autorização do titular, incluídas as
+   limitações e exceções aos direitos autorais aplicáveis.
+
+4. Componentes de terceiros
+
+Este aviso não se aplica a componentes de terceiros nem limita os direitos que
+as licenças deles concedem. Cada componente segue a própria licença, e os
+respectivos avisos de direitos autorais devem ser mantidos. Em especial:
+
+- Fonte Archivo, em recorte no arquivo frontend/src/fonts/archivo-rejogada.woff2
+  e usada no desenho do nome em frontend/src/icons.tsx:
+  Copyright 2020 The Archivo Project Authors, SIL Open Font License 1.1.
+  Texto integral em frontend/src/fonts/OFL.txt.
+- Dependências declaradas em pyproject.toml, uv.lock, frontend/package.json e
+  frontend/package-lock.json, e programas externos, como FFmpeg e MediaMTX: são
+  obtidos dos respectivos autores e seguem as licenças deles.
+
+Nomes e marcas de terceiros citados pertencem aos respectivos donos.
+
+5. Ausência de garantia
+
+O Material é apresentado no estado em que se encontra, sem garantias, na máxima
+extensão permitida pela lei aplicável.
+
+==============================================================================
+ENGLISH
+==============================================================================
+
+1. Rights reserved
+
+The source code, documentation, texts, visual identity and other original
+materials in this repository (the "Material") belong to Luiz Anselmo Medeiros
+Lima (the "Owner"). This repository is public solely as a portfolio and
+technical demonstration. It is neither free software nor open source software.
+
+2. No general permission
+
+Making the Material publicly available does not grant any general permission,
+express or implied, to use, run, copy, modify, distribute, sublicense, sell,
+offer as a service or commercially exploit it, in whole or in part. Any use
+beyond section 3 requires the Owner's prior written permission.
+
+3. What remains permitted
+
+This notice does not restrict:
+
+a) the rights that the GitHub Terms of Service give to users of the platform
+   over public repositories, such as viewing and forking through the
+   functionality of the service itself. A fork grants no additional rights over
+   the Material;
+b) uses permitted by law without the owner's authorization, including any
+   applicable copyright limitations and exceptions.
+
+4. Third-party components
+
+This notice does not apply to third-party components, nor does it limit the
+rights granted by their licenses. Each component remains under its own license,
+and its copyright notices must be kept. In particular:
+
+- Archivo typeface, as a subset in frontend/src/fonts/archivo-rejogada.woff2 and
+  used to draw the name in frontend/src/icons.tsx:
+  Copyright 2020 The Archivo Project Authors, SIL Open Font License 1.1.
+  Full text in frontend/src/fonts/OFL.txt.
+- Dependencies declared in pyproject.toml, uv.lock, frontend/package.json and
+  frontend/package-lock.json, and external programs such as FFmpeg and MediaMTX:
+  they are obtained from their respective authors under their own licenses.
+
+Third-party names and trademarks mentioned belong to their respective owners.
+
+5. No warranty
+
+The Material is provided "as is", without warranties, to the maximum extent
+permitted by applicable law.

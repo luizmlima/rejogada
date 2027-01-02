@@ -102,4 +102,6 @@ Keep production secrets outside the repository in `/etc/arena-replay/`, and neve
 
 ## License
 
-Not chosen yet. Until then, all rights are reserved: the code can be read here but not reused.
+Copyright © 2026–2027 Luiz Anselmo Medeiros Lima. All rights reserved.
+
+This repository is public as a portfolio and technical demonstration; it is not open source. Viewing and forking on GitHub follow its Terms of Service, but no general permission is given to use, modify, distribute, or commercially exploit the code. Third-party components keep their own licenses. See [LICENSE](LICENSE).

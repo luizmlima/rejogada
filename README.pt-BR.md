@@ -69,4 +69,6 @@ Segredos ficam em `/etc/arena-replay`, fora do Git; banco e mídia, em `storage/
 
 ## Licença
 
-Ainda não definida. Até lá, todos os direitos são reservados: o código pode ser lido aqui, mas não reutilizado.
+Copyright © 2026–2027 Luiz Anselmo Medeiros Lima. Todos os direitos reservados.
+
+Este repositório é público para portfólio e demonstração técnica; não é código aberto. Visualizar e fazer fork no GitHub seguem os termos da plataforma, mas não há autorização geral para usar, modificar, distribuir ou explorar comercialmente o código. Componentes de terceiros mantêm as próprias licenças. Veja [LICENSE](LICENSE).
