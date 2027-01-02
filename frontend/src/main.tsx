@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {windows,clock,conflictingRange,isFullHour,lengthSeconds,requestRanges,dayLabel,hourLabel} from './timeline.mjs';
+import {windows,clock,conflictingRange,isFullHour,lengthSeconds,requestRanges,dayLabel,hourLabel,grown,lastRecorded,nextLook} from './timeline.mjs';
 import './style.css';
 import Checkout from './Checkout';
 import ReplaySelection from './ReplaySelection';
@@ -57,6 +57,7 @@ function App(){
  const [cart,setCart]=useState<Range[]>([]),[cartNotice,setCartNotice]=useState(''),[cartRevision,setCartRevision]=useState(0);
  const [quoted,setQuoted]=useState<{key:string;value:Quote}|null>(null),[quoteError,setQuoteError]=useState(''),[quoteRetry,setQuoteRetry]=useState(0);
  const [selectionNotice,setSelectionNotice]=useState('');
+ const looked=useRef(0),recorded=useRef(0);
  const [libraryRequest,setLibraryRequest]=useState(0),[orderOpen,setOrderOpen]=useState(false),[libraryOpen,setLibraryOpen]=useState(false),[closeRequest,setCloseRequest]=useState(0);
  const [payment,setPayment]=useState<PaymentConfig|null>(null);
  // A single available recording leaves nothing to choose after a court QR code.
@@ -92,7 +93,7 @@ function App(){
  const shown=all.filter(w=>w.day===day);
  const selected=shown.find(w=>w.start===active);
  const duration=selected?(selected.end-selected.start)/1000:0;
- const selectionKey=selected?JSON.stringify([court,selected.start,selected.end,refresh]):'';
+ const selectionKey=selected?JSON.stringify([court,selected.start,refresh]):'';
  // Reset synchronously before mounting a new player: an effect would expose
  // the previous recording's range (or the empty state) to its first request.
  if(selection.key!==selectionKey)setSelection({key:selectionKey,range:null,cut:false});
@@ -129,9 +130,24 @@ function App(){
  useEffect(()=>{
   if(!court)return;
   const c=new AbortController();setLoading(true);setError('');setSegments([]);setDay('');setActive(null);
-  api<{segments:Segment[]}>(`/api/courts/${court}/recordings?compact=true`,undefined,c.signal).then(r=>{if(!c.signal.aborted)setSegments(r.segments);}).catch(e=>{if(!c.signal.aborted)setError(friendlyError(e,'recordings'));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});
+  api<{segments:Segment[]}>(`/api/courts/${court}/recordings?compact=true`,undefined,c.signal).then(r=>{if(!c.signal.aborted){looked.current=Date.now();setSegments(r.segments);}}).catch(e=>{if(!c.signal.aborted)setError(friendlyError(e,'recordings'));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});
   return()=>c.abort();
  },[court,refresh]);
+ // A match being recorded grows minute by minute, without touching the open cut. Only
+ // the list is asked for, and only while it is on screen or its newest hour is open.
+ recorded.current=lastRecorded(segments);
+ const following=!!court&&!loading&&!error&&!orderOpen&&step!=='pay'&&(wide||step==='find'||!!selected&&selected===all.at(-1));
+ useEffect(()=>{
+  if(!following)return;
+  const c=new AbortController();let timer=0;
+  const wait=()=>{clearTimeout(timer);const left=nextLook(recorded.current,looked.current);if(left!==null&&!document.hidden&&!c.signal.aborted)timer=window.setTimeout(look,left);};
+  function look(){
+   looked.current=Date.now();
+   api<{segments:Segment[]}>(`/api/courts/${court}/recordings?compact=true`,undefined,c.signal).then(r=>{if(!c.signal.aborted)setSegments(known=>grown(known,r.segments));}).catch(()=>{/* the list on screen stays valid; the next look tries again */}).finally(wait);
+  }
+  wait();document.addEventListener('visibilitychange',wait);
+  return()=>{c.abort();clearTimeout(timer);document.removeEventListener('visibilitychange',wait);};
+ },[following,court,refresh]);
  useEffect(()=>{if(days.length&&!days.includes(day))setDay(days[0]);},[days,day]);
  useEffect(()=>{if(!shown.some(w=>w.start===active))setActive(shown[0]?.start??null);},[day,all,active]);
  useEffect(()=>{if(!directLink||loading||!all.length)return;setDirectLink(false);if(all.length===1&&step==='find'&&!orderOpen)go('cut');},[directLink,loading,all,step,orderOpen,go]);
@@ -169,7 +185,7 @@ function App(){
   if(!play)setDraft(null);
   const local={start:(r.start-w.start)/1000,end:(r.end-w.start)/1000};
   if(w.start===selected?.start)show(local);
-  setDay(w.day);setActive(w.start);setSelection({key:JSON.stringify([court,w.start,w.end,refresh]),range:local,cut:true});setEdit(play?r:null);tick();
+  setDay(w.day);setActive(w.start);setSelection({key:JSON.stringify([court,w.start,refresh]),range:local,cut:true});setEdit(play?r:null);tick();
  }
  function removePlay(show:(range:Range)=>void){
   const next=cart.filter((_,i)=>i!==edited);
@@ -215,7 +231,7 @@ function App(){
       :<Notice onRetry={refreshRecordings} retryLabel="Atualizar gravações"><strong>Ainda não há gravações nesta quadra.</strong> Volte mais tarde ou escolha outra.</Notice>}
     </div>}
     {recordingState==='ready'&&selected&&(editing||openedKey===selectionKey)&&<section className="cutter" id="step-cut" tabIndex={-1} aria-label="Cortar jogada">
-     <ReplaySelection key={`${court}:${selected.start}:${selected.end}:${refresh}`} court={court} place={place} window={selected} visible={editing} range={{start:selectionStart,end:selectionEnd}} cart={others} cutting={cutting} onRange={r=>{if(edited>=0&&!edit)setEdit(cart[edited]);setSelection({key:selectionKey,range:r,cut:true});}} onMove={r=>{if(r.start===selectionStart&&r.end===selectionEnd)return;if(edited>=0){settle();setEdit(null);}setSelection({key:selectionKey,range:r,cut:cutting&&edited<0});}} onPlace={()=>go('find')} requestPreview={requestPreview} actions={(begin,show)=><div className="cutActions">
+     <ReplaySelection key={`${court}:${selected.start}:${refresh}`} court={court} place={place} window={selected} visible={editing} range={{start:selectionStart,end:selectionEnd}} cart={others} cutting={cutting} onRange={r=>{if(edited>=0&&!edit)setEdit(cart[edited]);setSelection({key:selectionKey,range:r,cut:true});}} onMove={r=>{if(r.start===selectionStart&&r.end===selectionEnd)return;if(edited>=0){settle();setEdit(null);}setSelection({key:selectionKey,range:r,cut:cutting&&edited<0});}} onPlace={()=>go('find')} requestPreview={requestPreview} actions={(begin,show)=><div className="cutActions">
       {mode==='replay'&&cart.length>0&&<PlayChips cart={cart} edited={edited} draft={cutting&&edited<0?candidate:draft} drafting={cutting&&edited<0} recordings={all} onPlay={r=>{if(r.start!==cart[edited]?.start)openCut(r,true,show);}} onDraft={()=>{if(draft)openCut(draft,false,show);}}/>}
       {conflict&&<p id="overlap-warning" className="error" role="alert">Este trecho repete a jogada de {clock(conflict.start)} a {clock(conflict.end)}. Mova o corte para outro momento.</p>}
       {!conflict&&change?.error&&<p className="error" role="alert">{change.error}</p>}

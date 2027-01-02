@@ -27,16 +27,19 @@ function eventDone(target:EventTarget,success:string,failure:string,signal:Abort
  target.addEventListener(success,ok,{once:true});target.addEventListener(failure,bad,{once:true});signal.addEventListener('abort',abort,{once:true});
 });}
 export default function ReplaySelection({court,window:recording,range,cart,place,visible,cutting,onPlace,onMove,onRange,actions,requestPreview}:Props){
- const duration=Math.floor((recording.end-recording.start)/1000);
+ // An hour being recorded grows while it is open, but never under a finger.
+ const [dragging,setDragging]=useState<Which|null>(null),[scrubbing,setScrubbing]=useState(false);
+ const length=useRef(0);if(!dragging&&!scrubbing)length.current=Math.floor((recording.end-recording.start)/1000);
+ const duration=length.current;
  const video=useRef<HTMLVideoElement>(null),owner=useRef(Symbol('editor'));
  const bounds=playbackBounds(range,cutting,duration);
  const rangeRef=useRef(bounds),cuttingRef=useRef(cutting),requestRef=useRef(requestPreview);rangeRef.current=bounds;cuttingRef.current=cutting;requestRef.current=requestPreview;
  const [position,setPosition]=useState(cutting?range.start:0),[playing,setPlaying]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[loadedRanges,setLoadedRanges]=useState<number[][]>([]);
- const [dragging,setDragging]=useState<Which|null>(null),[crowded,setCrowded]=useState(false),[opened,setOpened]=useState(false);
- const controls=useRef<{toggle:()=>void;pause:()=>void;hold:()=>void;edit:(r:Range,which:Which,final:boolean,late?:boolean)=>void;seek:(r:Range,n:number)=>void}>({toggle:()=>{},pause:()=>{},hold:()=>{},edit:()=>{},seek:()=>{}});
+ const [crowded,setCrowded]=useState(false),[opened,setOpened]=useState(false);
+ const controls=useRef<{toggle:()=>void;pause:()=>void;hold:()=>void;edit:(r:Range,which:Which,final:boolean,late?:boolean)=>void;seek:(r:Range,n:number)=>void;grow:(n:number)=>void}>({toggle:()=>{},pause:()=>{},hold:()=>{},edit:()=>{},seek:()=>{},grow:()=>{}});
  useEffect(()=>{
   const v=video.current!;
-  let disposed=false,active=false,restart=true,initial=true,position=cuttingRef.current?rangeRef.current.start:0,pending:AbortController|null=null;
+  let total=duration,disposed=false,active=false,restart=true,initial=true,position=cuttingRef.current?rangeRef.current.start:0,pending:AbortController|null=null;
   let source:MediaSource|null=null,buffer:SourceBuffer|null=null,mime='',url='',native=false,nativePage:Range|null=null;
   let frame=0,scheduled=false,loadMs=0,waitMs=0;
   // Moment a handle asked for, and the block being loaded.
@@ -70,11 +73,12 @@ export default function ReplaySelection({court,window:recording,range,cart,place
   async function append(data:Uint8Array<ArrayBuffer>,type:string,part:Range,signal:AbortSignal){
     // A player that stopped working, or that cannot change format, starts again.
     if(source&&(v.error||source.readyState!=='open'||mime!==type&&typeof buffer?.changeType!=='function'))resetBuffer();
-    if(!source){source=new MSE();const opened=eventDone(source,'sourceopen','sourceclose',signal);replaceUrl(URL.createObjectURL(source));await opened;if(signal.aborted)return;source.duration=duration;buffer=source.addSourceBuffer(type);mime=type;}
+    if(!source){source=new MSE();const opened=eventDone(source,'sourceopen','sourceclose',signal);replaceUrl(URL.createObjectURL(source));await opened;if(signal.aborted)return;source.duration=total;buffer=source.addSourceBuffer(type);mime=type;}
     if(!buffer||!source||source.readyState!=='open')throw new Error('Player indisponível.');
     if(buffer.updating)await eventDone(buffer,'updateend','error',signal);
     if(signal.aborted)return;
     if(mime!==type){buffer.changeType(type);mime=type;}
+    if(source.duration<part.end)source.duration=total;
     if(buffer.timestampOffset!==part.start)buffer.timestampOffset=part.start;
     const appended=eventDone(buffer,'updateend','error',signal);buffer.appendBuffer(data);await appended;
   }
@@ -107,7 +111,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     if(native&&active&&nativePage&&current<nativePage.end-.08&&current>=nativePage.start&&!restart)return;
     // Whole clock blocks for a handle: they are the ones already prepared and shared.
     // The same for a jump: clipped at the cut, it would be encoded for this visitor alone.
-    const next=handle!==null?(inMemory(handle)?null:seekBlock({start:0,end:duration},handle)):nextEditorBlock(initial?{start:0,end:duration}:bounds,current,loaded,active,initial,editorBufferTarget(loadMs,saveData(),waitMs));
+    const next=handle!==null?(inMemory(handle)?null:seekBlock({start:0,end:total},handle)):nextEditorBlock(initial?{start:0,end:total}:bounds,current,loaded,active,initial,editorBufferTarget(loadMs,saveData(),waitMs));
     if(!next){initial=false;return;}
     const part=wholeBlock(next,partial);
     const controller=new AbortController();pending=controller;receiving=false;loading=part;forHandle=handle!==null;
@@ -222,7 +226,14 @@ export default function ReplaySelection({court,window:recording,range,cart,place
     const now=performance.now();settled=now-lastJump<JUMP_SETTLE_MS?now+JUMP_SETTLE_MS:0;lastJump=now;
     clearTimeout(settling);if(settled)settling=window.setTimeout(()=>{settled=0;schedule();},JUMP_SETTLE_MS);else schedule();
   }
-  controls.current={toggle,pause,hold:()=>{if(active)pause();},edit,seek};
+  // The last block ended with the recording of that moment: what follows is asked as the
+  // whole block, already prepared for everyone, and not as a piece for this visitor.
+  function grow(next:number){
+    const last={start:blockStart(total),end:Math.min(next,blockStart(total)+30)};
+    if(next>total&&last.start<total)partial=[last,...partial.filter(p=>p.start!==last.start)].slice(0,8);
+    total=next;
+  }
+  controls.current={toggle,pause,hold:()=>{if(active)pause();},edit,seek,grow};
   const ended=()=>{if(!active)return;if(native&&nativePage){position=nativePage.end;if(position>=rangeRef.current.end-.04)stopAtEnd();else{restart=true;schedule();}}else stopAtEnd();};
   const mediaError=()=>{if(!disposed&&v.error)fail(new Error('Falha na reprodução.'));};
   const hidden=()=>{if(document.hidden)close();};
@@ -230,7 +241,8 @@ export default function ReplaySelection({court,window:recording,range,cart,place
   v.addEventListener('ended',ended);v.addEventListener('error',mediaError);document.addEventListener('visibilitychange',hidden);window.addEventListener('pagehide',pagehide);
   frame=requestAnimationFrame(loop);previewSession.claim(owner.current,close);schedule();
   return()=>{disposed=true;clearTimeout(settling);cancelAnimationFrame(frame);v.removeEventListener('ended',ended);v.removeEventListener('error',mediaError);document.removeEventListener('visibilitychange',hidden);window.removeEventListener('pagehide',pagehide);pending?.abort();releaseVideo(v);if(url)URL.revokeObjectURL(url);previewSession.release(owner.current);};
- },[court,recording.start,recording.end,duration]);
+ },[court,recording.start]);
+ useEffect(()=>{controls.current.grow(duration);},[duration]);
  // Leaving the cutting step pauses playback but keeps the loaded blocks.
  useEffect(()=>{if(!visible)controls.current.pause();},[visible]);
  // Desktop shortcuts. Form fields, buttons and sliders keep their own keys.
@@ -265,7 +277,7 @@ export default function ReplaySelection({court,window:recording,range,cart,place
   {error&&<p className="error" role="alert">{error} Toque em reproduzir para tentar novamente.</p>}
   <div className="editorTransport"><button type="button" className="editorPlay" aria-label={playing?'Pausar':'Reproduzir'} onClick={()=>controls.current.toggle()}><Icon name={playing?'pause':'play'}/></button><strong>{time(position)}</strong>
    {cutting?<div className="selectionSummary" aria-live="polite"><span><strong>{elapsed(range.end-range.start)}</strong><small>{time(range.start)} – {time(range.end)}</small></span><b>{money(editorPriceCents(range,range.end-range.start===3600))}</b></div>:<span className="rate">R$ 5 por minuto</span>}</div>
-  <EditorTimeline duration={duration} range={range} saved={saved} position={position} buffered={loadedRanges} visible={visible} cutting={cutting} time={time} onDragging={setDragging} onSeek={navigate} onDragStart={()=>controls.current.hold()} onRange={change} onRelease={(r,which,late)=>controls.current.edit(r,which,true,late)}
+  <EditorTimeline duration={duration} range={range} saved={saved} position={position} buffered={loadedRanges} visible={visible} cutting={cutting} time={time} onDragging={setDragging} onScrubbing={setScrubbing} onSeek={navigate} onDragStart={()=>controls.current.hold()} onRange={change} onRelease={(r,which,late)=>controls.current.edit(r,which,true,late)}
    pictures={(scroller,rail)=><Filmstrip court={court} start={recording.start/1000} duration={duration} ready={opened} scroller={scroller} rail={rail}/>}/>
   <p className="hint trimHint">{cutting?'Arraste as pontas para ajustar a jogada.':'Encontre o momento na barra e comece o recorte.'}<span className="keyHint">{cutting?<><kbd>I</kbd> início <kbd>O</kbd> fim <kbd>Espaço</kbd> reproduz</>:<><kbd>←</kbd><kbd>→</kbd> navegar <kbd>I</kbd> recortar <kbd>Espaço</kbd> reproduz</>}</span></p>
   <ExtraTime starts={error?[]:[recording.start+(cutting?range.start:position)*1000]}>{ageNotices(recording).map(text=><p className="hint ageNotice" key={text}>{text}</p>)}</ExtraTime>

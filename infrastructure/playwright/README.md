@@ -76,6 +76,11 @@ Cenários adicionais, com o mesmo isolamento e build prévio:
   mesmo recarregando, visitante novo é recusado; e servidor cheio (respostas
   simuladas): a página avisa, espera e abre sozinha.
   `--part aviso|virada|cheio` separa as partes.
+- `andamento.py --device celular|computador --part cresce|dedo|pausa|encerrada|virada --report <novo>`:
+  hora ainda em gravação. A lista e o editor crescem sem mexer no recorte, no
+  player ou na compra; nada muda sob o dedo; nenhuma consulta durante o pagamento
+  ou com a página escondida, nem periódica para gravação encerrada; câmera interrompida; hora completa só no fim. Cada
+  parte espera o intervalo real de consulta, cerca de um minuto e meio.
 
 Desempenho fica em `infrastructure/benchmarks/`; ver
 [docs/benchmarks](../../docs/benchmarks/README.md).

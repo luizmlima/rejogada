@@ -6,6 +6,8 @@
 
 Os textos estão em `backend/legal_texts/termos.md` e `backend/legal_texts/privacidade.md`. O site os mostra em `/termos` e `/privacidade`, sem JavaScript, e oferece uma cópia para salvar.
 
+Os Termos são uma página curta: preço, prazo de 2 horas, responsabilidade de baixar, recuperação por e-mail, atendimento e direitos do consumidor. A identificação do fornecedor tem um único lugar reservado, no fim, ainda vazio.
+
 Cada documento é identificado por um código calculado do próprio texto. Mudar uma vírgula gera outro documento: ninguém é dado como tendo aceito o que não leu. Textos já aceitos ficam no banco e continuam abrindo em `/termos/CODIGO`, mesmo depois de uma versão nova.
 
 ## Aceite
@@ -30,13 +32,14 @@ Cada documento é identificado por um código calculado do próprio texto. Mudar
 
 1. Preencha os trechos `[A PREENCHER]` e resolva os `[A REVISAR PELO ADVOGADO]` nos dois arquivos.
 2. Troque `versao` e mude `situacao: preliminar` para `situacao: definitivo`. O servidor não inicia com documento definitivo que ainda tenha `[A PREENCHER`.
-3. Ajuste `test_repository_documents_are_not_approved_by_accident`, que existe para essa troca não passar despercebida.
-4. Instale como qualquer atualização.
+3. Confirme que a recuperação por e-mail está ligada: os Termos a oferecem ([recuperacao-por-email.md](recuperacao-por-email.md)).
+4. Ajuste `test_repository_documents_are_not_approved_by_accident`, que existe para essa troca não passar despercebida.
+5. Instale como qualquer atualização.
 
 ## O que falta do responsável
 
 - Nome empresarial, CNPJ ou CPF, endereço e contato. O Decreto 7.962/2013 exige isso em local de destaque.
-- Revisão por advogado: arrependimento em vídeo digital já baixado, base legal da filmagem e da oferta pública dos trechos, imagem de menores e de terceiros, transferência internacional.
+- Revisão por advogado: se o texto curto basta (a versão longa, com desistência em 7 dias, uso da imagem e regras do site, está no histórico do Git, `2e9f0d9`), arrependimento em vídeo digital já baixado, base legal da filmagem e da oferta pública dos trechos, imagem de menores e de terceiros, transferência internacional.
 - Prazo de guarda de pedidos, aceites e atendimentos.
 - Aviso visível de filmagem nas quadras e regra para aulas e torneios infantis.
 - Quem responde ao atendimento e quem faz os reembolsos.

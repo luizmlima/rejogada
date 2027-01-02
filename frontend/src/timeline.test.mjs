@@ -27,3 +27,33 @@ test('older recordings get quiet notices, and the last two hours say when they l
   assert.match(at(46.5)[1],/sair do site às 20:00\./);
   assert.match(at(47.95)[1],/está saindo do site/);
 });
+
+import {grown,lastRecorded,nextLook} from './timeline.mjs';
+const H18=Date.parse('2026-11-29T18:00:00-03:00'),piece=(from,to)=>({start:new Date(H18+from*60000).toISOString(),end:new Date(H18+to*60000).toISOString()});
+test('an hour being recorded grows in place, and nothing new keeps the same list',()=>{
+ const known=[piece(0,15)];
+ assert.equal(grown(known,[piece(0,15)]),known);assert.equal(grown(known,[]),known);
+ const next=grown(known,[piece(0,16)]);assert.equal(windows(next).length,1);
+ assert.equal(windows(next)[0].start,windows(known)[0].start);assert.equal(lengthSeconds(windows(next)),960);
+});
+test('the oldest hour does not move while the 48-hour window does',()=>{
+ const known=[piece(-60,0),piece(5,15)],next=grown(known,[piece(-58,0),piece(5,16)]);
+ assert.deepEqual(windows(next).map(w=>[clock(w.start),clock(w.end)]),[['17:00:00','18:00:00'],['18:05:00','18:16:00']]);
+});
+test('a camera interruption stays a gap; the whole hour needs all of it and its end',()=>{
+ const cut=windows(grown([piece(0,15)],[piece(0,15),piece(18,60)]));
+ assert.equal(cut.length,2);assert.ok(!cut.some(isFullHour));
+ assert.ok(!windows([piece(0,59)]).some(isFullHour));
+ const turn=windows(grown([piece(0,59)],[piece(0,61)]));
+ assert.deepEqual(turn.map(w=>[w.hour,isFullHour(w)]),[['18:00',true],['19:00',false]]);
+});
+test('looks once a minute while recording, and never again and again at what has ended',()=>{
+ const now=H18,wait=(until,looked=now)=>nextLook(until,looked,now);
+ assert.equal(wait(now-20000),60000);assert.equal(wait(now-20000,now-45000),15000);
+ assert.equal(wait(now+3600000),60000); // a device clock that is behind
+ assert.equal(wait(now-9*60000),60000); // a camera coming back
+ assert.equal(wait(now-20000,now-90000),0); // back to the page after a while
+ assert.equal(wait(now-3600000),null);assert.equal(wait(0),null);assert.equal(wait(now-3600000,now-30000),null);
+ assert.equal(wait(now-3600000,now-90000),0);
+ assert.equal(lastRecorded([piece(0,15),piece(18,20)]),H18+20*60000);assert.equal(lastRecorded([]),0);
+});

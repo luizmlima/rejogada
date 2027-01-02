@@ -13,7 +13,8 @@ Use actual times from `list`. Repeat `--range START END` for multiple highlights
 all ranges must be on the same court. The catalog reads existing CSV manifests,
 ignores empty session directories and missing/empty segment files, and sorts by
 UTC. It rejects gaps, overlaps, malformed manifests and invalid timestamps.
-Dates in the session directory are not used to compute segment times; this
+The running site does read it while recording: only finalized rows count, see
+[partida-em-andamento.md](partida-em-andamento.md). Dates in the session directory are not used to compute segment times; this
 allows a session to cross midnight. CLI displays America/Fortaleza time.
 
 Important: absolute wall-clock times are estimates (session creation UTC plus

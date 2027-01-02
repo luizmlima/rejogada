@@ -19,7 +19,8 @@ export default memo(function Filmstrip({court,start,duration,ready,scroller,rail
    if(!track!.clientWidth||document.hidden)return;
    const px=track!.clientWidth/duration,from=(el!.scrollLeft-track!.offsetLeft)/px;setScale(px);
    const units=unitsBetween(start+Math.max(0,from),start+Math.min(duration,from+el!.clientWidth/px)),paths=units.map(u=>stripPath(court,u,end));
-   const show=()=>setShown(units.flatMap((unit,i)=>{const url=strips.peek(paths[i]);return url?[{unit,url}]:[];}));
+   // A growing unit keeps its picture until the longer one arrives.
+   const show=()=>setShown(before=>units.flatMap((unit,i)=>{const url=strips.peek(paths[i])??before.find(s=>s.unit===unit)?.url;return url?[{unit,url}]:[];}));
    show();
    // A picture on its way is small and already paid for: let it finish and stay.
    await active;

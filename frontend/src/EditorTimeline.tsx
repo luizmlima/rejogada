@@ -3,9 +3,9 @@ import type {PointerEvent,KeyboardEvent} from 'react';
 import {trimMarker} from './selection.mjs';
 import {tick} from './steps';
 type Range={start:number;end:number};
-type Props={duration:number;range:Range;saved:Range[];position:number;buffered:number[][];onSeek:(n:number)=>void;visible:boolean;cutting:boolean;onDragging:(which:'start'|'end'|null)=>void;time:(n:number)=>string;onRange:(r:Range,which:'start'|'end')=>void;onRelease:(r:Range,which:'start'|'end',late?:boolean)=>void;onDragStart:()=>void;pictures:(scroller:RefObject<HTMLDivElement|null>,rail:RefObject<HTMLDivElement|null>)=>ReactNode};
+type Props={duration:number;range:Range;saved:Range[];position:number;buffered:number[][];onSeek:(n:number)=>void;visible:boolean;cutting:boolean;onDragging:(which:'start'|'end'|null)=>void;onScrubbing?:(on:boolean)=>void;time:(n:number)=>string;onRange:(r:Range,which:'start'|'end')=>void;onRelease:(r:Range,which:'start'|'end',late?:boolean)=>void;onDragStart:()=>void;pictures:(scroller:RefObject<HTMLDivElement|null>,rail:RefObject<HTMLDivElement|null>)=>ReactNode};
 const KEY_SETTLE_MS=300;
-export default function EditorTimeline({duration,range,saved,position,buffered,onSeek,time,onRange,onRelease,onDragStart,onDragging,visible,cutting,pictures}:Props){
+export default function EditorTimeline({duration,range,saved,position,buffered,onSeek,time,onRange,onRelease,onDragStart,onDragging,onScrubbing,visible,cutting,pictures}:Props){
  const scroller=useRef<HTMLDivElement>(null),rail=useRef<HTMLDivElement>(null);
  const scrubbing=useRef(false),seekValue=useRef(position);
  const [scrub,setScrub]=useState<number|null>(null);
@@ -28,7 +28,8 @@ export default function EditorTimeline({duration,range,saved,position,buffered,o
  useEffect(()=>()=>clearTimeout(settling.current),[]);
  function settle(){clearTimeout(settling.current);const k=keyed.current;if(!k)return;keyed.current=null;onRelease(k.range,k.which,true);}
  useEffect(()=>{const el=scroller.current, track=rail.current;if(!el||!track||drag.current)return;// Hidden steps lose their scroll offset, so this also runs when shown again.
-  const x=track.offsetLeft+track.clientWidth*range.start/duration;if(x<el.scrollLeft+20||x>el.scrollLeft+el.clientWidth-60)el.scrollLeft=Math.max(0,x-60);},[range.start,duration,visible,cutting]);
+  // Not when the recording grows: the visitor stays where they are looking.
+  const x=track.offsetLeft+track.clientWidth*range.start/duration;if(x<el.scrollLeft+20||x>el.scrollLeft+el.clientWidth-60)el.scrollLeft=Math.max(0,x-60);},[range.start,visible,cutting]);
  // Continuous playback and jumps keep the playhead in view, but never pull the
  // strip back while the visitor is looking at another part of it.
  const lastPosition=useRef(position);
@@ -45,6 +46,6 @@ export default function EditorTimeline({duration,range,saved,position,buffered,o
    <div className="editorTicks" aria-hidden="true">{ticks.map(n=><span key={n} style={{left:`${pct(n)}%`}}>{time(n)}</span>)}</div>
   </div></div></div>
   <div className="editorOverview"><small>{minutes(0)}</small><div className="editorOverviewBar"><div className="editorOverviewTrack" aria-hidden="true">{buffered.map(([a,b],i)=><span key={i} className="editorLoaded" style={{left:`${pct(a)}%`,width:`${pct(b-a)}%`}}/>)}{saved.filter(r=>r.end>0&&r.start<duration).map((r,i)=><span className="editorOverviewSaved" key={i} style={{left:`${pct(Math.max(0,r.start))}%`,width:`${pct(Math.min(duration,r.end)-Math.max(0,r.start))}%`}}/>)}{cutting&&<span className="editorOverviewSelection" style={{left:`${pct(range.start)}%`,width:`${pct(range.end-range.start)}%`}}/>}</div><span className="editorOverviewHead" aria-hidden="true" style={{left:`${pct(scrub??position)}%`}}>{scrub!==null&&<b>{time(scrub)}</b>}</span>
-   <input type="range" aria-label="Buscar horário na gravação" min={0} max={duration} step={1} value={scrub??position} onPointerDown={e=>{scrubbing.current=true;seekValue.current=Number(e.currentTarget.value);setScrub(seekValue.current);onDragStart();e.currentTarget.setPointerCapture(e.pointerId);}} onChange={e=>{const n=Number(e.target.value);seekValue.current=n;if(scrubbing.current)setScrub(n);else onSeek(n);}} onPointerUp={()=>{if(scrubbing.current){scrubbing.current=false;setScrub(null);onSeek(seekValue.current);}}} onPointerCancel={()=>{scrubbing.current=false;setScrub(null);}}/></div><small>{minutes(duration)}</small></div>
+   <input type="range" aria-label="Buscar horário na gravação" min={0} max={duration} step={1} value={scrub??position} onPointerDown={e=>{scrubbing.current=true;onScrubbing?.(true);seekValue.current=Number(e.currentTarget.value);setScrub(seekValue.current);onDragStart();e.currentTarget.setPointerCapture(e.pointerId);}} onChange={e=>{const n=Number(e.target.value);seekValue.current=n;if(scrubbing.current)setScrub(n);else onSeek(n);}} onPointerUp={()=>{if(scrubbing.current){scrubbing.current=false;onScrubbing?.(false);setScrub(null);onSeek(seekValue.current);}}} onPointerCancel={()=>{scrubbing.current=false;onScrubbing?.(false);setScrub(null);}}/></div><small>{minutes(duration)}</small></div>
  </div>;
 }

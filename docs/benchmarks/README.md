@@ -44,6 +44,7 @@ O resultado é `relatorio-final.md`, dentro do `.tar.gz` indicado no fim.
 | [fisico-condensado-2026-12-31](fisico-condensado-2026-12-31/README.md) | comparativo-lyuHb0Wa | 4, 8 e 16 pessoas no servidor físico; metas não atingidas com 16 e a análise das causas |
 | [fisico-ampliado-2026-12-31](fisico-ampliado-2026-12-31/README.md) | comparativo-qRm1E3Zg | Bateria ampliada: base das decisões atuais |
 | [fisico-final-2027-01-01](fisico-final-2027-01-01/README.md) | medicao-ZBaDeu9N | Validação final de `a1faca1` contra `0296e77` |
+| [andamento-2027-01-02](andamento-2027-01-02/resultados.json) | medido em nuvem | Custo de acompanhar uma partida em gravação, 1 a 20 clientes; preliminar ([leitura](../partida-em-andamento.md#consumo-antes-e-depois)) |
 
 `cache-r2.json`: 34 verificações com R2 real e relógio injetado. `playwright-r2/`: resultados funcionais da rodada equilibrada, sem capturas nem logs de rede.
 

@@ -31,6 +31,8 @@ No navegador, cada pessoa tem no máximo um bloco e uma tira de miniaturas em an
 
 ## Requisições por operação
 
+Além da tabela, a página consulta a lista cerca de uma vez por minuto enquanto uma partida está sendo gravada ([partida-em-andamento.md](partida-em-andamento.md)).
+
 Medido até o commit `61915a3`. Depois dele, a alça fora do trecho carregado só pede vídeo ao ser solta, e saltos seguidos em menos de 0,3 s pedem apenas o último ponto; a contagem não foi refeita.
 
 Um visitante com celular emulado, servidor sem nada preparado (roteiro em `infrastructure/historico/requisicoes.py`). Entre parênteses, a referência `12f6a5e` quando difere.

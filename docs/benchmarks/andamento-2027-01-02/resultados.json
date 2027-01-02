@@ -1,0 +1,227 @@
+[
+ {
+  "clientes": 1,
+  "modo": "antes",
+  "segundos": 130,
+  "cpu_servidor_s": 6.14,
+  "cpu_servidor_e_ffmpeg_s": 101.72,
+  "cpu_gravacao_s": 2.76,
+  "memoria_max_mib": 75.1,
+  "listas": 1,
+  "listas_bytes": 146,
+  "video_bytes": 9606713,
+  "previas_disco_bytes": 33700042,
+  "r2_envios": 21,
+  "codificacoes": 22,
+  "lista_ms_mediana": 90.3,
+  "lista_ms_max": 90.3,
+  "atraso_fim_do_minuto_s": null,
+  "falhas": [],
+  "gravacao_segundos": {
+   "court01": 240.0,
+   "court02": 240.0,
+   "court03": 240.0,
+   "court04": 240.0
+  },
+  "cameras_ativas": 4
+ },
+ {
+  "clientes": 1,
+  "modo": "depois",
+  "segundos": 130,
+  "cpu_servidor_s": 5.77,
+  "cpu_servidor_e_ffmpeg_s": 104.74,
+  "cpu_gravacao_s": 2.74,
+  "memoria_max_mib": 75.2,
+  "listas": 3,
+  "listas_bytes": 438,
+  "video_bytes": 9625538,
+  "previas_disco_bytes": 33749974,
+  "r2_envios": 21,
+  "codificacoes": 22,
+  "lista_ms_mediana": 79.8,
+  "lista_ms_max": 150.8,
+  "atraso_fim_do_minuto_s": {
+   "mediana": 0.7,
+   "max": 0.7
+  },
+  "falhas": [],
+  "gravacao_segundos": {
+   "court01": 240.0,
+   "court02": 240.0,
+   "court03": 240.0,
+   "court04": 240.0
+  },
+  "cameras_ativas": 4
+ },
+ {
+  "clientes": 5,
+  "modo": "antes",
+  "segundos": 130,
+  "cpu_servidor_s": 8.41,
+  "cpu_servidor_e_ffmpeg_s": 105.75,
+  "cpu_gravacao_s": 2.71,
+  "memoria_max_mib": 86.7,
+  "listas": 5,
+  "listas_bytes": 730,
+  "video_bytes": 44228997,
+  "previas_disco_bytes": 34247316,
+  "r2_envios": 21,
+  "codificacoes": 22,
+  "lista_ms_mediana": 77.4,
+  "lista_ms_max": 88.5,
+  "atraso_fim_do_minuto_s": null,
+  "falhas": [],
+  "gravacao_segundos": {
+   "court01": 240.0,
+   "court02": 240.0,
+   "court03": 240.0,
+   "court04": 240.0
+  },
+  "cameras_ativas": 4
+ },
+ {
+  "clientes": 5,
+  "modo": "depois",
+  "segundos": 130,
+  "cpu_servidor_s": 8.73,
+  "cpu_servidor_e_ffmpeg_s": 106.88,
+  "cpu_gravacao_s": 2.8,
+  "memoria_max_mib": 84.2,
+  "listas": 15,
+  "listas_bytes": 2190,
+  "video_bytes": 44223900,
+  "previas_disco_bytes": 33712268,
+  "r2_envios": 21,
+  "codificacoes": 22,
+  "lista_ms_mediana": 80.6,
+  "lista_ms_max": 141.4,
+  "atraso_fim_do_minuto_s": {
+   "mediana": 8.3,
+   "max": 8.6
+  },
+  "falhas": [],
+  "gravacao_segundos": {
+   "court01": 240.0,
+   "court02": 240.0,
+   "court03": 240.0,
+   "court04": 240.0
+  },
+  "cameras_ativas": 4
+ },
+ {
+  "clientes": 10,
+  "modo": "antes",
+  "segundos": 130,
+  "cpu_servidor_s": 10.42,
+  "cpu_servidor_e_ffmpeg_s": 108.72,
+  "cpu_gravacao_s": 2.66,
+  "memoria_max_mib": 90.7,
+  "listas": 10,
+  "listas_bytes": 1460,
+  "video_bytes": 86638436,
+  "previas_disco_bytes": 33750111,
+  "r2_envios": 21,
+  "codificacoes": 22,
+  "lista_ms_mediana": 80.4,
+  "lista_ms_max": 147.2,
+  "atraso_fim_do_minuto_s": null,
+  "falhas": [],
+  "gravacao_segundos": {
+   "court01": 240.0,
+   "court02": 240.0,
+   "court03": 240.0,
+   "court04": 240.0
+  },
+  "cameras_ativas": 4
+ },
+ {
+  "clientes": 10,
+  "modo": "depois",
+  "segundos": 130,
+  "cpu_servidor_s": 10.88,
+  "cpu_servidor_e_ffmpeg_s": 109.96,
+  "cpu_gravacao_s": 2.77,
+  "memoria_max_mib": 93.3,
+  "listas": 30,
+  "listas_bytes": 4380,
+  "video_bytes": 86653250,
+  "previas_disco_bytes": 33490791,
+  "r2_envios": 21,
+  "codificacoes": 22,
+  "lista_ms_mediana": 72.9,
+  "lista_ms_max": 119.7,
+  "atraso_fim_do_minuto_s": {
+   "mediana": 8.1,
+   "max": 8.5
+  },
+  "falhas": [],
+  "gravacao_segundos": {
+   "court01": 240.0,
+   "court02": 240.0,
+   "court03": 240.0,
+   "court04": 240.0
+  },
+  "cameras_ativas": 4
+ },
+ {
+  "clientes": 20,
+  "modo": "antes",
+  "segundos": 130,
+  "cpu_servidor_s": 14.33,
+  "cpu_servidor_e_ffmpeg_s": 116.04,
+  "cpu_gravacao_s": 2.79,
+  "memoria_max_mib": 104.0,
+  "listas": 20,
+  "listas_bytes": 2920,
+  "video_bytes": 167330301,
+  "previas_disco_bytes": 34863310,
+  "r2_envios": 22,
+  "codificacoes": 23,
+  "lista_ms_mediana": 79.1,
+  "lista_ms_max": 155.7,
+  "atraso_fim_do_minuto_s": null,
+  "falhas": [
+   "video HTTP Error 503: Service Unavailable",
+   "video HTTP Error 503: Service Unavailable"
+  ],
+  "gravacao_segundos": {
+   "court01": 240.0,
+   "court02": 240.0,
+   "court03": 240.0,
+   "court04": 240.0
+  },
+  "cameras_ativas": 4
+ },
+ {
+  "clientes": 20,
+  "modo": "depois",
+  "segundos": 130,
+  "cpu_servidor_s": 15.58,
+  "cpu_servidor_e_ffmpeg_s": 118.39,
+  "cpu_gravacao_s": 2.89,
+  "memoria_max_mib": 106.5,
+  "listas": 60,
+  "listas_bytes": 8760,
+  "video_bytes": 169454261,
+  "previas_disco_bytes": 35158484,
+  "r2_envios": 22,
+  "codificacoes": 23,
+  "lista_ms_mediana": 74.3,
+  "lista_ms_max": 556.0,
+  "atraso_fim_do_minuto_s": {
+   "mediana": 8.4,
+   "max": 8.6
+  },
+  "falhas": [
+   "video HTTP Error 503: Service Unavailable"
+  ],
+  "gravacao_segundos": {
+   "court01": 240.0,
+   "court02": 240.0,
+   "court03": 240.0,
+   "court04": 240.0
+  },
+  "cameras_ativas": 4
+ }
+]
