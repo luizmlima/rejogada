@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 
+from backend import support
 from backend.orders import OrderStore, effective_status
 from backend.media_delivery import read_metrics
 from backend.pix_sandbox import ALERTS
@@ -194,6 +195,7 @@ def snapshot(storage: Path, store: OrderStore, limit: int, now: datetime | None 
                           'FROM orders ORDER BY created_at DESC, id DESC LIMIT ?', (limit,)).fetchall()
         unsettled = attention(db, now)
         provider = provider_alert(db)
+        requests = support.waiting(db)
         # Created only when the API runs with production Pix credentials.
         live_ledger = has_table(db, 'pix_live')
         orders = []
@@ -221,7 +223,7 @@ def snapshot(storage: Path, store: OrderStore, limit: int, now: datetime | None 
     return {'as_of': local.isoformat(), 'orders': orders, 'counts': counts,
             'simulated_paid_cents': paid_cents, 'live_paid_cents': live_cents,
             'refunds': {'test_refunded_cents': refunds['cents'], 'live_refunded_cents': refunds['live'], 'pending_review': refunds['pending']},
-            'attention': unsettled, 'payment_provider': provider, 'payment_environment': 'production' if live_ledger else 'test',
+            'attention': unsettled, 'support': requests, 'payment_provider': provider, 'payment_environment': 'production' if live_ledger else 'test',
             'media': read_metrics(storage, now.timestamp()),
             'disk': {'total_bytes': disk.total, 'used_bytes': disk.used, 'free_bytes': disk.free},
             'cameras': cameras, 'last_maintenance': last_maintenance, 'backup': backup_status(storage),

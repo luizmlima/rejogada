@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+from aceite import ACCEPTED
 import pytest
 from fastapi.testclient import TestClient
 
@@ -82,7 +83,7 @@ def test_expired_order_api_cannot_pay_or_download(tmp_path):
     with TestClient(create_app(tmp_path,test_payments=True)) as client:
         order=client.get(url,headers=headers).json()
         assert order['status']=='expired' and order['download_expires_at'] is None
-        assert client.post(url+'/simulate-payment',headers=headers).json()['status']=='expired'
+        assert client.post(url+'/simulate-payment',headers=headers, json=ACCEPTED).json()['status']=='expired'
         assert client.get(url+'/files',headers=headers).status_code==410
         assert store.claim() is None
         assert client.get(url,headers={'X-Order-Token':str(uuid4())}).status_code==404

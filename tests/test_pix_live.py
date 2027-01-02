@@ -7,6 +7,7 @@ import hmac
 import time
 from uuid import UUID, uuid4
 
+from aceite import accepted, approved
 import pytest
 from fastapi.testclient import TestClient
 from backend.main import create_app
@@ -213,11 +214,11 @@ def test_live_webhook_is_hmac_and_get_only(order,tmp_path,monkeypatch):
     provider=Fake(str(oid),accept_new=True)
     monkeypatch.setattr('backend.main.worker',lambda storage,store,stop,*args:stop.wait())
     monkeypatch.setattr('backend.pix_live.LivePixService.loop',lambda self,storage,stop:stop.wait())
-    path='/api/orders/'+str(oid);headers={'X-Order-Token':str(token)}
-    with TestClient(create_app(tmp_path,test_payments=False,public_mode=False,pix_provider=provider,pix_webhook_secret=SECRET)) as client:
-        assert client.get('/api/checkout/config').json()=={'test_payments':False,'pix_production':True,'pix_accept_new':True,'pix_max_cents':250}
+    path='/api/orders/'+str(oid);headers={'X-Order-Token':str(token)};legal=approved()
+    with TestClient(create_app(tmp_path,test_payments=False,public_mode=False,pix_provider=provider,pix_webhook_secret=SECRET,legal=legal)) as client:
+        assert client.get('/api/checkout/config').json()=={'test_payments':False,'pix_production':True,'pix_accept_new':True,'pix_max_cents':250,'documents':legal.current()}
         assert client.post(path+'/pix',json={'email':EMAIL,'price_cents':1},headers=headers).status_code==422
-        assert client.post(path+'/pix',json={'email':EMAIL},headers=headers).status_code==200
+        assert client.post(path+'/pix',json={'email':EMAIL,'accepted':accepted(legal)},headers=headers).status_code==200
         assert client.post(path+'/simulate-payment',headers=headers).status_code==404
         assert client.get(path+'/files',headers=headers).status_code!=200
         endpoint='/api/pix/webhook?data.id='+OID+'&type=order'

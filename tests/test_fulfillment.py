@@ -4,6 +4,8 @@ import subprocess
 import time
 
 from fastapi.testclient import TestClient
+from aceite import ACCEPTED
+from backend.legal import Legal
 from backend.main import create_app
 from backend.orders import OrderStore
 from backend.fulfillment import Tickets
@@ -31,9 +33,9 @@ def test_real_export_and_protected_download(tmp_path, monkeypatch):
         url,headers=create(client)
         wrong={'X-Order-Token':str(uuid4())}
         assert client.get(url+'/files',headers=headers).status_code==409
-        assert client.post(url+'/simulate-payment',headers=wrong).status_code==404
-        assert client.post(url+'/simulate-payment',headers=headers).status_code==200
-        assert client.post(url+'/simulate-payment',headers=headers).status_code==200
+        assert client.post(url+'/simulate-payment',headers=wrong, json=ACCEPTED).status_code==404
+        assert client.post(url+'/simulate-payment',headers=headers, json=ACCEPTED).status_code==200
+        assert client.post(url+'/simulate-payment',headers=headers, json=ACCEPTED).status_code==200
         deadline=time.monotonic()+20
         while time.monotonic()<deadline:
             state=client.get(url,headers=headers).json()['status']
@@ -54,7 +56,7 @@ def test_real_export_and_protected_download(tmp_path, monkeypatch):
             assert abs(probe_video(dest).duration-(4 if f['name']=='melhores-momentos.mp4' else 2))<.15
             assert client.get(f['url']+'x').status_code==404
             assert client.get(f['url'].split('?')[0]+'?expires=1&signature=x').status_code==404
-        assert client.post(url+'/simulate-payment',headers=headers).json()['status']=='ready'
+        assert client.post(url+'/simulate-payment',headers=headers, json=ACCEPTED).json()['status']=='ready'
 
 
 def test_disabled_by_default(tmp_path, monkeypatch):
@@ -62,8 +64,8 @@ def test_disabled_by_default(tmp_path, monkeypatch):
     monkeypatch.setattr('backend.main.load_catalog',lambda root,court:[Segment(tmp_path/'a.ts',BASE,BASE+timedelta(seconds=8))])
     with TestClient(create_app(tmp_path)) as client:
         url,headers=create(client)
-        assert client.get('/api/checkout/config').json()=={'test_payments':False}
-        assert client.post(url+'/simulate-payment',headers=headers).status_code==404
+        assert client.get('/api/checkout/config').json() == {'test_payments': False, 'documents': Legal().current()}
+        assert client.post(url+'/simulate-payment',headers=headers, json=ACCEPTED).status_code==404
         assert client.get(url,headers=headers).json()['status']=='pending_payment'
 
 
@@ -73,7 +75,7 @@ def test_worker_failure_never_releases_files(tmp_path, monkeypatch):
     monkeypatch.setattr('backend.fulfillment.fulfill',fail)
     with TestClient(create_app(tmp_path,test_payments=True)) as client:
         url,headers=create(client)
-        client.post(url+'/simulate-payment',headers=headers)
+        client.post(url+'/simulate-payment',headers=headers, json=ACCEPTED)
         for _ in range(100):
             state=client.get(url,headers=headers).json()['status']
             if state=='failed':break

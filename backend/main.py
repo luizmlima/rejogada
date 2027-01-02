@@ -21,7 +21,7 @@ from backend.pix_webhook import valid_signature
 from backend.pix_live import MercadoPagoProduction, LivePixService
 from backend.orders import OrderCapacity, OrderConflict, OrderStore
 from backend.pix_sandbox import PixService, PixError, require_sandbox, MARKER, AMOUNT_CENTS
-from backend.public_security import (PublicGuard, private_file, safe_validation_error,
+from backend.public_security import (PublicGuard, client_identity, private_file, safe_validation_error,
                                      preview_budget, preview_capacity, ABANDONED, BUSY_DETAIL, READY_ONLY, OrderQuota, PREVIEW_LINK_SECONDS, PREVIEW_TTL_SECONDS)
 from backend.edit_pass import EditPasses, GRACE_SECONDS, HEADER as EDIT_PASS
 from backend.filmstrips import FILMSTRIP_SECONDS, Filmstrips
@@ -41,6 +41,7 @@ from backend.order_upload import upload_loop
 from backend.mailer import make_mailer
 from backend.recovery import COOKIE, SESSION_SECONDS, Recovery, Refused
 from backend.site import public_links
+from backend import legal as legal_texts, support
 from recorder.catalog import CatalogError, load_catalog, select_range, utc
 from recorder.continuous import ARENA_ZONE, COURTS
 from video_worker import ClipRange, generate_preview
@@ -77,14 +78,35 @@ class OrderRequest(QuoteRequest):
     quality: Literal['original', 'social'] = 'original'
 
 
-class PixRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class Accepted(BaseModel):
+    """The very documents shown beside the box the customer ticked."""
+    model_config = ConfigDict(extra='forbid')
+    termos: str = Field(max_length=64)
+    privacidade: str = Field(max_length=64)
+
+
+class CodeRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
     email: str = Field(max_length=254)
 
 
-class SimulatedPayment(BaseModel):
-    model_config = ConfigDict(extra='forbid')
+class PixRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     email: str | None = Field(None, max_length=254)
+    accepted: Accepted | None = None
+
+
+class SupportRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    key: UUID4
+    kind: Literal['cancelamento', 'reclamacao', 'duvida', 'privacidade']
+    message: str = Field(min_length=1, max_length=support.MAX_MESSAGE)
+    order_id: UUID | None = None
+
+
+class SupportCheck(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    protocol: str = Field(min_length=12, max_length=20)
 
 
 class RecoveryCheck(BaseModel):
@@ -97,7 +119,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                public_mode: bool | None = None, pix_provider=None, pix_webhook_secret: str | None = None,
                recording_window_hours: int | None = None,
                trust_cloudflare: bool = False, catalog_cache_seconds: float = 0,
-               expose_docs: bool = True, cloud=None, mailer=None) -> FastAPI:
+               expose_docs: bool = True, cloud=None, mailer=None, legal=None) -> FastAPI:
     storage = Path(storage).resolve()
     enabled = os.getenv('ARENA_TEST_PAYMENTS') == '1' if test_payments is None else test_payments
     public_mode = os.getenv('ARENA_PUBLIC_MODE') == '1' if public_mode is None else public_mode
@@ -124,6 +146,8 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         raise ValueError("R2 requires the bounded 48-hour pilot")
     recovery = Recovery(storage, mailer if mailer is not None else make_mailer(storage, live=pix_live))
     links = public_links()
+    legal = legal if legal is not None else legal_texts.Legal()
+    desk = support.Desk()
     speculative = None
     speculate_enabled = fulfill_enabled and os.getenv("ARENA_SPECULATIVE_EXPORT", "0") == "1"
     pix = None
@@ -184,6 +208,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
                 store = order_store()
                 if pix_enabled:
                     pix = (LivePixService if pix_live else PixService)(store, pix_provider)
+                    pix.needs_terms = True
                     pix.recover()
                 if fulfill_enabled:
                     store.recover_interrupted()
@@ -418,6 +443,23 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         except OrderConflict as exc:
             raise HTTPException(409, str(exc)) from None
 
+    def with_terms(order):
+        """What was accepted in this purchase, for the customer to read and keep."""
+        with order_store().connection() as db:
+            accepted = legal_texts.acceptance(db, order['id'])
+        return order | ({'acceptance': accepted} if accepted else {})
+
+    def purchase(payment):
+        """Runs inside the transaction that starts a payment: no acceptance, no charge."""
+        accept = legal.binder(payment.accepted.model_dump() if payment and payment.accepted else None, real=pix_live)
+        contact = recovery.binder(payment.email) if payment and payment.email else None
+
+        def bind(db, identifier):
+            accept(db, identifier)
+            if contact is not None:
+                contact(db, identifier)
+        return bind
+
     @app.post('/api/orders/recover')
     def recover_order(x_order_token: UUID4 = Header()):
         order = order_store().recover(x_order_token)
@@ -425,7 +467,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             raise HTTPException(404, 'Order not found')
         if pix is not None:
             order['pix'] = pix.public(order['id'])
-        return order
+        return with_terms(order)
 
     @app.get('/api/orders/{identifier}')
     def get_order(identifier: UUID, x_order_token: UUID4 = Header()):
@@ -434,21 +476,23 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
             raise HTTPException(404, 'Order not found')
         if pix is not None:
             order['pix'] = pix.public(str(identifier))
-        return order
+        return with_terms(order)
 
     @app.get('/api/checkout/config')
     def checkout_config():
         if pix_live:
-            return {'test_payments': False, 'pix_production': True, 'pix_accept_new': pix_provider.accept_new, 'pix_max_cents': pix_provider.max_cents}
-        return {'test_payments': enabled} | ({'pix_sandbox': True, 'pix_fixture_cents': AMOUNT_CENTS} if pix_enabled else {})
+            return {'test_payments': False, 'pix_production': True, 'pix_accept_new': pix_provider.accept_new and not legal.draft,
+                    'pix_max_cents': pix_provider.max_cents, 'documents': legal.current()}
+        return {'test_payments': enabled, 'documents': legal.current()} | ({'pix_sandbox': True, 'pix_fixture_cents': AMOUNT_CENTS} if pix_enabled else {})
 
     @app.post('/api/orders/{identifier}/pix')
     def start_pix(identifier: UUID, x_order_token: UUID4 = Header(), payment: PixRequest | None = None):
         if pix is None:
             raise HTTPException(404, 'Pix disabled')
         try:
-            order = pix.start(identifier, x_order_token, payment.email if payment else None,
-                              recovery.binder(payment.email) if payment else None)
+            order = pix.start(identifier, x_order_token, payment.email if payment else None, purchase(payment))
+        except legal_texts.TermsRequired as exc:
+            raise HTTPException(428, str(exc)) from None
         except PixError as exc:
             raise HTTPException(409, str(exc)) from None
         if order is None:
@@ -456,7 +500,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         intent = pix.public(str(identifier))
         if speculate_enabled and speculative is not None and intent and intent['state'] == 'pending' and (intent['qr_code'] or intent['qr_code_base64']):
             speculative.schedule(order)
-        return order | {'pix': intent}
+        return with_terms(order) | {'pix': intent}
 
     @app.post('/api/pix/webhook')
     def pix_webhook(request: Request):
@@ -476,16 +520,18 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         return {'received': True}
 
     @app.post('/api/orders/{identifier}/simulate-payment')
-    def simulate_payment(identifier: UUID, x_order_token: UUID4 = Header(), payment: SimulatedPayment | None = None):
+    def simulate_payment(identifier: UUID, x_order_token: UUID4 = Header(), payment: PixRequest | None = None):
         if not enabled:
             raise HTTPException(404, 'Test payments disabled')
         try:
-            order = order_store().mark_test_paid(identifier, x_order_token, recovery.binder(payment.email) if payment and payment.email else None)
+            order = order_store().mark_test_paid(identifier, x_order_token, purchase(payment))
+        except legal_texts.TermsRequired as exc:
+            raise HTTPException(428, str(exc)) from None
         except OrderCapacity as exc:
             raise HTTPException(503, str(exc), headers={'Retry-After': '60'}) from None
         if order is None:
             raise HTTPException(404, 'Order not found')
-        return order
+        return with_terms(order)
 
     @app.get('/api/orders/{identifier}/files')
     def order_files(identifier: UUID, x_order_token: UUID4 = Header()):
@@ -537,7 +583,7 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         return recovery.orders(order_store(), contact)
 
     @app.post('/api/recovery/code', status_code=202)
-    def recovery_code(request: PixRequest, connection: Request):
+    def recovery_code(request: CodeRequest, connection: Request):
         # The same answer with or without purchases: only the mailbox owner finds out.
         try:
             return recovering().request(order_store(), request.email, order_quota.origin(connection.scope, trust_cloudflare))
@@ -558,6 +604,59 @@ def create_app(storage: Path = Path('storage'), *, test_payments: bool | None = 
         response.set_cookie(COOKIE, session, max_age=SESSION_SECONDS, path='/api/recovery', httponly=True, samesite='strict',
                             secure='https' in (connection.url.scheme, connection.headers.get('x-forwarded-proto')))
         return recovery.orders(order_store(), contact)
+
+    @app.post('/api/support', status_code=201)
+    def open_support(body: SupportRequest, connection: Request, x_order_token: UUID4 | None = Header(None)):
+        order = None
+        if body.order_id is not None:
+            order = order_store().get(body.order_id, x_order_token) if x_order_token else None
+            if order is None:
+                raise HTTPException(404, 'Order not found')
+        if not body.message.strip():
+            raise HTTPException(422, 'Invalid request data')
+        try:
+            with order_store().connection() as db:
+                return desk.open(db, str(body.key), body.kind, body.message, order and order['id'],
+                                 client_identity(connection.scope, trust_cloudflare))
+        except support.Refused as exc:
+            raise HTTPException(429, str(exc), headers={'Retry-After': '600'}) from None
+
+    @app.post('/api/support/status')
+    def support_status(body: SupportCheck):
+        # In the body, never in the address: whoever has the protocol reads the conversation.
+        with order_store().connection() as db:
+            found = support.find(db, body.protocol)
+        if found is None:
+            raise HTTPException(404, 'Protocol not found')
+        return found
+
+    def legal_page(kind, identifier=None, save=False):
+        document = legal.documents[kind]
+        if identifier is not None and identifier != document.id:
+            with order_store().connection() as db:
+                document = legal.find(db, kind, identifier)
+            if document is None:
+                raise HTTPException(404, 'Not found')
+        headers = {'Cache-Control': 'no-store', 'Content-Security-Policy': legal_texts.CSP}
+        if save:
+            headers['Content-Disposition'] = f'attachment; filename="rejogada-{kind}-{document.id[:8]}.html"'
+        return Response(document.page(saved=save), media_type='text/html; charset=utf-8', headers=headers)
+
+    @app.get('/termos', include_in_schema=False)
+    def terms(salvar: bool = False):
+        return legal_page('termos', save=salvar)
+
+    @app.get('/privacidade', include_in_schema=False)
+    def privacy(salvar: bool = False):
+        return legal_page('privacidade', save=salvar)
+
+    @app.get('/termos/{identifier}', include_in_schema=False)
+    def accepted_terms(identifier: str = PathField(pattern=r'^[0-9a-f]{24}$'), salvar: bool = False):
+        return legal_page('termos', identifier, salvar)
+
+    @app.get('/privacidade/{identifier}', include_in_schema=False)
+    def accepted_privacy(identifier: str = PathField(pattern=r'^[0-9a-f]{24}$'), salvar: bool = False):
+        return legal_page('privacidade', identifier, salvar)
 
     @app.get('/api/recovery/orders')
     def recovery_orders(session: str | None = Cookie(None, alias=COOKIE)):

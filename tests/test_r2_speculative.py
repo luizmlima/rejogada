@@ -4,6 +4,7 @@ import time
 from uuid import uuid4, UUID
 from threading import Event
 
+from aceite import ACCEPTED
 import pytest
 from fastapi.testclient import TestClient
 from backend.r2_cache import Config, R2Cache
@@ -148,7 +149,7 @@ def test_http_preexport_private_then_reused(tmp_path,monkeypatch):
         assert c.get(path+'/files',headers=hdr).status_code==409
         guessed='/api/downloads/'+order['id']+'/melhores-momentos.mp4?expires=9999999999&signature=x'
         assert c.get(guessed).status_code==404
-        assert c.post(path+'/simulate-payment',headers=hdr).status_code==200
+        assert c.post(path+'/simulate-payment',headers=hdr, json=ACCEPTED).status_code==200
         until=time.monotonic()+5
         while time.monotonic()<until and c.get(path,headers=hdr).json()['status']!='ready':time.sleep(.1)
         f=c.get(path+'/files',headers=hdr).json()[0]

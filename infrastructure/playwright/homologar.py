@@ -35,6 +35,7 @@ os.environ['ARENA_EMAIL_PROVIDER'] = 'test'  # a private file; nothing is sent
 
 import uvicorn
 from playwright.sync_api import sync_playwright, expect
+from backend.legal import Legal
 from backend.pilot_server import create_pilot_app
 from backend.admin_server import create_admin_app
 from backend.admin_auth import provision
@@ -153,6 +154,23 @@ EMAIL = 'comprador@example.com'
 def fill_email(page, email=EMAIL):
     """The simulated checkout asks what the real one does."""
     page.get_by_label('E-mail para o pagamento').fill(email)
+    agree(page)
+
+
+def agree(page):
+    """Never ticked beforehand: each purchase asks for it."""
+    box = page.get_by_role('checkbox', name=re.compile('Aceito os Termos de Uso e Compra'))
+    expect(box).not_to_be_checked()
+    box.check()
+
+
+def approved_documents():
+    """The repository's texts as if approved, only for the synthetic real-Pix suites."""
+    with tempfile.TemporaryDirectory() as folder:
+        for kind, document in Legal().documents.items():
+            text = re.sub(r'\[A (?:PREENCHER|REVISAR)[^\]]*\]', 'exemplo', document.text)
+            (Path(folder) / f'{kind}.md').write_text(text.replace('situacao: preliminar', 'situacao: definitivo'))
+        return Legal(Path(folder))
 
 
 def no_external_requests(context, base, report=None, *, first_visit=False):

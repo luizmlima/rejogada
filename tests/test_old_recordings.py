@@ -6,6 +6,7 @@ import time
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from aceite import ACCEPTED
 import pytest
 
 from backend.main import create_app
@@ -137,7 +138,7 @@ def test_leaving_the_window_blocks_new_access_but_not_an_existing_purchase(old, 
     # …but the order made in time is found, paid and keeps its source recording.
     assert client.post(PREFIX + '/orders', json={'ranges': [body(start)]}, headers=token).json()['id'] == order.json()['id']
     path = '/api/orders/' + order.json()['id']
-    assert client.post(path + '/simulate-payment', headers=token).json()['status'] == 'paid'
+    assert client.post(path + '/simulate-payment', headers=token, json=ACCEPTED).json()['status'] == 'paid'
     assert protected(root, datetime.now(UTC) + timedelta(days=8))['court01'] == [(start, start + timedelta(seconds=30))]
 
 
@@ -225,7 +226,7 @@ def test_editing_that_began_in_time_has_fifteen_more_minutes(editing):
     # The order keeps its own validity.
     path = '/api/orders/' + order.json()['id']
     token = {'X-Order-Token': order.request.headers['X-Order-Token']}
-    assert client.post(path + '/simulate-payment', headers=token).json()['status'] == 'paid'
+    assert client.post(path + '/simulate-payment', headers=token, json=ACCEPTED).json()['status'] == 'paid'
 
 
 def test_the_extra_time_cannot_be_renewed(editing):

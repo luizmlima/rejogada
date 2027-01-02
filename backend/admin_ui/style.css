@@ -81,6 +81,7 @@ progress::-webkit-progress-bar{background:#e3e9df}progress::-webkit-progress-val
 #detailBody{display:grid;gap:6px;margin-bottom:14px;font-size:14px}#detailBody p{overflow-wrap:anywhere}#detailBody button{justify-self:start}
 #settingsNotice{font-size:14px;overflow-wrap:anywhere}#settingsForm .primary{justify-self:start}
 footer{padding:0 16px 20px;text-align:center;font-size:13px;color:var(--soft)}
+.request{display:grid;gap:8px;justify-items:start;padding:14px 0;border-top:1px solid var(--line);font-size:14px}.request form,.request label{display:grid;gap:8px;width:100%}.request textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:16px;resize:vertical}.request form button{justify-self:start}.request-text{white-space:pre-line;overflow-wrap:anywhere;font-size:15px}.request .order-top{width:100%}
 @media(min-width:800px){
  .header-inner,main{padding-inline:28px}main{padding-block:12px 32px}
  .panel{padding:24px 26px}

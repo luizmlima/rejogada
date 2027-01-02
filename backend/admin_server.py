@@ -15,7 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from backend.admin import (ASSETS, SECURITY, STATUSES, snapshot, register_order_status, PAID_CENTS_SQL, CHECK_INTERVAL,
                            CHECKS_PER_MINUTE, can_check, payment_label, payment_rows, payment_view, waiting_answer)
-from backend import reports
+from backend import reports, support
+from backend.legal import acceptance
 from backend.admin_auth import load_credentials, verify
 from backend.orders import OrderStore, OrderConflict, OrderCapacity
 from backend.public_security import PublicGuard, safe_validation_error
@@ -30,6 +31,10 @@ TTL=30*60
 class Login(BaseModel):
     model_config=ConfigDict(extra='forbid')
     password: str=Field(max_length=128)
+
+class SupportAnswer(BaseModel):
+    model_config=ConfigDict(extra='forbid')
+    answer: str=Field(min_length=1,max_length=support.MAX_ANSWER)
 
 class OperationalSettings(BaseModel):
     model_config=ConfigDict(extra='forbid')
@@ -187,7 +192,8 @@ def create_admin_app(storage=Path('storage'), *, testing=False, local_port=8001)
                         pix = dict(payment) | {'environment': label}
                         break
             payment = payment_view(payment_rows(db, [str(identifier)])[str(identifier)], datetime.now(UTC))
-        return response(OrderStore.public(row) | {'payment_source': row['payment_source'], 'payment_hold': bool(row['payment_hold']),
+            accepted = acceptance(db, identifier)
+        return response(OrderStore.public(row) | {'acceptance': accepted, 'payment_source': row['payment_source'], 'payment_hold': bool(row['payment_hold']),
                         'export_failures': row['export_failures'], 'export_retry_at': row['export_retry_at'],
                         'payment': payment, 'can_requeue': OrderStore.can_admin_requeue(row), 'pix_admin': pix, 'events': events})
     @app.post('/api/admin/orders/{identifier}/check-payment', status_code=202)
@@ -217,6 +223,22 @@ def create_admin_app(storage=Path('storage'), *, testing=False, local_port=8001)
             OrderStore.event(db, oid, 'admin_payment_check')
         LOG.info('Administrative payment check requested for %s', identifier)
         return response({'requested_at': now.isoformat()}, status_code=202)
+    @app.get('/api/admin/support')
+    def support_requests(request: Request, page: int = Query(1, ge=1, le=100000)):
+        auth(request)
+        with get_store().connection() as db:
+            return response(support.page(db, page))
+    @app.post('/api/admin/support/{identifier}/answer')
+    def support_answer(request: Request, identifier: int, body: SupportAnswer):
+        auth(request)
+        text = body.answer.strip()
+        if not text:
+            raise HTTPException(422, 'Escreva a resposta.')
+        with get_store().connection() as db:
+            if not support.answer(db, identifier, text):
+                raise HTTPException(409, 'Solicitação já respondida ou inexistente.')
+        LOG.info('Support request %d answered', identifier)
+        return response({'answered': True})
     @app.post('/api/admin/orders/{identifier}/requeue')
     def requeue(request: Request, identifier: UUID):
         auth(request)

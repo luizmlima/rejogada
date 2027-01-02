@@ -268,8 +268,9 @@ progress::-webkit-progress-bar{background:var(--line)}progress::-webkit-progress
 .libraryItem>span{display:grid;gap:1px}.libraryItem small{font-weight:400}
 .emailHint:empty{display:none}
 .emailHint button{display:inline;min-height:44px;padding:0;border:0;background:none;color:inherit;font-size:15px;font-weight:400;text-align:left;text-decoration:underline;text-underline-offset:3px}.emailHint strong,.address{overflow-wrap:anywhere}
-small .privacyLink{display:inline;min-height:0;padding:0;color:inherit;font:inherit;text-decoration:underline;text-underline-offset:3px}
-.privacy{font-size:16px}.privacy .tutorialHead{margin-bottom:-4px}.privacyText{padding-bottom:8px}.privacyText h3{margin:14px 0 0;font-size:16px;font-weight:600}.privacyText p{margin-top:2px;color:var(--mist);font-size:15px;line-height:1.45}.privacyText a{color:#fff}
+.terms{display:flex;align-items:flex-start;gap:12px;padding:6px 0;font-size:15px;line-height:1.45;cursor:pointer}
+.terms input{width:24px;height:24px;margin:0;flex:none;accent-color:var(--ink)}.terms a,.fold a{color:inherit;font-weight:600;text-underline-offset:3px}
+.acceptedTerms{font-size:14px;color:var(--soft)}.acceptedTerms a{display:inline-block;padding:8px 14px 8px 0}
 .recovery,.recovery form,.recoveredList{display:grid;gap:12px;min-width:0}
 .videoLibrary:has(.recovery[data-open=true])>.cartEmpty{display:none} /* one answer at a time */
 .recovery h3{margin:0;font-size:18px;font-weight:700;outline:none}
@@ -279,6 +280,15 @@ small .privacyLink{display:inline;min-height:0;padding:0;color:inherit;font:inhe
 .recoveredList{list-style:none}.recovered{display:grid;gap:10px;padding-top:12px;border-top:1px solid var(--line)}
 .recovered>p:first-child{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}.recovered>p strong{color:var(--text)}
 .support{font-size:14px;color:var(--soft)}.support a{display:inline-block;padding:10px 0;color:inherit;font-weight:600;text-underline-offset:3px}
+
+/* Customer service, a page of its own */
+.servicePage{display:grid;grid-template-rows:auto 1fr;min-height:100dvh;background:var(--paper)}
+.servicePage>.service{grid-template:none;min-height:0;width:100%;max-width:600px;margin:auto;margin-top:0;padding:28px var(--gap) 56px;display:grid;gap:18px;align-content:start}
+.service h1{font-size:30px;line-height:1.1;letter-spacing:-.02em}.service form{display:grid;gap:16px}.service form>label{display:grid;gap:6px;font-size:14px;color:var(--soft)}
+.service select,.service textarea,.service input{width:100%;min-height:52px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);color:var(--text);font-family:inherit;font-size:16px}
+.service textarea{min-height:132px;resize:vertical;line-height:1.45}.service a{color:inherit;font-weight:600;text-underline-offset:3px}
+.requestList{display:grid;list-style:none}.requestList li{display:grid;gap:6px;padding:16px 0;border-top:1px solid var(--line)}
+.requestList p{overflow-wrap:anywhere;white-space:pre-line}.requestList .reply{padding:12px 14px;border-radius:var(--r);background:var(--card);box-shadow:inset 0 0 0 1px var(--line)}
 
 /* Loading and messages */
 .feedbackNotice{display:grid;gap:10px;font-size:15px}
@@ -311,6 +321,7 @@ small .privacyLink{display:inline;min-height:0;padding:0;color:inherit;font:inhe
 footer{background:var(--ink);color:var(--mist);padding:4px var(--gap) 12px;font-size:14px}
 footer button.quiet{padding:8px 0;color:var(--mist)}footer .support{color:var(--mist)}footer a{color:inherit}
 .footerLinks{display:flex;flex-wrap:wrap;align-items:center;gap:0 22px}
+.footerLinks>a{display:inline-flex;align-items:center;min-height:44px;font-size:14px;font-weight:600;text-decoration:none}
 .siteHelp summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer}
 .siteHelp p{max-width:68ch;margin-bottom:10px}
 

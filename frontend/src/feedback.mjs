@@ -14,6 +14,7 @@ export function friendlyError(error, context) {
   if (error instanceof TypeError) return 'Não foi possível conectar. Verifique sua internet e tente novamente.';
   const message = error instanceof Error ? error.message : '';
   const status = Number(message.match(/^(\d{3}):/)?.[1]);
+  if (status === 428) return 'Os termos mudaram desde que você abriu o site. Recarregue a página, leia e aceite a versão atual. Nada foi cobrado.';
   if (status === 429) return 'O sistema está preparando outra solicitação. Aguarde um instante e tente novamente.';
   // Known admission answers only: a failed encode keeps its own message.
   if (status === 503 && message.includes('retry')) return 'Muita gente está usando o site agora. Aguarde um instante e tente novamente.';

@@ -335,6 +335,12 @@ class Sampler(threading.Thread):
 
 # --- purchases during the edition ------------------------------------------------
 
+def acceptance(config):
+    """What the page sends after the box is ticked; nothing for versions from before the terms."""
+    documents = config.get('documents')
+    return {'accepted': {kind: documents[kind] for kind in ('termos', 'privacidade')}} if documents else {}
+
+
 def purchases(url, count, stop, results, errors, pause=4):
     """Paid (simulated) exports in sequence; one address per buyer."""
     def call(path, buyer, body=None, token=None):
@@ -355,7 +361,7 @@ def purchases(url, count, stop, results, errors, pause=4):
                 start = datetime.fromisoformat(first['start']) + timedelta(seconds=61 + 60 * ((turn * 4 + index) % 50))
                 token = str(uuid4())
                 order = call(f'/api/courts/{court}/orders', index, {'mode': 'replay', 'delivery': 'combined', 'ranges': [{'start': start.isoformat(), 'end': (start + timedelta(seconds=30)).isoformat()}]}, token)
-                call(f'/api/orders/{order["id"]}/simulate-payment', index, {}, token)
+                call(f'/api/orders/{order["id"]}/simulate-payment', index, acceptance(call('/api/checkout/config', index)), token)
                 paid = time.monotonic()
                 while (state := call(f'/api/orders/{order["id"]}', index, token=token)['status']) != 'ready':
                     if state == 'failed' or time.monotonic() - paid > 240:
@@ -404,7 +410,7 @@ def scheduled(url, every, count, results, errors, download=True):
             start = datetime.fromisoformat(first['start']) + timedelta(seconds=61 + 60 * (index % 50))
             token = str(uuid4())
             order = call(f'/api/courts/{court}/orders', address, {'mode': 'replay', 'delivery': 'combined', 'ranges': [{'start': start.isoformat(), 'end': (start + timedelta(seconds=30)).isoformat()}]}, token)
-            call(f'/api/orders/{order["id"]}/simulate-payment', address, {}, token)
+            call(f'/api/orders/{order["id"]}/simulate-payment', address, acceptance(call('/api/checkout/config', address)), token)
             paid = time.monotonic()
             while (state := call(f'/api/orders/{order["id"]}', address, token=token)['status']) != 'ready':
                 if state == 'failed' or time.monotonic() > limit[address]:

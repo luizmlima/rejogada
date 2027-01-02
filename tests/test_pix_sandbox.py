@@ -3,6 +3,8 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from uuid import uuid4, UUID
 
+from aceite import ACCEPTED
+from backend.legal import Legal
 import pytest
 from fastapi.testclient import TestClient
 from backend.main import create_app
@@ -132,8 +134,8 @@ def test_sandbox_mode_is_opt_in_and_isolated(tmp_path, setup):
     with pytest.raises(RuntimeError): create_app(storage,pix_provider=Provider(),test_payments=True)
     with pytest.raises(RuntimeError): create_app(storage)
     with TestClient(create_app(tmp_path,test_payments=False)) as client:
-        assert client.get('/api/checkout/config').json()=={'test_payments':False}
-        assert client.post('/api/orders/'+str(uuid4())+'/pix',headers={'X-Order-Token':str(uuid4())}).status_code==404
+        assert client.get('/api/checkout/config').json() == {'test_payments': False, 'documents': Legal().current()}
+        assert client.post('/api/orders/'+str(uuid4())+'/pix',headers={'X-Order-Token':str(uuid4())},json=ACCEPTED).status_code==404
 
 
 def test_http_checkout_uses_server_price_and_provider_confirmation(setup, monkeypatch):
@@ -146,11 +148,11 @@ def test_http_checkout_uses_server_price_and_provider_confirmation(setup, monkey
     path='/api/orders/'+str(oid)
     with TestClient(create_app(storage,test_payments=False,public_mode=False,pix_provider=provider)) as client:
         assert client.get('/api/checkout/config').json()['pix_sandbox']
-        assert client.post(path+'/pix',headers={'X-Order-Token':str(uuid4())}).status_code==404
-        assert client.post(path+'/simulate-payment',headers=headers).status_code==404
-        assert client.post(path+'/pix',headers=headers).json()['pix']['state']=='pending'
+        assert client.post(path+'/pix',headers={'X-Order-Token':str(uuid4())},json=ACCEPTED).status_code==404
+        assert client.post(path+'/simulate-payment',headers=headers, json=ACCEPTED).status_code==404
+        assert client.post(path+'/pix',headers=headers, json=ACCEPTED).json()['pix']['state']=='pending'
         assert client.get(path+'/files',headers=headers).status_code!=200
-        assert client.post(path+'/pix',headers=headers).status_code==200
+        assert client.post(path+'/pix',headers=headers, json=ACCEPTED).status_code==200
         PixService(store,provider).reconcile()
         assert client.get(path,headers=headers).json()['status']=='paid'
         assert provider.calls==1
@@ -295,7 +297,7 @@ def test_signed_webhook_is_only_a_wake_signal(setup,monkeypatch):
     monkeypatch.setattr('backend.main.worker',lambda storage,store,stop:stop.wait())
     monkeypatch.setattr('backend.pix_sandbox.PixService.loop',lambda self,storage,stop:stop.wait())
     with TestClient(create_app(storage,test_payments=False,public_mode=False,pix_provider=provider,pix_webhook_secret=secret)) as client:
-        assert client.post('/api/orders/'+str(oid)+'/pix',headers={'X-Order-Token':str(token)}).status_code==200
+        assert client.post('/api/orders/'+str(oid)+'/pix',headers={'X-Order-Token':str(token)}, json=ACCEPTED).status_code==200
         ts=str(int(time.time()*1000)); req='request-123'
         digest=hmac.new(secret.encode(),f'id:ORDTSTabc;request-id:{req};ts:{ts};'.encode(),hashlib.sha256).hexdigest()
         headers={'x-signature':f'ts={ts},v1={digest}','x-request-id':req}

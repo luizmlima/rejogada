@@ -32,10 +32,18 @@ export async function requestOrder(entry, fetcher = fetch) {
   return order;
 }
 
-/** @param {any} entry @param {typeof fetch} fetcher @param {string|null} email */
-export async function simulatePayment(entry, fetcher = fetch, email = null) {
+/** What the payment carries: the address, when asked, and the documents the customer accepted.
+ * @param {any} entry @param {string|null} email @param {Documents|null} documents @returns {RequestInit} */
+function paymentRequest(entry, email, documents) {
+  if(email===null&&!documents)return {method:'POST',headers:{'X-Order-Token':entry.token},cache:'no-store'};
+  return {method:'POST',headers:{'X-Order-Token':entry.token,'Content-Type':'application/json'},cache:'no-store',
+    body:JSON.stringify({...(email===null?{}:{email}),...(documents?{accepted:{termos:documents.termos,privacidade:documents.privacidade}}:{})})};
+}
+/** @param {any} entry @param {typeof fetch} fetcher @param {string|null} email @param {Documents|null} documents */
+export async function simulatePayment(entry, fetcher = fetch, email = null, documents = null) {
   if (!entry.id) throw new Error('Pedido ainda não foi criado.');
-  const response = await fetcher(`/api/orders/${encodeURIComponent(entry.id)}/simulate-payment`, {method:'POST',headers:{'X-Order-Token':entry.token,...(email===null?{}:{'Content-Type':'application/json'})},cache:'no-store',...(email===null?{}:{body:JSON.stringify({email})})});
+  const response = await fetcher(`/api/orders/${encodeURIComponent(entry.id)}/simulate-payment`, paymentRequest(entry, email, documents));
+  if (response.status === 428) throw new Error('428: terms');
   if (!response.ok) throw new Error('Não foi possível confirmar o pagamento de teste.');
   return response.json();
 }
@@ -82,19 +90,23 @@ export async function checkoutConfig(fetcher = fetch) {
   if (!response.ok) throw new Error('Formas de pagamento indisponíveis.');
   const config = await response.json();
   const live=config.pix_production===true && config.test_payments===false && config.pix_sandbox!==true;
-  return {test_payments:config.test_payments===true,pix_sandbox:!live && config.pix_sandbox===true && config.pix_fixture_cents===5000,
+  const named=value=>typeof value==='string'&&/^[0-9a-f]{24}$/.test(value);
+  const documents=named(config.documents?.termos)&&named(config.documents?.privacidade)?{termos:config.documents.termos,privacidade:config.documents.privacidade}:null;
+  return {documents,test_payments:config.test_payments===true,pix_sandbox:!live && config.pix_sandbox===true && config.pix_fixture_cents===5000,
     pix_production:live,pix_accept_new:live && config.pix_accept_new===true,
     pix_max_cents:live && Number.isSafeInteger(config.pix_max_cents) && config.pix_max_cents>0?config.pix_max_cents:0};
 }
-/** @param {any} entry @param {typeof fetch} fetcher @param {string|null} email */
-export async function startPix(entry, fetcher = fetch, email = null) {
+/** @param {any} entry @param {typeof fetch} fetcher @param {string|null} email @param {Documents|null} documents */
+export async function startPix(entry, fetcher = fetch, email = null, documents = null) {
   if (!entry.id) throw new Error('Pedido ainda não foi criado.');
-  const response = await fetcher(`/api/orders/${encodeURIComponent(entry.id)}/pix`, {method:'POST',headers:{'X-Order-Token':entry.token,...(email===null?{}:{'Content-Type':'application/json'})},cache:'no-store',...(email===null?{}:{body:JSON.stringify({email})})});
+  const response = await fetcher(`/api/orders/${encodeURIComponent(entry.id)}/pix`, paymentRequest(entry, email, documents));
+  if (response.status === 428) throw new Error('428: terms');
   if (!response.ok) throw new Error('Não foi possível confirmar a criação do Pix. Consulte o mesmo pedido antes de tentar novamente.');
   return response.json();
 }
 
-/** @typedef {{test_payments:boolean,pix_sandbox:boolean,pix_production:boolean,pix_accept_new:boolean,pix_max_cents:number}} PaymentConfig */
+/** @typedef {{termos:string,privacidade:string}} Documents */
+/** @typedef {{documents:Documents|null,test_payments:boolean,pix_sandbox:boolean,pix_production:boolean,pix_accept_new:boolean,pix_max_cents:number}} PaymentConfig */
 /** Truthful environment label; null while the server has not answered.
  * @param {PaymentConfig|null} config */
 export function paymentNotice(config){
@@ -115,8 +127,10 @@ export function pixBlock(config,cents,email){
 /** @param {string} email */
 export function validEmail(email){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());}
 /** The simulated payment asks what the real one does, so that a test covers the whole path.
- * @param {PaymentConfig|null} config @param {number} cents @param {string} email */
-export function payBlock(config,cents,email){return config?.test_payments?(validEmail(email)?'':'email'):pixBlock(config,cents,email);}
+ * @param {PaymentConfig|null} config @param {number} cents @param {string} email @param {boolean} agreed */
+export function payBlock(config,cents,email,agreed){
+  return (config?.test_payments?(validEmail(email)?'':'email'):pixBlock(config,cents,email))||(agreed&&config?.documents?'':'terms');
+}
 /** Resolve the order for an explicit purchase. A never-paid expired order for the
  * same selection holds no charge, so it is replaced; any other state is reused.
  * @template {{token:string}} T

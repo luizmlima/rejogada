@@ -4,6 +4,8 @@ import subprocess
 import time
 from uuid import uuid4
 from fastapi.testclient import TestClient
+from aceite import ACCEPTED
+from backend.legal import Legal
 from backend.pilot_server import create_pilot_app
 from recorder.catalog import Segment
 from video_worker import probe_video
@@ -27,7 +29,7 @@ def test_pilot_hides_developer_docs_and_limits_browser_capabilities(tmp_path):
     for directive in ("default-src 'none'", "script-src 'self'", "media-src 'self' blob:", "frame-ancestors 'none'"):
         assert directive in policy
     assert 'camera=()' in response.headers['permissions-policy']
-    assert client.get('/api/checkout/config').json() == {'test_payments': False}
+    assert client.get('/api/checkout/config').json() == {'test_payments': False, 'documents': Legal().current()}
 
 
 def test_pilot_anonymous_purchase_recovery_and_delivery(tmp_path, monkeypatch):
@@ -55,7 +57,7 @@ def test_pilot_anonymous_purchase_recovery_and_delivery(tmp_path, monkeypatch):
         assert order['price_cents'] == 250
         url = '/api/orders/' + order['id']
         assert client.get(url + '/files', headers=headers).status_code == 409
-        assert client.post(url + '/simulate-payment', headers=headers).status_code == 200
+        assert client.post(url + '/simulate-payment', headers=headers, json=ACCEPTED).status_code == 200
         assert client.post('/api/courts/court01/orders', headers=headers, json=body).json()['id'] == order['id']
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:

@@ -11,6 +11,7 @@ import urllib.error
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from aceite import ACCEPTED, accepted, approved
 import pytest
 
 from backend import mailer as mail
@@ -53,7 +54,7 @@ class Arena:
         token = uuid4()
         order = self.store.create(token, SELECTION | {'n': str(token)}, {'duration_seconds': 30, 'price_cents': 250, 'currency': 'BRL'})
         answer = self.client.post(f"/api/orders/{order['id']}/simulate-payment", headers={'X-Order-Token': str(token)},
-                                  json={} if email is None else {'email': email})
+                                  json=ACCEPTED if email is None else ACCEPTED | {'email': email})
         assert answer.status_code == 200, answer.text
         ready = (datetime.now(UTC) - ready_ago).isoformat() if status == 'ready' else None
         with self.store.connection() as db:
@@ -411,7 +412,7 @@ def test_only_a_payment_ties_the_address_and_only_once(arena):
     token = uuid4()
     order = arena.store.create(token, SELECTION, {'duration_seconds': 30, 'price_cents': 250, 'currency': 'BRL'})
     def pay(token, email):
-        return arena.client.post(f"/api/orders/{order['id']}/simulate-payment", headers={'X-Order-Token': str(token)}, json={'email': email})
+        return arena.client.post(f"/api/orders/{order['id']}/simulate-payment", headers={'X-Order-Token': str(token)}, json=ACCEPTED | {'email': email})
     def contacts():
         with sqlite3.connect(arena.storage / 'database' / 'orders.sqlite3') as db:
             return db.execute('SELECT contact FROM order_contacts').fetchall() if db.execute(
@@ -460,7 +461,7 @@ def test_daily_maintenance_forgets_and_the_backup_has_no_key(arena):
 
 def test_without_a_provider_or_in_public_mode_there_is_no_route(tmp_path):
     client = TestClient(create_app(tmp_path, test_payments=True))
-    assert client.get('/api/site').json() == {'recovery': False, 'controller': None, 'instagram': None, 'tutorial_video': None}
+    assert client.get('/api/site').json() == {'recovery': False, 'instagram': None, 'tutorial_video': None}
     public = TestClient(create_app(tmp_path, public_mode=True, mailer=Mailbox()))
     for client in (client, public):
         assert client.post('/api/recovery/code', json={'email': EMAIL}).status_code == 404
@@ -469,8 +470,8 @@ def test_without_a_provider_or_in_public_mode_there_is_no_route(tmp_path):
 
 def test_only_the_pix_that_may_charge_ties_the_address(tmp_path):
     from tests.test_pix_live import Fake
-    provider = Fake('', accept_new=True)
-    app = create_app(tmp_path, pix_provider=provider, pix_webhook_secret='synthetic', mailer=Mailbox())
+    provider, documents = Fake('', accept_new=True), approved()
+    app = create_app(tmp_path, pix_provider=provider, pix_webhook_secret='synthetic', mailer=Mailbox(), legal=documents)
     store, token = OrderStore(tmp_path / 'database' / 'orders.sqlite3'), uuid4()
     order = store.create(token, SELECTION, {'duration_seconds': 30, 'price_cents': 250, 'currency': 'BRL'})
     provider.ref, provider.creation_ambiguous = order['id'], True
@@ -480,7 +481,8 @@ def test_only_the_pix_that_may_charge_ties_the_address(tmp_path):
                 [tuple(r) for r in db.execute('SELECT order_id FROM order_contacts')]
     with TestClient(app) as client:
         def pay(**body):
-            return client.post(f"/api/orders/{order['id']}/pix", headers={'X-Order-Token': str(token)}, json=body)
+            return client.post(f"/api/orders/{order['id']}/pix", headers={'X-Order-Token': str(token)},
+                               json=body | {'accepted': accepted(documents)})
         assert pay(email='sem-arroba').status_code == 409 and contacts() == []
         # The answer was lost: a charge may exist, so the purchase must be findable.
         assert pay(email='buyer@example.com').status_code == 409 and contacts() == [(order['id'],)]

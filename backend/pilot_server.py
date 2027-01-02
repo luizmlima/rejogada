@@ -9,7 +9,7 @@ from backend.pix_live import environment as pix_environment
 
 
 def create_pilot_app(dist: Path = Path('frontend/dist'), storage: Path = Path('storage'),
-                     *, test_payments: bool | None = None, pix_provider=None, pix_webhook_secret: str | None = None):
+                     *, test_payments: bool | None = None, pix_provider=None, pix_webhook_secret: str | None = None, legal=None):
     dist = dist.resolve(strict=True)
     index = dist / 'index.html'
     if not index.is_file() or index.is_symlink():
@@ -19,9 +19,10 @@ def create_pilot_app(dist: Path = Path('frontend/dist'), storage: Path = Path('s
     cfg = Config.environment()
     cloud_origin = ' '+cfg.endpoint if cfg else ''
     app = create_app(storage, test_payments=test_payments, pix_provider=pix_provider, pix_webhook_secret=pix_webhook_secret, recording_window_hours=48,
-                     trust_cloudflare=os.getenv('ARENA_TRUST_CLOUDFLARE') == '1', catalog_cache_seconds=5, expose_docs=False)
+                     trust_cloudflare=os.getenv('ARENA_TRUST_CLOUDFLARE') == '1', catalog_cache_seconds=5, expose_docs=False, legal=legal)
     app.mount('/assets', StaticFiles(directory=dist/'assets', follow_symlink=False), name='assets')
 
+    @app.get('/atendimento', include_in_schema=False)
     @app.get('/', include_in_schema=False)
     def site():
         return FileResponse(index, media_type='text/html', headers={

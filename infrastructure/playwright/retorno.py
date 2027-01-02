@@ -32,7 +32,7 @@ def main():
     base_suite.os.environ.update(ARENA_EMAIL_API_KEY='re_' + 'x' * 20, ARENA_EMAIL_FROM='Rejogada <codigo@example.com>')
     provider, passed = Provider(), []
     base_suite.create_pilot_app = lambda dist, storage, **_: create_pilot_app(
-        dist, storage, test_payments=False, pix_provider=provider, pix_webhook_secret='synthetic-signature-secret')
+        dist, storage, test_payments=False, pix_provider=provider, pix_webhook_secret='synthetic-signature-secret', legal=base_suite.approved_documents())
     with tempfile.TemporaryDirectory(prefix='rejogada-retorno-') as tmp:
         storage = Path(tmp) / 'storage'
         base_suite.fixture(storage)

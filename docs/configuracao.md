@@ -24,7 +24,6 @@ Em `/etc/arena-replay/pilot.env`. Sem endereço, a linha correspondente não apa
 |---|---|
 | `ARENA_INSTAGRAM_URL` | "Precisa de ajuda? Fale conosco pelo Instagram." no rodapé, em Meus vídeos e no pedido |
 | `ARENA_TUTORIAL_VIDEO_URL` | "Assistir ao tutorial em vídeo", em Como funciona? |
-| `ARENA_PRIVACY_CONTROLLER` | responsável pelos dados, no aviso de privacidade: nome ou razão social e CNPJ |
 | `ARENA_EMAIL_PROVIDER` | recuperação por e-mail: [como ativar](recuperacao-por-email.md#ativar-depende-de-aprovação-do-responsável) |
 
 ## Banda de envio

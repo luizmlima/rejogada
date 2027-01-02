@@ -4,6 +4,7 @@ import os
 import time
 from uuid import uuid4
 
+from aceite import ACCEPTED
 import pytest
 from fastapi.testclient import TestClient
 
@@ -140,7 +141,7 @@ def test_cross_order_and_simulated_payment_disabled(tmp_path, client):
     assert client.get(url, headers={'X-Order-Token':wrong}).status_code == 404
     assert client.get(url+'/files', headers={'X-Order-Token':wrong}).status_code == 404
     assert client.get(url+'/files', headers={'X-Order-Token':token}).status_code == 409
-    assert client.post(url+'/simulate-payment', headers={'X-Order-Token':token}).status_code == 404
+    assert client.post(url+'/simulate-payment', headers={'X-Order-Token':token}, json=ACCEPTED).status_code == 404
     store = OrderStore(tmp_path/'database'/'orders.sqlite3')
     with store.connection() as db:
         assert db.execute('SELECT status, price_cents FROM orders').fetchone()[:] == ('pending_payment',250)

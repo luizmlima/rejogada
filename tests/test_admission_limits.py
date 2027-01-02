@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+from aceite import ACCEPTED
 import pytest
 from fastapi.testclient import TestClient
 from starlette.responses import JSONResponse
@@ -143,7 +144,7 @@ def test_simulated_payment_capacity_http_response(tmp_path, monkeypatch):
     store.mark_test_paid(first,first_token)
     client = TestClient(create_app(tmp_path,test_payments=True))
     headers = {'X-Order-Token':str(second_token)}
-    denied = client.post(f'/api/orders/{second}/simulate-payment',headers=headers)
+    denied = client.post(f'/api/orders/{second}/simulate-payment',headers=headers,json=ACCEPTED)
     assert denied.status_code == 503 and denied.headers['retry-after'] == '60'
     assert store.get(second,second_token)['status'] == 'pending_payment'
 

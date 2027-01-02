@@ -2,6 +2,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+from backend.legal import Legal
 import pytest
 from fastapi.testclient import TestClient
 from backend.main import create_app
@@ -17,7 +18,7 @@ def test_public_mode_disallows_test_payment(tmp_path):
 def test_public_mode_allowlist_and_old_orders(tmp_path):
     client = TestClient(create_app(tmp_path, test_payments=False, public_mode=True))
     assert client.get('/api/courts').status_code == 200
-    assert client.get('/api/checkout/config').json() == {'test_payments': False}
+    assert client.get('/api/checkout/config').json() == {'test_payments': False, 'documents': Legal().current()}
     identifier = uuid4()
     for method, path in [('GET', '/admin'), ('GET', '/docs'), ('GET', '/openapi.json'),
                          ('GET', '/storage/recordings/a.ts'), ('POST', '/api/courts/court01/orders'),

@@ -129,7 +129,7 @@ def main():
             for n in range(3):
                 token, begin = str(bench.uuid4()), seeded + timedelta(minutes=30 + n)
                 order = call(f'{url}/api/courts/court02/orders', f'10.5.0.{n + 1}', {'mode': 'replay', 'delivery': 'combined', 'ranges': [{'start': begin.isoformat(), 'end': (begin + timedelta(seconds=30)).isoformat()}]}, token)
-                call(f'{url}/api/orders/{order["id"]}/simulate-payment', f'10.5.0.{n + 1}', {}, token)
+                call(f'{url}/api/orders/{order["id"]}/simulate-payment', f'10.5.0.{n + 1}', bench.acceptance(call(f'{url}/api/checkout/config', f'10.5.0.{n + 1}')), token)
                 limit = time.monotonic() + 120
                 while call(f'{url}/api/orders/{order["id"]}', f'10.5.0.{n + 1}', token=token)['status'] != 'ready':
                     if time.monotonic() > limit:

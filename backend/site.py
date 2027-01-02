@@ -15,8 +15,4 @@ def public_links():
             LOG.error('%s is not a valid Instagram address; the link is not shown', name)
             return None
         return value or None
-    controller = os.getenv('ARENA_PRIVACY_CONTROLLER', '').strip()
-    if controller and (len(controller) > 160 or not controller.isprintable()):
-        LOG.error('ARENA_PRIVACY_CONTROLLER is not a short line; it is not shown')
-        controller = ''
-    return {'controller': controller or None, 'instagram': link('ARENA_INSTAGRAM_URL', PROFILE), 'tutorial_video': link('ARENA_TUTORIAL_VIDEO_URL', VIDEO)}
+    return {'instagram': link('ARENA_INSTAGRAM_URL', PROFILE), 'tutorial_video': link('ARENA_TUTORIAL_VIDEO_URL', VIDEO)}

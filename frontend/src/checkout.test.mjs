@@ -83,8 +83,17 @@ test('purchase replaces only a never-paid expired order, never one that may hold
  // A second expired answer is shown, not retried in a loop.
  assert.equal((await run([{status:'expired'},{status:'expired'}])).asked.length,2);
 });
-test('the simulated payment asks for the e-mail as the real one does',async()=>{
- const config={test_payments:true,pix_sandbox:false,pix_production:false,pix_accept_new:false,pix_max_cents:0};
- assert.equal(payBlock(config,250,''),'email');assert.equal(payBlock(config,250,'a@b.com'),'');assert.equal(payBlock(null,250,'a@b.com'),'unavailable');
- await simulatePayment({id:'order-id',token:'t'},async(url,init)=>{assert.deepEqual(JSON.parse(init.body),{email:'a@b.com'});return Response.json({});},'a@b.com');
+const documents={termos:'a'.repeat(24),privacidade:'b'.repeat(24)};
+test('nothing can be paid without the e-mail and the accepted documents',async()=>{
+ const config={documents,test_payments:true,pix_sandbox:false,pix_production:false,pix_accept_new:false,pix_max_cents:0};
+ const live={...config,test_payments:false,pix_production:true,pix_accept_new:true,pix_max_cents:250};
+ for(const c of [config,live]){
+  assert.equal(payBlock(c,250,'',true),'email');assert.equal(payBlock(c,250,'a@b.com',false),'terms');assert.equal(payBlock(c,250,'a@b.com',true),'');
+  assert.equal(payBlock({...c,documents:null},250,'a@b.com',true),'terms');
+ }
+ assert.equal(payBlock(null,250,'a@b.com',true),'unavailable');
+ for(const pay of [simulatePayment,startPix]){
+  await pay({id:'order-id',token:'t'},async(url,init)=>{assert.deepEqual(JSON.parse(init.body),{email:'a@b.com',accepted:documents});return Response.json({});},'a@b.com',documents);
+  await assert.rejects(pay({id:'order-id',token:'t'},async()=>new Response(null,{status:428}),'a@b.com',null),/^Error: 428/);
+ }
 });

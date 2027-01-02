@@ -202,7 +202,7 @@ def group_for(path, method):
         return 'image'
     if method == 'POST' and path.endswith('/preview'):
         return 'preview'
-    if method == 'POST' and path.startswith('/api/recovery/'):
+    if method == 'POST' and path.startswith(('/api/recovery/', '/api/support')):
         return 'recovery'
     if path.endswith(('/recordings', '/quote')):
         return 'catalog'

@@ -18,6 +18,7 @@ import homologar as suite  # clears inherited production configuration first
 from playwright.sync_api import expect, sync_playwright
 
 from backend.media_delivery import write_metrics
+from backend import support
 from backend.orders import OrderStore
 from backend.usage import USAGE_FILE
 from recorder import health, maintenance
@@ -300,6 +301,32 @@ def panel(page, base, password, expected, state, report):
     assert not errors, errors
 
 
+def service(page, base, password, storage, report):
+    """A customer's request reaches the panel, is answered once and leaves the attention list."""
+    with OrderStore(storage / 'database' / 'orders.sqlite3').connection() as db:
+        order = db.execute('SELECT id FROM orders').fetchone()[0]
+        support.Desk().open(db, str(uuid4()), 'cancelamento', 'Quero desistir. <img src=x>', order, 'teste')
+    page.goto(base + '/admin')
+    page.locator('#password').fill(password)
+    page.get_by_role('button', name='Entrar').click()
+    expect(page.locator('#alerts')).to_contain_text('1 solicitação sem resposta')
+    page.locator('#navOrders').click()
+    request = page.locator('#support .request')
+    expect(request).to_contain_text('Quero desistir. <img src=x>')
+    expect(page.locator('#supportCount')).to_have_text('1 sem resposta')
+    request.get_by_label('Resposta ao cliente').fill('Reembolso solicitado no Mercado Pago.')
+    page.screenshot(path=report / 'atendimento.png')
+    page.once('dialog', lambda d: d.accept())
+    request.get_by_role('button', name='Enviar resposta').click()
+    expect(page.locator('#supportNotice')).to_have_text('Resposta enviada.')
+    expect(request).to_contain_text('Reembolso solicitado no Mercado Pago.')
+    expect(request.get_by_role('textbox')).to_have_count(0)
+    expect(page.locator('#alerts')).not_to_contain_text('sem resposta')
+    page.set_viewport_size({'width': 390, 'height': 844})
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1')
+    page.screenshot(path=report / 'atendimento-celular.png')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--chromium')
@@ -323,6 +350,7 @@ def main():
                 context = browser.new_context(locale='pt-BR', viewport={'width': 1440, 'height': 900}, device_scale_factor=args.scale)
                 suite.no_external_requests(context, base)
                 panel(context.new_page(), base, password, expected, state, args.report)
+                service(context.new_page(), base, password, storage, args.report)
                 print('OK painel', flush=True)
         finally:
             stop.set()

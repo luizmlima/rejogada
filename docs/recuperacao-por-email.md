@@ -129,12 +129,11 @@ Com `ARENA_EMAIL_PROVIDER=test`, a última mensagem fica em `storage/.email-test
 
 ## Privacidade (LGPD)
 
-O site tem um aviso curto em **Privacidade**, no rodapé e ao lado do campo de e-mail da compra. Ele descreve só o que o sistema faz; **mudou o tratamento, mude `frontend/src/Privacy.tsx`**.
+A política fica em `/privacidade`, e o texto em `backend/legal_texts/privacidade.md` ([termos, aceite e atendimento](termos-e-atendimento.md)). Ela descreve o que o sistema faz: **mudou o tratamento, mude o texto**.
 
-- **Responsável:** aparece no aviso quando `ARENA_PRIVACY_CONTROLLER` traz nome ou razão social e CNPJ.
 - **Finalidade do e-mail:** gerar o Pix e devolver o acesso à compra, a pedido do cliente. Não há divulgação.
 - **Guardado pela arena:** o resumo com chave, pelo prazo acima. É pseudonimização, não anonimização: continua sendo dado pessoal. O registro do pedido (data, trecho, valor e situação) permanece, sem prazo de exclusão.
 - **Com terceiros:** Mercado Pago e o serviço de envio (endereço e mensagem, com possível transferência internacional). O Cloudflare transporta o acesso ao site.
 - **Imagem:** quem joga é filmado. Isso exige aviso visível na arena, e menores de idade pedem cuidado próprio. O aviso do site não substitui isso.
 
-**Pendente do responsável:** revisão por advogado, identificação do responsável, canal para pedidos dos titulares, prazo de guarda dos registros de venda e sinalização nas quadras.
+As pendências jurídicas estão em [termos-e-atendimento.md](termos-e-atendimento.md#o-que-falta-do-responsável).

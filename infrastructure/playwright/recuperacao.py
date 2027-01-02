@@ -182,23 +182,14 @@ def recovery_case(visit, base, report, device, storage):
     address.press_sequentially('ana@gmial.com', delay=20)
     hint = page.get_by_role('button', name=re.compile('Você quis dizer'))
     expect(hint).to_be_visible()
+    suite.agree(page)
     expect(submit).to_be_enabled()
+    page.get_by_role('checkbox').uncheck()
     fits(page)
     page.screenshot(path=report / f'{device}-5a-sugestao.png', full_page=True)
     hint.click()
     expect(address).to_have_value('ana@gmail.com')
     expect(hint).to_have_count(0)
-    page.locator('.purchase').get_by_role('button', name='Privacidade').click()
-    privacy = page.get_by_role('dialog', name='Privacidade')
-    expect(privacy).to_contain_text('Aqui guardamos só um resumo codificado')
-    expect(privacy).to_contain_text('Arena Exemplo')
-    fits(page)
-    page.wait_for_timeout(400)
-    expect(privacy.get_by_role('heading', name='Privacidade')).to_be_in_viewport()
-    expect(privacy.get_by_text('Seus direitos')).to_be_visible()
-    page.screenshot(path=report / f'{device}-5b-privacidade.png')
-    page.keyboard.press('Escape')
-    expect(privacy).to_have_count(0)
     expect(address).to_have_value('ana@gmail.com')
     suite.fill_email(page)
     notice = page.get_by_text(NOTICE, exact=True)
@@ -382,7 +373,6 @@ def main():
     args = parser.parse_args()
     args.report.mkdir(parents=True)
     os.environ['ARENA_INSTAGRAM_URL'] = INSTAGRAM
-    os.environ['ARENA_PRIVACY_CONTROLLER'] = 'Arena Exemplo'
     passed = []
     with tempfile.TemporaryDirectory(prefix='rejogada-recuperacao-') as tmp:
         storage = Path(tmp) / 'storage'

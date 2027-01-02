@@ -19,6 +19,7 @@ from threading import Event, Lock
 from urllib.parse import urlsplit
 from uuid import UUID, uuid5, NAMESPACE_URL
 
+from backend.legal import acceptance
 from backend.orders import OrderStore, payment_deadline
 from recorder.storage_lock import storage_lock, StorageBusy
 
@@ -293,6 +294,7 @@ def require_sandbox(storage: Path):
 
 class PixService:
     table = 'pix_sandbox'
+    needs_terms = False  # the site turns it on: no charge without a recorded acceptance
     source = 'pix_sandbox'
     live_identity = None
 
@@ -473,7 +475,9 @@ class PixService:
                 db.execute(f'INSERT INTO {self.table} (order_id,state,started_at) VALUES (?,\'creating\',?)', (oid,now.isoformat()))
                 db.execute('UPDATE orders SET payment_hold=1 WHERE id=?', (oid,))
                 if bind is not None:
-                    bind(db, oid)  # who can recover this purchase later
+                    bind(db, oid)  # what was accepted, and who can recover this purchase later
+                if self.needs_terms and acceptance(db, oid) is None:
+                    raise PixError('Pagamento não iniciado: falta o aceite dos termos.')
             try:
                 response = self.create_provider(oid, row['price_cents'], email)
                 self._answered()

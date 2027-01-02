@@ -61,6 +61,8 @@ def choose(page, base, posts):
     expect(submit).to_have_text('Pagar com Pix')
     expect(submit).to_be_disabled()  # needs the e-mail required by the provider
     page.get_by_label('E-mail para o pagamento').fill(EMAIL)
+    expect(submit).to_be_disabled()  # and the acceptance of the terms
+    base_suite.agree(page)
     expect(submit).to_be_enabled()
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 2')
     return submit
@@ -75,7 +77,7 @@ def main():
     base_suite.os.environ['ARENA_SPECULATIVE_EXPORT'] = '1'
     provider = Provider()
     base_suite.create_pilot_app = lambda dist, storage, **_: create_pilot_app(
-        dist, storage, test_payments=False, pix_provider=provider, pix_webhook_secret='synthetic-signature-secret')
+        dist, storage, test_payments=False, pix_provider=provider, pix_webhook_secret='synthetic-signature-secret', legal=base_suite.approved_documents())
     with tempfile.TemporaryDirectory(prefix='rejogada-pix-') as tmp:
         storage = Path(tmp) / 'storage'
         base_suite.fixture(storage)

@@ -6,6 +6,7 @@ import sys
 from urllib.request import urlopen
 from uuid import uuid4
 
+from aceite import ACCEPTED
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parents[1] / 'infrastructure' / 'benchmarks'))
@@ -84,7 +85,7 @@ def test_api_jobs_concurrently_with_real_recorded_segments(tmp_path):
     def buy(court):
         token = str(uuid4())
         order = api(base, f'/api/courts/{court}/orders', {'mode': 'replay', 'delivery': 'combined', 'ranges': [two_seconds(court)]}, token)['id']
-        api(base, f'/api/orders/{order}/simulate-payment', {}, token)
+        api(base, f'/api/orders/{order}/simulate-payment', ACCEPTED, token)
         deadline = time.monotonic() + 25
         while api(base, f'/api/orders/{order}', token=token)['status'] != 'ready':
             assert time.monotonic() < deadline

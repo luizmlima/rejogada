@@ -38,12 +38,13 @@ def run_drill(storage, provider, start):
         assert client.post(url+'/simulate-payment', headers=headers).status_code == 404
         assert client.get(url+'/files', headers=headers).status_code != 200
         print('PASS: server quote R$50, private order, no unpaid download or simulated approval', flush=True)
-        r = client.post(url+'/pix', headers=headers)
+        consent = {'accepted': {k: cfg['documents'][k] for k in ('termos', 'privacidade')}}
+        r = client.post(url+'/pix', headers=headers, json=consent)
         assert r.status_code == 200, 'Pix creation not verified; inspect same reference in test dashboard'
         pix = r.json()['pix']
         print('PASS: provider response verified; Pix state:', pix['state'], flush=True)
         print('QR code / image present:', bool(pix['qr_code']), bool(pix['qr_code_base64']), flush=True)
-        again = client.post(url+'/pix', headers=headers)
+        again = client.post(url+'/pix', headers=headers, json=consent)
         assert again.status_code == 200
         print('PASS: repeated checkout uses same persisted payment intent', flush=True)
         last = None

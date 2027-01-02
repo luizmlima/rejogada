@@ -9,6 +9,7 @@ import {Icon} from './icons';
 import {tick} from './steps';
 import Recovery from './Recovery';
 import Support from './Support';
+import AcceptedTerms,{type Acceptance} from './AcceptedTerms';
 import {readPending} from './emailRecovery.mjs';
 import {browserStorage,type Site} from './site.mjs';
 import {codeFromHash,recoverOrder} from './orderRecovery.mjs';
@@ -22,7 +23,7 @@ type Quality='original'|'social';
 type Body={mode:Mode;delivery:Delivery;quality?:Quality;ranges:{start:string;end:string}[]};
 type Entry={token:string;court:string;body:Body;id:string|null;lastStatus?:string};
 type Pix={reason?:'refused'|'not_created';state:string;expires_at?:string;qr_code?:string|null;qr_code_base64?:string|null};
-type Order={payment_source?:string;refund_state?:string;refund_at?:string|null;quality?:Quality;pix?:Pix|null;id:string;court:string;mode:Mode;delivery:Delivery;price_cents:number;duration_seconds:number;status:string;download_expires_at?:string|null;payment_expires_at?:string|null};
+type Order={acceptance?:Acceptance;payment_source?:string;refund_state?:string;refund_at?:string|null;quality?:Quality;pix?:Pix|null;id:string;court:string;mode:Mode;delivery:Delivery;price_cents:number;duration_seconds:number;status:string;download_expires_at?:string|null;payment_expires_at?:string|null};
 type Props={court:string;mode:Mode;ranges:Body['ranges'];quote:{price_cents:number;duration_seconds:number}|null;held:boolean;revision:number;libraryRequest:number;payment:PaymentConfig|null;site:Site;wide:boolean;children:ReactNode;closeRequest:number;onOpen:(open:boolean,library:boolean)=>void;onShow:(replace?:boolean)=>void;onNew:(clear:boolean)=>void};
 const money=(cents:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
 const labels:Record<Delivery,string>={combined:'Vídeo compilado',individual:'Vídeos individuais',both:'Receber ambos'};
@@ -41,8 +42,8 @@ export default function Checkout({court,mode,ranges,quote,held,revision,libraryR
  const [quality,setQuality]=useState<Quality>('original');
  const [recoveryMessage,setRecoveryMessage]=useState('');
  const testEnabled=!!payment?.test_payments,pixLive=!!payment?.pix_production,pixEnabled=pixLive||!!payment?.pix_sandbox;
- const [email,setEmail]=useState(''),[paidWith,setPaidWith]=useState('');
- useEffect(()=>{setEmail('');setPaidWith('');},[active?.token]);
+ const [email,setEmail]=useState(''),[agreed,setAgreed]=useState(false),[paidWith,setPaidWith]=useState('');
+ useEffect(()=>{setEmail('');setAgreed(false);setPaidWith('');},[active?.token]);
  const [loadingLinks,setLoadingLinks]=useState(false),[transferring,setTransferring]=useState(false);
  const downloading=loadingLinks||transferring;
  const expiryLabel=order?.download_expires_at?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Fortaleza',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(order.download_expires_at)):null;
@@ -53,7 +54,7 @@ export default function Checkout({court,mode,ranges,quote,held,revision,libraryR
  const inFlight=useRef(false),creating=useRef(false),filesInFlight=useRef(false);
  const [copied,setCopied]=useState(false);
  // With Pix, submitting is the purchase itself: the order exists only from then on.
- const canSubmit=!!quote&&!held&&ranges.length>0&&!busy&&storageOk&&!active&&!payBlock(payment,quote.price_cents,email);
+ const canSubmit=!!quote&&!held&&ranges.length>0&&!busy&&storageOk&&!active&&!payBlock(payment,quote.price_cents,email,agreed);
  const open=!!active||showHistory;
  useEffect(()=>{onOpen(open,showHistory);},[open,showHistory,onOpen]);
  useEffect(()=>{if(closeRequest)setShowHistory(false);},[closeRequest]);
@@ -86,22 +87,22 @@ export default function Checkout({court,mode,ranges,quote,held,revision,libraryR
  // A saved order that could not be read is read again as soon as the connection returns.
  useEffect(()=>{if(!active?.id||order||busy||!error)return;return onReturn(()=>{if(!document.hidden&&navigator.onLine)void load(active);});},[active,order,busy,error]);
  async function pay(entry:Entry){
-   if(inFlight.current||!testEnabled||!order||payBlock(payment,order.price_cents,email))return;inFlight.current=true;setBusy(true);setError('');
-   try{const next:Order=await simulatePayment(entry,fetch,email.trim());setPaidWith(email.trim());setOrder(next);}
+   if(inFlight.current||!testEnabled||!order||payBlock(payment,order.price_cents,email,agreed))return;inFlight.current=true;setBusy(true);setError('');
+   try{const next:Order=await simulatePayment(entry,fetch,email.trim(),payment?.documents??null);setPaidWith(email.trim());setOrder(next);}
    catch(e){setError(friendlyError(e,'payment'));}
    finally{inFlight.current=false;setBusy(false);}
  }
  // The server accepts one charge per order; repeating this never creates another.
  async function requestPix(entry:Entry,buyer:string){
-   try{setOrder(await startPix(entry,fetch,pixLive?buyer.trim():null));setPaidWith(buyer.trim());setEmail('');}
-   catch{
+   try{setOrder(await startPix(entry,fetch,pixLive?buyer.trim():null,payment?.documents??null));setPaidWith(buyer.trim());setEmail('');}
+   catch(e){
      let current:Order|null=null;try{current=await requestOrder(entry);setOrder(current);}catch{}
-     setEmail(buyer);
-     setError(current&&!current.pix?'O Pix ainda não foi gerado. Confira o e-mail e tente novamente neste mesmo pedido.':'Não foi possível confirmar a criação do Pix. Consulte o mesmo pedido; não crie outra cobrança.');
+     setEmail(buyer);setAgreed(true);
+     setError(e instanceof Error&&e.message.startsWith('428:')?friendlyError(e,'payment'):current&&!current.pix?'O Pix ainda não foi gerado. Confira o e-mail e tente novamente neste mesmo pedido.':'Não foi possível confirmar a criação do Pix. Consulte o mesmo pedido; não crie outra cobrança.');
    }
  }
  async function payPix(entry:Entry){
-   if(inFlight.current||!order||payBlock(payment,order.price_cents,email))return;inFlight.current=true;setBusy(true);setError('');
+   if(inFlight.current||!order||payBlock(payment,order.price_cents,email,agreed))return;inFlight.current=true;setBusy(true);setError('');
    try{await requestPix(entry,email);}
    finally{inFlight.current=false;setBusy(false);}
  }
@@ -161,13 +162,13 @@ export default function Checkout({court,mode,ranges,quote,held,revision,libraryR
        setEntries(result.entries);setActive(result.entry);setOrder(null);setFiles([]);return result.entry;
      };
      // Captured now: the form is unmounted as soon as an order becomes active.
-     const buyer=email;
+     const buyer=email,consent=agreed;
      const {entry,order:opened}:{entry:Entry;order:Order}=await openOrder(reserve,requestOrder);
      const updated={...entry,id:opened.id,lastStatus:opened.status};
      setOrder(opened);setActive(updated);
      try{await persist(updated);}catch(e){throw new StorageFailure(e);}
-     if(pixEnabled&&opened.status==='pending_payment'&&!opened.pix&&!payBlock(payment,opened.price_cents,buyer))await requestPix(updated,buyer);
-     else if(testEnabled)setEmail(buyer);
+     if(pixEnabled&&opened.status==='pending_payment'&&!opened.pix&&!payBlock(payment,opened.price_cents,buyer,consent))await requestPix(updated,buyer);
+     else if(testEnabled){setEmail(buyer);setAgreed(consent);}
    }catch(e){setError(e instanceof StorageFailure?friendlyError(e.cause,'storage'):friendlyError(e,'order'));}
    finally{inFlight.current=false;creating.current=false;setBusy(false);}
  }
@@ -180,7 +181,7 @@ export default function Checkout({court,mode,ranges,quote,held,revision,libraryR
  const refundText=!order||order.status!=='failed'?'':order.refund_state==='simulated'?'Não foi possível preparar os vídeos. Reembolso simulado registrado; nenhuma cobrança real foi realizada.'
   :order.refund_state==='confirmed'?(order.payment_source==='pix_live'?'Reembolso confirmado pelo Mercado Pago.':'Reembolso confirmado no ambiente de teste. Nenhum dinheiro real foi movimentado.')
   :['queued','submitted'].includes(order.refund_state??'')?(order.payment_source==='pix_live'?'Não foi possível preparar os vídeos. O reembolso está em verificação.':'Não foi possível preparar os vídeos. O reembolso de teste está em verificação.')
-  :'Não foi possível preparar os vídeos após novas tentativas. Procure a administração da arena para resolver a entrega ou o reembolso.';
+  :'Não foi possível preparar os vídeos após novas tentativas. Peça a entrega ou o reembolso no Atendimento.';
 
  return <div id="checkout" className="checkout" aria-busy={busy}>
   {showHistory&&<section id="meus-videos" className="videoLibrary" aria-label="Meus vídeos">
@@ -195,7 +196,7 @@ export default function Checkout({court,mode,ranges,quote,held,revision,libraryR
    {!order&&(busy?<Skeleton kind="order" label="Consultando pedido…"/>:<>{!active.id&&!error&&<ExtraTime starts={active.body.ranges.map(r=>Date.parse(r.start))}/>}<p>A seleção original foi guardada neste aparelho. Você pode tentar novamente sem duplicar o pedido.</p><button type="button" className="primary" onClick={()=>void load(active)}>{active.id?'Consultar novamente':'Tentar envio'}</button></>)}
    {order?.status==='pending_payment'&&pixEnabled&&<>
     {!pixLive&&<Notice kind="info">Homologação Mercado Pago. Não pague o QR Code. A aprovação de teste é automática. Apenas pedidos de R$ 50,00 são aceitos nesta etapa.</Notice>}
-    {!pix?<>{pixLive&&payment&&<PixFields payment={payment} site={site} cents={order.price_cents} email={email} onEmail={setEmail} disabled={busy}/>}{deadline}<button type="button" className="primary" disabled={busy||!!payBlock(payment,order.price_cents,email)} onClick={()=>void payPix(active)}>{busy?'Gerando Pix…':pixLive?'Pagar com Pix':'Gerar Pix de teste'}</button></>
+    {!pix?<>{payment&&<PixFields payment={payment} site={site} agreed={agreed} onAgree={setAgreed} cents={order.price_cents} email={email} onEmail={setEmail} disabled={busy}/>}{deadline}<button type="button" className="primary" disabled={busy||!!payBlock(payment,order.price_cents,email,agreed)} onClick={()=>void payPix(active)}>{busy?'Gerando Pix…':pixLive?'Pagar com Pix':'Gerar Pix de teste'}</button></>
     :pix.state==='pending'?<div className="pix">
       {pix.qr_code&&<><button type="button" className={copied?'primary copied':'primary'} onClick={()=>void copyPix(pix.qr_code!)}><Icon name={copied?'check':'copy'}/><span aria-live="polite">{copied?'Código copiado':pixLive?'Copiar código Pix':'Copiar código de teste'}</span></button>
       <p>{pixLive?'Abra o app do seu banco, escolha Pix Copia e Cola e confirme. A confirmação é automática, mesmo com o celular bloqueado.':'Código de teste, não pagar.'}</p>
@@ -205,7 +206,7 @@ export default function Checkout({court,mode,ranges,quote,held,revision,libraryR
      </div>
     :<Notice kind="info">{pix.state==='review'?'Cobrança em revisão. Não crie outra cobrança.':'Consultando pagamento…'}</Notice>}
    </>}
-   {order?.status==='pending_payment'&&!pixEnabled&&<>{testEnabled&&payment&&<PixFields payment={payment} site={site} cents={order.price_cents} email={email} onEmail={setEmail} disabled={busy}/>}{deadline}<button type="button" className="primary" disabled={busy||!testEnabled||!!payBlock(payment,order.price_cents,email)} onClick={()=>void pay(active)}>{busy?'Confirmando…':testEnabled?'Simular pagamento':'Pagamento indisponível'}</button><small>{paymentNotice(payment)}{paymentExpiryLabel?` Prazo para pagamento: ${paymentExpiryLabel} (horário da arena).`:''}</small></>}
+   {order?.status==='pending_payment'&&!pixEnabled&&<>{testEnabled&&payment&&<PixFields payment={payment} site={site} agreed={agreed} onAgree={setAgreed} cents={order.price_cents} email={email} onEmail={setEmail} disabled={busy}/>}{deadline}<button type="button" className="primary" disabled={busy||!testEnabled||!!payBlock(payment,order.price_cents,email,agreed)} onClick={()=>void pay(active)}>{busy?'Confirmando…':testEnabled?'Simular pagamento':'Pagamento indisponível'}</button><small>{paymentNotice(payment)}{paymentExpiryLabel?` Prazo para pagamento: ${paymentExpiryLabel} (horário da arena).`:''}</small></>}
    {order&&(['paid','processing'].includes(order.status)||order.status==='ready'&&loadingLinks&&!files.length)&&<>
     {/* Only states the server reports. Polling keeps its own pace: the animation is CSS. */}
     <div className="progress" aria-hidden="true"/>
@@ -219,17 +220,17 @@ export default function Checkout({court,mode,ranges,quote,held,revision,libraryR
    </>}
    {order?.status==='expired'&&<>
     <Notice kind="info">{order.download_expires_at?'O prazo de 2 horas para baixar este vídeo terminou. Arquivos já salvos no aparelho não são afetados.':order.pix?.reason==='refused'?'O pagamento foi recusado. Nada foi cobrado. Você pode tentar de novo com um novo pedido.':order.pix?.reason==='not_created'?'O Pix não pôde ser gerado. Nada foi cobrado. Confira o e-mail e crie um novo pedido.':'O prazo para pagamento terminou. Nenhum vídeo foi liberado. Você pode criar um novo pedido.'}</Notice>
-    {quote&&sameSelection&&active.body.delivery===chosenDelivery&&(active.body.quality??'original')===quality&&<>{(pixLive||testEnabled)&&payment&&<PixFields payment={payment} site={site} cents={quote.price_cents} email={email} onEmail={setEmail} disabled={busy}/>}{deadline}<button type="button" className="primary" disabled={busy||downloading||!!payBlock(payment,quote.price_cents,email)} onClick={()=>{if(window.confirm('Criar um novo pedido para esta seleção expirada?'))void create(active.token);}}>Criar novo pedido</button></>}
+    {quote&&sameSelection&&active.body.delivery===chosenDelivery&&(active.body.quality??'original')===quality&&<>{(pixEnabled||testEnabled)&&payment&&<PixFields payment={payment} site={site} agreed={agreed} onAgree={setAgreed} cents={quote.price_cents} email={email} onEmail={setEmail} disabled={busy}/>}{deadline}<button type="button" className="primary" disabled={busy||downloading||!!payBlock(payment,quote.price_cents,email,agreed)} onClick={()=>{if(window.confirm('Criar um novo pedido para esta seleção expirada?'))void create(active.token);}}>Criar novo pedido</button></>}
    </>}
    {refundText&&<Notice kind="error">{refundText}</Notice>}
-   {order&&<details className="fold"><summary>Detalhes do pedido</summary><dl><dt>Entrega</dt><dd>{labels[order.delivery]}</dd><dt>Qualidade</dt><dd>{order.quality==='social'?'Otimizada para redes sociais':'Alta qualidade'}</dd><dt>Duração</dt><dd>{order.duration_seconds} s</dd><dt>Total confirmado</dt><dd>{money(order.price_cents)}</dd></dl><button type="button" disabled={busy||downloading} onClick={()=>void load(active)}>Atualizar status</button></details>}
+   {order&&<details className="fold"><summary>Detalhes do pedido</summary><dl><dt>Entrega</dt><dd>{labels[order.delivery]}</dd><dt>Qualidade</dt><dd>{order.quality==='social'?'Otimizada para redes sociais':'Alta qualidade'}</dd><dt>Duração</dt><dd>{order.duration_seconds} s</dd><dt>Total confirmado</dt><dd>{money(order.price_cents)}</dd></dl>{order.acceptance&&<AcceptedTerms acceptance={order.acceptance}/>}<button type="button" disabled={busy||downloading} onClick={()=>void load(active)}>Atualizar status</button></details>}
    {recoveryMessage&&<small role="status">{recoveryMessage}</small>}
    {error&&<Notice kind="error">{error}</Notice>}
    <button type="button" className="quiet" disabled={busy||downloading} onClick={newPurchase}>{bought?'Fazer nova compra':'Voltar à seleção'}</button>
-   <Support href={site.instagram}/>
+   <Support href={site.instagram} order={order?.id}/>
   </section>:!showHistory&&<>{children}
    {ranges.length>0&&<form id="arena-checkout-form" className="checkoutForm" onSubmit={e=>{e.preventDefault();void create();}}>
-    {quote&&(pixLive||testEnabled)&&payment&&<PixFields payment={payment} site={site} cents={quote.price_cents} email={email} onEmail={setEmail} disabled={busy}/>}
+    {quote&&(pixEnabled||testEnabled)&&payment&&<PixFields payment={payment} site={site} agreed={agreed} onAgree={setAgreed} cents={quote.price_cents} email={email} onEmail={setEmail} disabled={busy}/>}
     <details className="fold purchaseOptions"><summary>Opções de entrega <span>{chosenDelivery==='combined'?'Vídeo único':labels[chosenDelivery]} · {quality==='social'?'redes sociais':'alta qualidade'}</span></summary>
      <fieldset className="deliveryOptions"><legend>Como deseja receber?</legend>{(mode==='full_hour'?(['combined'] as Delivery[]):(['combined','individual','both'] as Delivery[])).map(option=><label key={option} className="deliveryOption"><input type="radio" name="delivery" value={option} checked={chosenDelivery===option} onChange={()=>setDelivery(option)}/><span><strong>{labels[option]}</strong><small>{descriptions[option]}</small></span></label>)}</fieldset>
      <fieldset className="deliveryOptions"><legend>Qualidade do vídeo (mesmo preço)</legend><label className="deliveryOption"><input type="radio" name="quality" checked={quality==='original'} onChange={()=>setQuality('original')}/><span><strong>Alta qualidade</strong><small>Resolução da gravação original. Arquivo maior.</small></span></label><label className="deliveryOption"><input type="radio" name="quality" checked={quality==='social'} onChange={()=>setQuality('social')}/><span><strong>Otimizada para redes sociais</strong><small>Até 720p, MP4 mais leve para compartilhar.</small></span></label></fieldset>
