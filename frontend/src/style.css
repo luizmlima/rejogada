@@ -310,6 +310,31 @@ footer button.quiet{padding:8px 0;color:var(--mist)}footer .support{color:var(--
 .siteHelp summary{display:inline-flex;align-items:center;min-height:44px;cursor:pointer}
 .siteHelp p{max-width:68ch;margin-bottom:10px}
 
+/* Tutorial: a discreet offer, then the editor's own controls with a made-up minute. */
+.welcome{position:fixed;z-index:6;inset:auto 12px calc(12px + env(safe-area-inset-bottom,0px));display:grid;gap:12px;max-width:420px;margin-inline:auto;padding:16px;border-radius:18px;background:var(--paper);box-shadow:0 10px 40px #0009;animation:rise .32s var(--ease)}
+.app:has(.welcome){padding-bottom:190px} /* nothing stays out of reach behind it */
+.welcome h2{font-size:18px}.welcome p{margin-top:2px;color:var(--soft);font-size:14px}
+.welcomeActions{display:flex;flex-wrap:wrap;gap:4px}.welcomeActions button{flex:1 1 auto;min-height:46px;padding-inline:12px;font-size:15px}
+.tutorial{width:min(440px,100%);max-width:none;max-height:100dvh;margin:auto auto 0;padding:0;border:0;border-radius:22px 22px 0 0;background:var(--deep);color:#fff;overflow:hidden auto}
+.tutorial[open]{animation:sheet .3s var(--ease)}.tutorial::backdrop{background:#08140fb3}
+@keyframes sheet{from{transform:translateY(40px);opacity:0}}
+.tutorial .tutorialBody{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:14px var(--gap) calc(18px + env(safe-area-inset-bottom,0px))}
+.tutorial h2{outline:none}.tutorialBody>p{color:var(--mist);font-size:15px;min-height:44px}
+.tutorialHead{display:flex;align-items:center;justify-content:space-between;margin-right:-12px}
+.tutorial .iconButton{border-color:transparent;background:transparent}
+.tutorialCount{display:flex;gap:6px}.tutorialCount i{width:26px;height:4px;border-radius:2px;background:var(--line-dark);transition:background-color .2s}.tutorialCount .on{background:var(--lime)}
+.tutorialDemo{display:grid;align-content:center;min-height:196px;margin-inline:calc(-1*var(--gap))}
+.tutorialDemo .selectionSummary{justify-content:space-between;margin:0;padding:0 var(--gap) 14px;text-align:left;font-variant-numeric:tabular-nums}
+.tutorialDemo .playChips{margin:0;padding:6px var(--gap) 14px;flex-wrap:nowrap}.tutorialDemo .quiet{justify-self:center}
+.tutorialDemo .editorOverview{padding-inline:var(--gap)}
+.demoTotal{display:flex;justify-content:space-between;align-items:baseline;padding:0 var(--gap) 8px;color:var(--mist);font-variant-numeric:tabular-nums}.demoTotal b{color:#fff;font:700 25px var(--display)}
+.demoPictures{position:absolute;inset:0;background:linear-gradient(#ffffff26,#ffffff26) 50% 100%/78px 1.5px repeat-x,linear-gradient(90deg,transparent 38px,#ffffff2e 38px 39.5px,transparent 39.5px) 0 0/78px 100%,linear-gradient(#21402f,#2d543d)}
+/* One thing at a time: what this step is about is the only thing lit. */
+[data-tutorial='0'] .editorOverviewHead,[data-tutorial='1'] .editorHandle span{animation:hint 1.3s ease-out 2}
+[data-tutorial='1'] .editorOverview{display:none}
+@keyframes hint{from{box-shadow:0 0 0 0 #d2f34c99}to{box-shadow:0 0 0 16px #d2f34c00}}
+.tutorialActions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}.tutorialActions button{min-height:52px;border-radius:26px}
+
 /* Small screens show one step at a time; hidden steps stay mounted. */
 @media(max-width:999.98px){
  .app[data-step=find] .steps,.app[data-step=find] .cutter{display:none}
@@ -319,6 +344,7 @@ footer button.quiet{padding:8px 0;color:var(--mist)}footer .support{color:var(--
  .app[data-step=find] .stage{flex:1}
  .replaySelection:has(.playChips) .trimHint{display:none}
 }
+@media(min-width:600px){.tutorial{margin-block:auto;border-radius:22px}}
 @media(min-width:600px) and (max-width:999.98px){
  .finder,.cutter,.checkout,.stageStatus{width:100%;max-width:640px;margin-inline:auto}
 }
@@ -352,6 +378,7 @@ footer button.quiet{padding:8px 0;color:var(--mist)}footer .support{color:var(--
  .purchase{padding:28px 24px}
  .checkout{position:sticky;top:28px;max-height:calc(100vh - 56px);overflow-y:auto;scrollbar-width:thin;margin:-4px;padding:4px}
  footer{padding:0 28px 6px;border-top:1px solid var(--raised)}
+ .welcome{inset:auto 28px 28px auto;margin:0;width:372px}.app:has(.welcome){padding-bottom:0}
 }
 /* Narrow desktop: court and hour in one row above the video. */
 @media(min-width:1000px) and (max-width:1279.98px){
