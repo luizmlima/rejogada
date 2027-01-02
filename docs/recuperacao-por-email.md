@@ -31,19 +31,23 @@ O resumo é apagado quando a compra vence ou é reembolsada, dois dias depois se
 | Código | 6 dígitos de gerador criptográfico, 5 minutos, um só uso |
 | Guarda do código | só um resumo com chave, só em memória; reiniciar a API cancela todos |
 | Tentativas por código | 5; a quinta errada o invalida |
-| Novo código | 60 s entre pedidos e 5 por hora para o mesmo e-mail |
+| Novo código | 60 s entre pedidos; 5 por hora e 10 por 24 h para o mesmo e-mail, no máximo 3 por hora pedidos pela mesma conexão |
 | Por conexão | 20 por hora, quando o túnel informa o endereço (`ARENA_TRUST_CLOUDFLARE=1`) |
-| Mensagens por dia | 90; no máximo 40 para e-mails sem compra disponível, para que abuso não consuma a cota dos clientes |
+| Mensagens por dia | 90. No máximo 40 para e-mails sem compra disponível, e as 25 últimas só para quem ainda não recebeu nenhuma |
+| Mensagens por mês | 2.700 |
+| Contagem | em `storage/config/email-uso.json`, só números; sobrevive a reinícios. Se não puder ser lida ou gravada, nada é enviado |
 | Rotas de recuperação, por minuto | 30 por endereço, 120 no total |
 | Sessão | cookie `HttpOnly`, `SameSite=Strict`, restrito a `/api/recovery`, 1 hora, sem renovação |
-| Download | cada consulta confere de novo dono, estado e prazo; os links são os mesmos, assinados por até 10 minutos |
+| Download | cada consulta confere de novo dono, estado e prazo; os links são assinados por até 10 minutos e deixam de valer no fim das duas horas. Quem receber um link dentro desses minutos consegue baixar |
 
 Antes da confirmação, a resposta é igual para qualquer e-mail, e o envio ocorre à parte para o tempo de resposta também não revelar nada. Nenhum registro contém e-mail, código ou sessão.
 
 **Limites conhecidos**
 
-- Quem digita o e-mail errado no pagamento não recupera em outro aparelho, e quem controla o endereço digitado poderia ver a compra.
-- Alguém que saiba o e-mail de um cliente pode gastar os cinco códigos da hora. O navegador da compra continua funcionando.
+- O pagamento sugere a correção de erros comuns no provedor (`gmial.com`), sem bloquear ninguém, e a tela de preparo mostra o endereço usado. Um erro no nome antes do `@` não é percebido: a compra não abre em outro aparelho, e quem controla o endereço digitado poderia vê-la.
+- Uma conexão sozinha gasta no máximo 3 dos 5 códigos por hora de um cliente. Várias conexões juntas ainda conseguem esgotá-los. O navegador da compra continua funcionando.
+- Para esgotar a reserva dos clientes seria preciso uma compra paga para cada mensagem das últimas 25 do dia.
+- Sem `ARENA_TRUST_CLOUDFLARE=1`, os limites por conexão não se aplicam.
 - Se as 40 mensagens para e-mails sem compra acabarem, esses endereços deixam de receber até a virada do dia (UTC), sem aviso na tela.
 - Se o serviço aceitar a mensagem e ela não chegar, o site não sabe; a tela sugere conferir o spam e reenviar.
 
@@ -61,16 +65,42 @@ Comparação de janeiro de 2027, por pesquisa. **Confirme os valores na página 
 | Amazon SES | nenhuma para contas novas | cerca de US$ 0,10 por mil | mais barato em volume, mais configuração: IAM e saída do modo restrito |
 | Cloudflare Email Service | nenhuma para envio geral | a partir de US$ 5 por mês | em beta; exige Workers pago |
 
-Recomendação: **Resend**. A franquia cobre com folga o uso esperado, e o limite interno de 90 mensagens por dia fica abaixo dos 100 do plano grátis, então não há como gerar cobrança. Trocar de serviço exige só outra classe em `backend/mailer.py`.
+Escolhido: **Resend**, no plano grátis, ainda não contratado. Os limites internos de 90 por dia (UTC, como o do Resend) e 2.700 por mês ficam abaixo da franquia e valem mesmo com reinícios. Segundo as fontes consultadas, o plano grátis não cobra excedente: recusa o envio. A garantia final é não cadastrar cartão nem mudar de plano. Trocar de serviço exige só outra classe em `backend/mailer.py`.
 
 ### Ativar (depende de aprovação do responsável)
 
-1. Criar a conta no Resend e adicionar um subdomínio só para envio, como `mail.rejogada.com.br`, para não misturar com o domínio principal.
-2. No DNS do Cloudflare, criar **exatamente** os registros que o painel mostrar: DKIM (TXT), SPF (TXT) e MX do retorno. Todos como "Somente DNS". Não alterar registros existentes; um domínio só pode ter um SPF.
-3. Se não houver DMARC, começar com `v=DMARC1; p=none;` em `_dmarc` e endurecer depois de ver os relatórios.
-4. Deixar desligado o rastreamento de aberturas e cliques.
-5. Criar uma chave com permissão **só de envio**, limitada a esse domínio.
-6. No servidor, criar `/etc/arena-replay/email.env` (root, 0600) com `sudoedit`. Nunca colocar a chave no Git nem em conversa:
+Só depois de validar com a caixa de teste. Os nomes dos botões podem mudar; o que importa é o valor mostrado no painel.
+
+**1. Conta.** Crie em [resend.com](https://resend.com) com um e-mail da arena e ative a verificação em duas etapas. Fique no plano **Free**, sem cadastrar cartão.
+
+**2. Domínio.** Em *Domains → Add Domain*, informe `mail.rejogada.com.br`, só para envio, e escolha a região São Paulo (`sa-east-1`), se disponível. Não ative o recebimento (*receiving*): mensagens recebidas gastam a mesma franquia. Deixe o rastreamento de aberturas e cliques desligado.
+
+**3. DNS no Cloudflare.** Prefira copiar à mão em vez de *Sign in to Cloudflare*, para ver cada registro. Em *rejogada.com.br → DNS → Records → Add record*, crie os que o Resend mostrar. Com o subdomínio acima, devem ser estes:
+
+| Tipo | Nome | Conteúdo |
+|---|---|---|
+| MX | `send.mail` | o servidor mostrado no painel, prioridade 10 |
+| TXT | `send.mail` | o SPF mostrado no painel (`v=spf1 … ~all`) |
+| TXT | `resend._domainkey.mail` | a chave DKIM, copiada inteira |
+| TXT | `_dmarc.mail` | `v=DMARC1; p=none;` |
+
+Não altere nem apague registros existentes. Se já houver algum com o mesmo nome, pare e confira antes. Esses registros não mudam o site, o túnel nem o Cloudflare Access.
+
+**4. Verificação.** No Resend, clique em *Verify DNS Records* e espere aparecer *Verified*. Pode levar de minutos a algumas horas.
+
+**5. Chave.** Em *API Keys → Create API Key*, permissão **Sending access**, domínio **mail.rejogada.com.br**. Ela aparece uma vez só. Não a coloque em conversa, e-mail, captura de tela ou Git.
+
+**6. Guardar no servidor.** O primeiro comando cria o arquivo protegido; o segundo abre o editor, para a chave não ficar no histórico do terminal:
+
+```bash
+sudo test -e /etc/arena-replay/email.env || sudo install -m 0600 -o root -g root /dev/null /etc/arena-replay/email.env
+```
+
+```bash
+sudoedit /etc/arena-replay/email.env
+```
+
+Conteúdo:
 
 ```ini
 ARENA_EMAIL_PROVIDER=resend
@@ -78,13 +108,20 @@ ARENA_EMAIL_API_KEY=a-chave-do-painel
 ARENA_EMAIL_FROM=Rejogada <codigo@mail.rejogada.com.br>
 ```
 
-7. Carregar o arquivo na API e reiniciar fora do horário de jogos:
+**7. Carregar.** Fora do horário de jogos e sem pedidos em andamento. Se o modo temporário de aprovação estiver ligado com `ARENA_EMAIL_PROVIDER=test`, ele prevalece: retire essa linha antes.
 
 ```bash
-printf '[Service]\nEnvironmentFile=/etc/arena-replay/email.env\n' | sudo tee /etc/systemd/system/arena-api.service.d/70-email.conf && sudo systemctl daemon-reload
+printf '[Service]\nEnvironmentFile=/etc/arena-replay/email.env\n' | sudo tee /etc/systemd/system/arena-api.service.d/70-email.conf && sudo systemctl daemon-reload && sudo systemctl restart arena-api
 ```
 
-Configuração errada é registrada e deixa só a recuperação desligada; o site continua no ar. Para desligar, `ARENA_EMAIL_PROVIDER=disabled`.
+**8. Testar o recebimento.**
+
+1. `curl -fsS http://127.0.0.1:8000/api/site` deve mostrar `"recovery":true`.
+2. Faça uma compra simulada com um e-mail seu e recupere-a em outro aparelho. Repita com Gmail, Outlook e iCloud.
+3. Confira tempo de chegada, pasta de spam e, em *Mostrar original* no Gmail, `SPF`, `DKIM` e `DMARC` como `PASS`.
+4. Em caso de falha, veja `sudo journalctl -u arena-api -n 50 --no-pager`. Aparece só o código HTTP: 401 ou 403 indicam chave ou domínio; 429, limite.
+
+Configuração errada é registrada e deixa só a recuperação desligada; o site continua no ar. Para desligar, `ARENA_EMAIL_PROVIDER=disabled`. Se a chave vazar, apague-a no painel do Resend e crie outra.
 
 ### Testar sem enviar nada
 
@@ -92,7 +129,12 @@ Com `ARENA_EMAIL_PROVIDER=test`, a última mensagem fica em `storage/.email-test
 
 ## Privacidade (LGPD)
 
-- **Finalidade:** gerar o Pix e devolver o acesso à compra, a pedido do próprio cliente. Não há uso para divulgação.
-- **Dados guardados pela arena:** o resumo com chave descrito acima, pelo prazo acima. É pseudonimização, não anonimização: continua sendo dado pessoal.
-- **Com terceiros:** Mercado Pago (pagamento) e o serviço de envio (endereço e mensagem, com transferência internacional). Ambos devem constar do texto de privacidade.
-- **Pendente do responsável:** o texto de privacidade do site, com esses pontos e um canal de atendimento.
+O site tem um aviso curto em **Privacidade**, no rodapé e ao lado do campo de e-mail da compra. Ele descreve só o que o sistema faz; **mudou o tratamento, mude `frontend/src/Privacy.tsx`**.
+
+- **Responsável:** aparece no aviso quando `ARENA_PRIVACY_CONTROLLER` traz nome ou razão social e CNPJ.
+- **Finalidade do e-mail:** gerar o Pix e devolver o acesso à compra, a pedido do cliente. Não há divulgação.
+- **Guardado pela arena:** o resumo com chave, pelo prazo acima. É pseudonimização, não anonimização: continua sendo dado pessoal. O registro do pedido (data, trecho, valor e situação) permanece, sem prazo de exclusão.
+- **Com terceiros:** Mercado Pago e o serviço de envio (endereço e mensagem, com possível transferência internacional). O Cloudflare transporta o acesso ao site.
+- **Imagem:** quem joga é filmado. Isso exige aviso visível na arena, e menores de idade pedem cuidado próprio. O aviso do site não substitui isso.
+
+**Pendente do responsável:** revisão por advogado, identificação do responsável, canal para pedidos dos titulares, prazo de guarda dos registros de venda e sinalização nas quadras.
