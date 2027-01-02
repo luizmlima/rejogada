@@ -19,7 +19,7 @@ type Body={mode:Mode;delivery:Delivery;quality?:Quality;ranges:{start:string;end
 type Entry={token:string;court:string;body:Body;id:string|null;lastStatus?:string};
 type Pix={reason?:'refused'|'not_created';state:string;expires_at?:string;qr_code?:string|null;qr_code_base64?:string|null};
 type Order={payment_source?:string;refund_state?:string;refund_at?:string|null;quality?:Quality;pix?:Pix|null;id:string;court:string;mode:Mode;delivery:Delivery;price_cents:number;duration_seconds:number;status:string;download_expires_at?:string|null;payment_expires_at?:string|null};
-type Props={court:string;mode:Mode;ranges:Body['ranges'];quote:{price_cents:number;duration_seconds:number}|null;revision:number;libraryRequest:number;payment:PaymentConfig|null;wide:boolean;children:ReactNode;closeRequest:number;onOpen:(open:boolean,library:boolean)=>void;onShow:(replace?:boolean)=>void;onNew:(clear:boolean)=>void};
+type Props={court:string;mode:Mode;ranges:Body['ranges'];quote:{price_cents:number;duration_seconds:number}|null;held:boolean;revision:number;libraryRequest:number;payment:PaymentConfig|null;wide:boolean;children:ReactNode;closeRequest:number;onOpen:(open:boolean,library:boolean)=>void;onShow:(replace?:boolean)=>void;onNew:(clear:boolean)=>void};
 const money=(cents:number)=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
 const labels:Record<Delivery,string>={combined:'Vídeo compilado',individual:'Vídeos individuais',both:'Receber ambos'};
 const descriptions:Record<Delivery,string>={combined:'Todas as jogadas em um único arquivo.',individual:'Um arquivo para cada jogada.',both:'Vídeo compilado e arquivos separados.'};
@@ -30,7 +30,7 @@ function onReturn(changed:()=>void){
  return()=>{document.removeEventListener('visibilitychange',changed);window.removeEventListener('online',changed);window.removeEventListener('pageshow',changed);};
 }
 class StorageFailure extends Error{cause:unknown;constructor(cause:unknown){super('storage');this.cause=cause;}}
-export default function Checkout({court,mode,ranges,quote,revision,libraryRequest,closeRequest,payment,wide,children,onOpen,onShow,onNew}:Props){
+export default function Checkout({court,mode,ranges,quote,held,revision,libraryRequest,closeRequest,payment,wide,children,onOpen,onShow,onNew}:Props){
  const [entries,setEntries]=useState<Entry[]>([]),[active,setActive]=useState<Entry|null>(null),[order,setOrder]=useState<Order|null>(null),[delivery,setDelivery]=useState<Delivery>('combined'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[storageOk,setStorageOk]=useState(false),[showHistory,setShowHistory]=useState(false);
  const [quality,setQuality]=useState<Quality>('original');
  const [recoverCode,setRecoverCode]=useState(''),[recoveryMessage,setRecoveryMessage]=useState('');
@@ -47,7 +47,7 @@ export default function Checkout({court,mode,ranges,quote,revision,libraryReques
  const inFlight=useRef(false),creating=useRef(false),filesInFlight=useRef(false);
  const [copied,setCopied]=useState(false);
  // With Pix, submitting is the purchase itself: the order exists only from then on.
- const canSubmit=!!quote&&ranges.length>0&&!busy&&storageOk&&!active&&(testEnabled||!pixBlock(payment,quote.price_cents,email));
+ const canSubmit=!!quote&&!held&&ranges.length>0&&!busy&&storageOk&&!active&&(testEnabled||!pixBlock(payment,quote.price_cents,email));
  const open=!!active||showHistory;
  useEffect(()=>{onOpen(open,showHistory);},[open,showHistory,onOpen]);
  useEffect(()=>{if(closeRequest)setShowHistory(false);},[closeRequest]);
@@ -197,10 +197,16 @@ export default function Checkout({court,mode,ranges,quote,revision,libraryReques
     :<Notice kind="info">{pix.state==='review'?'Cobrança em revisão. Não crie outra cobrança.':'Consultando pagamento…'}</Notice>}
    </>}
    {order?.status==='pending_payment'&&!pixEnabled&&<><button type="button" className="primary" disabled={busy||!testEnabled} onClick={()=>void pay(active)}>{busy?'Confirmando…':testEnabled?'Simular pagamento':'Pagamento indisponível'}</button><small>{paymentNotice(payment)}{paymentExpiryLabel?` Prazo para pagamento: ${paymentExpiryLabel} (horário da arena).`:''}</small></>}
-   {order&&['paid','processing'].includes(order.status)&&<><ol className="orderSteps" aria-label="Etapas do pedido"><li className="done">Pagamento confirmado</li><li className={order.status==='processing'?'working':'waiting'}>{order.status==='paid'?'Aguardando processamento':'Preparando seus vídeos…'}</li><li className="waiting">Disponível para download</li></ol><p role="status"><strong>Pode guardar o celular e continuar jogando.</strong> O vídeo é preparado na arena, mesmo com esta página fechada. Quando voltar, abra o site neste aparelho ou use seu link ou código abaixo. Depois de pronto, ele fica disponível por 2 horas.</p></>}
+   {order&&(['paid','processing'].includes(order.status)||order.status==='ready'&&loadingLinks&&!files.length)&&<>
+    {/* Only states the server reports. Polling keeps its own pace: the animation is CSS. */}
+    <div className="progress" aria-hidden="true"/>
+    <ol className="orderSteps" aria-label="Etapas do pedido"><li className="done">Pagamento confirmado</li>
+     <li className={order.status==='ready'?'done':'working'}>{order.status==='paid'?'Na fila para preparar':order.status==='processing'?'Preparando seus vídeos…':'Vídeo pronto'}{order.status==='processing'&&<small>Recortando e finalizando os arquivos</small>}</li>
+     <li className={order.status==='ready'?'working':'waiting'}>{order.status==='ready'?'Liberando o download…':'Disponível para download'}</li></ol>
+    {order.status!=='ready'&&<p role="status"><strong>Pode guardar o celular e continuar jogando.</strong> O vídeo é preparado na arena, mesmo com esta página fechada. Quando voltar, abra o site neste aparelho ou use seu link ou código abaixo. Depois de pronto, ele fica disponível por 2 horas.</p>}</>}
    {order?.status==='ready'&&<>
     <p role="status">{expiryLabel?`Salve no aparelho até ${expiryLabel} (horário da arena)${left?`: ${left==='1 min'?'resta':'restam'} ${left}`:''}.`:'Disponível por 2 horas após a preparação. Salve no aparelho.'}</p>
-    {files.length>0?<DownloadFiles key={order.id} orderId={order.id} files={files} onBusy={setTransferring} renewFile={renewFile}/>:loadingLinks?<Skeleton kind="files" label="Consultando arquivos…"/>:<button type="button" className="primary" disabled={busy} onClick={()=>void getFiles(active)}>Consultar arquivos</button>}
+    {files.length>0?<DownloadFiles key={order.id} orderId={order.id} files={files} onBusy={setTransferring} renewFile={renewFile}/>:loadingLinks?null:<button type="button" className="primary" disabled={busy} onClick={()=>void getFiles(active)}>Consultar arquivos</button>}
    </>}
    {order?.status==='expired'&&<>
     <Notice kind="info">{order.download_expires_at?'O prazo de 2 horas para baixar este vídeo terminou. Arquivos já salvos no aparelho não são afetados.':order.pix?.reason==='refused'?'O pagamento foi recusado. Nada foi cobrado. Você pode tentar de novo com um novo pedido.':order.pix?.reason==='not_created'?'O Pix não pôde ser gerado. Nada foi cobrado. Confira o e-mail e crie um novo pedido.':'O prazo para pagamento terminou. Nenhum vídeo foi liberado. Você pode criar um novo pedido.'}</Notice>

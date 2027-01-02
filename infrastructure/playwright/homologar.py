@@ -251,6 +251,10 @@ def wait_media_property(page, locator, predicate, *, timeout=45000):
     raise AssertionError(f'Mídia não atingiu a condição {predicate}: {state}')
 
 
+# Seconds loaded without a gap after the playhead; other kept blocks do not count.
+AHEAD = "Array.from({length: v.buffered.length}, (_, i) => i).filter(i => v.buffered.start(i) <= v.currentTime + .1 && v.buffered.end(i) > v.currentTime).reduce((n, i) => v.buffered.end(i) - v.currentTime, 0)"
+
+
 def player_case(page, base, start, report):
     transfers = []
     def finished(request):
@@ -315,17 +319,18 @@ def player_case(page, base, start, report):
     expect(seek).to_have_attribute('max', '3600')
     wait_media_property(page, video, "(v) => Math.abs(v.duration - 3600) < .3")
     seek.press('End')
-    wait_media_property(page, video, "(v) => v.buffered.length > 0 && v.buffered.start(0) >= 3569.8 && v.currentTime >= 3598", timeout=90000)
+    wait_media_property(page, video, "(v) => v.readyState >= 2 && v.buffered.length > 0 && v.buffered.end(v.buffered.length-1) >= 3599.8 && v.currentTime >= 3598", timeout=90000)
     assert len(calls) == count+1, calls
     verify_video_request(calls[-1], start + timedelta(seconds=3570), start + timedelta(seconds=3600))
     expect(page.get_by_role('slider', name='Início da jogada')).to_have_attribute('aria-valuenow', '3570')
     expect(page.get_by_role('slider', name='Fim da jogada')).to_have_attribute('aria-valuenow', '3600')
-    # A distant seek followed by a seek back must not keep the old window.
+    # Seeking back uses what is still in memory, which stays bounded.
     count = len(calls)
     seek.press('Home')
-    wait_media_property(page, video, "(v) => v.buffered.length > 0 && v.buffered.start(0) < .2 && v.buffered.end(v.buffered.length-1) <= 30.2 && v.currentTime < .2", timeout=90000)
-    assert len(calls) == count+1, calls
-    verify_video_request(calls[-1], start, start + timedelta(seconds=30))
+    wait_media_property(page, video, "(v) => v.readyState >= 2 && v.buffered.start(0) < .2 && v.currentTime < .2", timeout=90000)
+    page.wait_for_timeout(500)
+    assert len(calls) == count, 'Voltar a um trecho carregado baixou o bloco de novo.'
+    assert video.evaluate("(v) => Array.from({length: v.buffered.length}, (_, i) => v.buffered.end(i) - v.buffered.start(i)).reduce((a, b) => a + b) <= 120.5"), 'Memória acima do limite.'
     count = len(calls)
     seek.press('ArrowRight')
     wait_media_property(page, video, "(v) => v.currentTime >= .9 && v.currentTime < 1.2")
@@ -339,13 +344,13 @@ def player_case(page, base, start, report):
     expect(end).to_have_attribute('aria-valuenow', '180')
     assert len(calls) == count, calls
     page.get_by_role('button', name='Reproduzir', exact=True).click()
-    wait_media_property(page, video, "(v) => !v.paused && v.buffered.length > 0 && v.buffered.end(v.buffered.length-1) >= 59.8", timeout=90000)
-    assert video.evaluate("(v) => v.buffered.end(v.buffered.length-1)-v.currentTime <= 90.3"), 'Buffer à frente excedeu 90 s.'
+    wait_media_property(page, video, f"(v) => !v.paused && v.currentTime + {AHEAD} >= 59.8", timeout=90000)
+    assert video.evaluate(f"(v) => {AHEAD} <= 90.3"), 'Buffer à frente excedeu 90 s.'
     # Advance near the end of the existing buffer, then verify the rolling
     # window. No request may cover more than 30 seconds or exceed the cut.
     video.evaluate('(v) => {v.currentTime = 59.2;}')
     wait_media_property(page, video, "(v) => !v.paused && v.currentTime >= 60.1 && v.buffered.length > 0 && v.buffered.start(0) >= 29.8 && v.buffered.start(0) < 60", timeout=90000)
-    assert video.evaluate("(v) => v.buffered.end(v.buffered.length-1)-v.currentTime <= 90.3"), 'Janela móvel excedeu 90 s.'
+    assert video.evaluate(f"(v) => {AHEAD} <= 90.3"), 'Janela móvel excedeu 90 s.'
     for body in calls[count:]:
         a, b = (datetime.fromisoformat(body[k]) for k in ('start', 'end'))
         assert start <= a < b <= start + timedelta(seconds=180), body

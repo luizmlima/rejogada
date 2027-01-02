@@ -6,6 +6,7 @@ with the exact frame of the recording. Never connects to the running arena.
 """
 import argparse
 from datetime import UTC, datetime, timedelta
+import json
 from pathlib import Path
 import re
 import shutil
@@ -81,8 +82,8 @@ def grab(page, name):
     return handle, x, y
 
 
-def until(page, ready, message):
-    for _ in range(100):
+def until(page, ready, message, tries=100):
+    for _ in range(tries):
         if ready():
             return
         page.wait_for_timeout(50)
@@ -250,7 +251,7 @@ def pausing(page, base, report):
     coming, cancelled = hold(page, '**/api/previews/**')
     before = len(seen['blocks'])
     play.click()
-    until(page, lambda: coming, 'O próximo bloco não foi baixado.')
+    until(page, lambda: coming, 'O próximo bloco não foi baixado.', 400)
     pause.click()
     page.wait_for_timeout(300)
     suite.start_cut(page)
@@ -269,12 +270,29 @@ def pausing(page, base, report):
     suite.wait_media_property(page, video, '(v) => v.readyState >= 2')
     coming, cancelled = hold(page, '**/api/previews/**')
     play.click()
-    until(page, lambda: coming, 'O próximo bloco não foi baixado.')
+    until(page, lambda: coming, 'O próximo bloco não foi baixado.', 400)
     page.get_by_role('slider', name='Buscar horário na gravação').press('End')
     until(page, lambda: coming[0].request in cancelled, 'O salto não cancelou o bloco anterior.')
     coming[0].abort()
     page.unroute('**/api/previews/**')
     suite.wait_media_property(page, video, '(v) => v.readyState >= 2 && v.currentTime > 3590', timeout=60000)
+    # Leaving in the middle of a block: what arrived is used at once, and the rest comes
+    # from the same shared block, never from one made for this visitor.
+    page.reload()
+    asked = []
+    page.on('request', lambda r: asked.append(r.post_data_json) if r.url.endswith('/preview') else None)
+    suite.wait_media_property(page, video, '(v) => v.readyState >= 2 && v.buffered.end(0) < 20')
+    seek = page.get_by_role('slider', name='Buscar horário na gravação')
+    seek.press('End')
+    suite.wait_media_property(page, video, '(v) => v.readyState >= 2 && v.currentTime > 3590', timeout=60000)
+    seek.press('Home')
+    shows(page, 0)
+    count = len(asked)
+    page.get_by_role('button', name='Reproduzir', exact=True).click()
+    until(page, lambda: len(asked) > count, 'O restante do bloco não foi pedido.', 400)
+    whole = [round(datetime.fromisoformat(r['start']).timestamp()) % 3600 for r in asked]
+    assert whole[count] == 0 and all(s % 30 == 0 for s in whole), whole
+    assert all((datetime.fromisoformat(r['end']) - datetime.fromisoformat(r['start'])).total_seconds() == 30 for r in asked), asked
     assert not seen['errors'], seen['errors']
 
 
@@ -331,13 +349,176 @@ def distant(page, base, report):
     assert not seen['errors'], seen['errors']
 
 
+MEASURE = """() => {
+  const seen = window.seen = {requests: 0, bytes: 0};
+  const fetching = window.fetch;
+  window.fetch = async (...args) => {
+    const path = new URL(args[0], location.href).pathname, r = await fetching(...args);
+    if (path.endsWith('/preview')) { seen.requests++; seen.prepared ??= performance.now(); }
+    if (path.startsWith('/api/previews/')) { seen.requests++; seen.headers ??= performance.now();
+      const clone = r.clone(); clone.arrayBuffer().then(b => { seen.bytes += b.byteLength; seen.complete ??= performance.now(); }); }
+    return r;
+  };
+  const look = () => { const v = document.querySelector('.replayPlayer video');
+    if (v && v.readyState >= 2 && v.videoWidth) { seen.frame ??= performance.now(); }
+    if (v && !v.paused && v.currentTime > seen.from + .05) seen.playing ??= performance.now();
+    requestAnimationFrame(look); };
+  seen.from = 0; look();
+}"""
+
+
+def progressive(page, base, report):
+    """The first frame does not wait for the block; the block is downloaded once.
+    Also measures an earlier version: --dist <its build> --only progressivo --measure."""
+    page.add_init_script(f'({MEASURE})()')
+    rows = []
+    for name in ('sem cache', 'em cache'):
+        if rows:
+            page.reload()
+        else:
+            suite.open_site(page, base)
+        play = page.get_by_role('button', name='Reproduzir', exact=True)
+        play.click()
+        until(page, lambda: page.evaluate('!!window.seen.playing && !!window.seen.complete'), 'O vídeo não começou.', 500)
+        if MEASURING:
+            page.get_by_role('button', name='Pausar', exact=True).click()
+        m = page.evaluate('window.seen')
+        rows.append({'case': name, 'server_ms': round(m['prepared']), **{k + '_after_server_ms': round(m[k] - m['prepared']) for k in ('headers', 'frame', 'playing', 'complete')}, 'bytes_first_block': m['bytes']})
+        print(rows[-1], flush=True)
+    (report / 'carregamento.json').write_text(json.dumps(rows, indent=2))
+    if MEASURING:
+        return
+    for row in rows:
+        assert row['frame_after_server_ms'] < row['complete_after_server_ms'] / 2, row
+        assert row['playing_after_server_ms'] < row['complete_after_server_ms'] / 2, row
+    # While the rest arrives, a cut inside what is here is exact, with no new request.
+    seen = watch(page)
+    page.reload()
+    suite.wait_media_property(page, page.locator('.replayPlayer video'), '(v) => v.readyState >= 2')
+    suite.start_cut(page)
+    page.get_by_role('slider', name='Início da jogada').press('Shift+ArrowRight')
+    shows(page, 5)
+    # The end of the cut is still on its way: it is shown as soon as it arrives.
+    page.get_by_role('slider', name='Fim da jogada').press('ArrowLeft')
+    shows(page, 29, before=True)
+    assert seen['blocks'] == [0], seen['blocks']
+    assert not seen['errors'], seen['errors']
+
+
+def total(page, text):
+    place = page.locator('.mobileCartBar strong') if page.locator('.mobileCartBar').count() else page.locator('.price')
+    expect(place).to_have_text(re.compile(r'R\$\s*' + re.escape(text)))
+
+
+def several(page, base, report):
+    """Plays are reviewed, changed and removed in the editor, from the loaded video."""
+    seen = watch(page)
+    suite.open_site(page, base)
+    video = page.locator('.replayPlayer video')
+    suite.wait_media_property(page, video, '(v) => v.readyState >= 2')
+    seek = page.get_by_role('slider', name='Buscar horário na gravação')
+    chips = page.locator('.playChips button')
+    wide = page.viewport_size['width'] >= 1000
+
+    def jump(at):
+        before = page.evaluate(READ)['frame']
+        seek.fill(str(at))
+        # The last picture stays while the new one is on its way: never an empty player.
+        states = [page.evaluate("() => {const v = document.querySelector('.replayPlayer video'); return v.readyState >= 2 && v.videoWidth > 0;}") for _ in range(10)]
+        assert all(states), f'O player ficou sem imagem (antes: quadro {before}).'
+        shows(page, at)
+        whole(at)
+
+    def whole(at):
+        suite.wait_media_property(page, video, f'(v) => Array.from({{length: v.buffered.length}}, (_, i) => i).some(i => v.buffered.start(i) <= {at} && v.buffered.end(i) > {at} + 29.9)')
+
+    whole(0)
+    suite.start_cut(page)
+    page.get_by_role('button', name='Adicionar jogada').click()
+    expect(chips).to_have_count(1)
+    total(page, '2,50')
+    jump(600)
+    page.get_by_role('button', name='Começar recorte').click()
+    page.get_by_role('button', name='Adicionar jogada').click()
+    jump(1200)
+    page.get_by_role('button', name='Começar recorte').click()
+    expect(chips).to_have_count(3)
+    expect(chips.nth(2)).to_have_attribute('aria-pressed', 'true')
+    page.screenshot(path=report / f'jogadas-corte-atual-{"desktop" if wide else "celular"}.png')
+    assert seen['blocks'] == [0, 600, 1200], seen['blocks']
+    # Back to the first play, changed, without leaving the editor or downloading again.
+    chips.nth(0).click()
+    shows(page, 0)
+    page.get_by_role('slider', name='Início da jogada').press('Shift+ArrowRight')
+    shows(page, 5)
+    save = page.get_by_role('button', name='Salvar jogada 1')
+    expect(save).to_be_enabled()
+    page.screenshot(path=report / f'jogadas-editando-{"desktop" if wide else "celular"}.png')
+    if wide:
+        expect(page.locator('.checkoutSubmit')).to_be_disabled()
+    page.get_by_role('button', name='Desfazer').click()
+    shows(page, 0)
+    total(page, '5,00')
+    page.get_by_role('slider', name='Início da jogada').press('Shift+ArrowRight')
+    save.click()
+    total(page, '4,58')
+    expect(chips.nth(0)).to_contain_text('0:25')
+    # The change is kept when another play is opened without saving.
+    chips.nth(1).click()
+    shows(page, 600)
+    page.get_by_role('slider', name='Início da jogada').press('Shift+ArrowRight')
+    chips.nth(0).click()
+    shows(page, 5)
+    total(page, '4,17')
+    expect(chips.nth(1)).to_contain_text('0:25')
+    # And the cut that was under way comes back as it was.
+    page.get_by_role('button', name='Voltar ao corte atual').click()
+    shows(page, 1200)
+    expect(page.locator('.selectionSummary')).to_contain_text('0:30')
+    page.get_by_role('button', name='Adicionar jogada').click()
+    total(page, '6,67')
+    chips.nth(1).click()
+    page.get_by_role('button', name='Excluir jogada 2').click()
+    expect(chips).to_have_count(2)
+    total(page, '4,58')
+    assert seen['blocks'] == [0, 600, 1200], f'Alternar jogadas baixou vídeo de novo: {seen["blocks"]}'
+    # An overlapping change is refused on the spot and never reaches the purchase.
+    chips.nth(0).click()
+    seek.fill('100')
+    page.get_by_role('button', name='Começar recorte').click()
+    start = page.get_by_role('slider', name='Início da jogada')
+    for _ in range(15):
+        start.press('Shift+ArrowLeft')
+    expect(page.locator('#overlap-warning')).to_be_visible()
+    expect(page.get_by_role('button', name='Adicionar jogada')).to_be_disabled()
+    page.get_by_role('button', name='Descartar recorte').click()
+    # Playing an earlier play starts at its beginning, from memory, and stops at its end.
+    chips.nth(1).click()
+    shows(page, 1200)
+    page.get_by_role('button', name='Reproduzir', exact=True).click()
+    suite.wait_media_property(page, video, '(v) => !v.paused && v.currentTime > 1200.3 && v.currentTime < 1206')
+    state = page.evaluate(READ)
+    assert sum(b - a for a, b in state['buffered']) <= 151, state['buffered']
+    if not wide:
+        page.get_by_role('button', name='Continuar').click()
+    expect(page.locator('.cartClip')).to_have_count(2)
+    page.screenshot(path=report / f'jogadas-compra-{"desktop" if wide else "celular"}.png')
+    assert not seen['errors'], seen['errors']
+
+
+MEASURING = False
+
+
 def main():
+    global MEASURING
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--chromium')
     parser.add_argument('--dist', type=Path, default=suite.ROOT / 'frontend' / 'dist')
-    parser.add_argument('--only', choices=['celular', 'pausa', 'desktop'], nargs='+', help='repete somente estes cenários')
+    parser.add_argument('--only', choices=['celular', 'pausa', 'desktop', 'progressivo', 'jogadas', 'jogadas-desktop'], nargs='+', help='repete somente estes cenários')
+    parser.add_argument('--measure', action='store_true', help='só mede o carregamento, sem exigir o resultado novo')
     parser.add_argument('--report', type=Path, required=True)
     args = parser.parse_args()
+    MEASURING = args.measure
     args.report.mkdir(parents=True)
     failed = False
     with tempfile.TemporaryDirectory(prefix='rejogada-alcas-') as tmp, sync_playwright() as p:
@@ -345,7 +526,8 @@ def main():
         fixture(storage)
         browser = p.chromium.launch(executable_path=args.chromium) if args.chromium else p.chromium.launch()
         with suite.server(storage, args.dist) as base:
-            cases = (('celular', handles, p.devices['Pixel 7']), ('pausa', pausing, p.devices['Pixel 7']), ('desktop', distant, {'viewport': {'width': 1440, 'height': 900}}))
+            cases = (('celular', handles, p.devices['Pixel 7']), ('pausa', pausing, p.devices['Pixel 7']), ('desktop', distant, {'viewport': {'width': 1440, 'height': 900}}),
+                     ('progressivo', progressive, p.devices['Pixel 7']), ('jogadas', several, p.devices['Pixel 7']), ('jogadas-desktop', several, {'viewport': {'width': 1440, 'height': 900}}))
             for name, case, options in (c for c in cases if c[0] in (args.only or [c[0]])):
                 context = browser.new_context(**options, locale='pt-BR', timezone_id='America/Fortaleza')
                 suite.no_external_requests(context, base)

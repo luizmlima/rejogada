@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {editorPrune,nextEditorBlock,selectedPosition,editorPriceCents,avcCodec,seekSelection,startCut,playbackBounds,seekBlock,editorBufferTarget,editorEvictBefore,blockAhead} from './editorBuffer.mjs';
+import {editorDiscard,wholeBlock,loadedAhead,nextEditorBlock,selectedPosition,editorPriceCents,avcCodec,seekSelection,startCut,playbackBounds,seekBlock,editorBufferTarget,editorEvictBefore,blockAhead} from './editorBuffer.mjs';
 test('initial editor fetch is exactly 30 seconds, including when paused',()=>{
  assert.deepEqual(nextEditorBlock({start:0,end:30},0,[],false,true),{start:0,end:30});
  assert.equal(nextEditorBlock({start:0,end:30},0,[[0,30]],true),null);
@@ -122,9 +122,27 @@ test('watching without a cut runs through the whole recording in 30-second block
   assert.equal(nextEditorBlock(all,3599,[[3570,3600]],true),null);
 });
 test('handles far apart never hold more video than playback does',()=>{
-  assert.deepEqual(editorPrune([[0,120]],[5,100]),[]);
-  assert.deepEqual(editorPrune([[0,60],[300,360],[600,630]],[5,610]),[[30,60],[300,360]]);
-  assert.deepEqual(editorPrune([[0,180]],[70,75]),[[0,60],[90,180]]);
+  const size=(all,gone)=>all.concat(gone.map(([a,b])=>[b,a])).reduce((n,[a,b])=>n+b-a,0);
+  assert.deepEqual(editorDiscard([[0,120]],5,[0]),[]);
+  // Both handles stay, and the least recently used blocks leave first.
+  assert.deepEqual(editorDiscard([[0,60],[300,360],[600,630]],610,[600,0,30,300]),[[330,360]]);
+  assert.deepEqual(editorDiscard([[0,30],[300,330],[600,630],[900,930],[1200,1230]],1210,[1200,0,900,600,300]),[[300,330]]);
+  // What surrounds the playhead is never given up for an old block.
+  const playing=[[0,30],[570,690]];
+  assert.deepEqual(editorDiscard(playing,605,[600,0]),[[0,30]]);
+  assert.equal(size(playing,editorDiscard(playing,605,[600,0])),120);
+  assert.deepEqual(editorDiscard([[0,180]],75,[60]),[[0,30]]);
+  assert.deepEqual(editorDiscard([[0,210]],125,[120]),[[0,30],[30,60],[60,90]]);
+});
+test('an earlier play is still in memory after working on others',()=>{
+  const buffered=[[30,60],[600,630],[1200,1230]];
+  assert.deepEqual(editorDiscard(buffered,1205,[1200,600,30]),[]);
+  assert.equal(nextEditorBlock({start:35,end:50},35,buffered,false,true),null);
+  assert.deepEqual(nextEditorBlock({start:35,end:50},35,buffered,true),null);
+});
+test('seconds loaded from a moment stop at the first gap',()=>{
+  assert.equal(loadedAhead([[0,10],[10.05,20],[25,30]],4),16);
+  assert.equal(loadedAhead([[0,10]],12),0);
 });
 test('only who still has a whole block to watch lets others go first',()=>{
  assert.equal(blockAhead(10,[]),false);
@@ -132,4 +150,10 @@ test('only who still has a whole block to watch lets others go first',()=>{
  assert.equal(blockAhead(10,[[0,30],[30,60]]),true);
  assert.equal(blockAhead(10,[[60,90]]),false);
  assert.equal(blockAhead(31,[[0,60]]),false);
+});
+test('a block given up halfway is completed with the shared block, never a new one',()=>{
+ const partial=[{start:600,end:630}],rest=nextEditorBlock({start:600,end:640},601,[[600,626]],true);
+ assert.deepEqual(rest,{start:626,end:630});
+ assert.deepEqual(wholeBlock(rest,partial),{start:600,end:630});
+ assert.deepEqual(wholeBlock({start:630,end:640},partial),{start:630,end:640});
 });

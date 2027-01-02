@@ -84,7 +84,15 @@ main{flex:1;display:flex;flex-direction:column}
 .player video{display:block;width:100%;height:100%;object-fit:contain}
 .playGlyph{position:absolute;inset:0;margin:auto;width:68px;height:68px;display:grid;place-items:center;border-radius:50%;background:#08140fc2;animation:appear .2s var(--ease);color:#fff;pointer-events:none}
 .playGlyph .icon{width:32px;height:32px}
-.playerOverlay{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;font-size:14px;font-weight:600;background:#08140f73;pointer-events:none;animation:appear .25s .15s both}
+.playerOverlay{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:12px;font-size:14px;font-weight:600;pointer-events:none;animation:appear .25s .15s both}
+/* Waiting is never a plain black frame: a calm pulse before the first picture,
+   the last picture dimmed after it. */
+.player video{transition:filter .2s}.player.loading video{filter:brightness(.62) saturate(.7)}
+.playerOverlay:not(.overPicture){background:var(--deep)}
+.playerOverlay:not(.overPicture):before{content:'';position:absolute;inset:0;background:radial-gradient(closest-side,var(--raised),transparent);animation:pulse 1.1s ease-in-out infinite alternate}
+.playerOverlay>span{position:relative}
+.overPicture{inset:auto 0 14px;grid-auto-flow:column;align-items:center;gap:10px;width:fit-content;max-width:calc(100% - 28px);margin-inline:auto;padding:8px 14px;border-radius:12px;background:#08140fd9}
+.overPicture .replaySpinner{width:18px;height:18px;border-width:2px}
 @keyframes appear{from{opacity:0}}
 .dragTime{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:flex;align-items:baseline;gap:8px;padding:6px 14px;border-radius:10px;background:var(--lime);color:var(--ink);font-size:24px;font-variant-numeric:tabular-nums;pointer-events:none}
 .dragTime small{font-family:system-ui,sans-serif;color:var(--ink);font-weight:600}
@@ -146,6 +154,13 @@ main{flex:1;display:flex;flex-direction:column}
 .keyHint{display:none}
 kbd{display:inline-block;min-width:22px;margin:0 3px 0 10px;padding:1px 6px;border-radius:5px;background:var(--raised);color:#fff;font:600 12px/1.5 system-ui,sans-serif;text-align:center}
 .cutActions{display:grid;gap:6px;padding:14px var(--gap) 0}
+/* Plays already in the purchase, editable right here. One line, scrolls sideways. */
+.playChips{display:flex;gap:6px;min-width:0;margin-inline:calc(-1*var(--gap));padding:0 var(--gap) 8px;overflow-x:auto;scrollbar-width:none}
+.playChips button{flex:none;gap:6px;min-height:44px;padding:0 14px;border-radius:22px;border-color:var(--line-dark);background:transparent;color:#fff;font-size:14px;font-variant-numeric:tabular-nums}
+.playChips button b{font-weight:700}.playChips button span{color:var(--mist)}
+.playChips button[aria-pressed=true]{border-color:var(--lime);box-shadow:inset 0 0 0 1px var(--lime)}
+.playChips button[aria-pressed=true] span{color:var(--lime)}
+.editActions{display:flex;justify-content:center;gap:6px}.editActions .icon{width:18px;height:18px}
 .stage .primary{background:var(--lime);border-color:var(--lime);color:var(--ink)}
 .stage .primary .icon{color:inherit}
 .stage .primary:disabled{background:var(--raised);border-color:var(--raised);color:#fff}
@@ -224,7 +239,14 @@ textarea{resize:none;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace;overflo
 .orderSteps li:last-child{padding-bottom:0}
 .orderSteps .done,.orderSteps .working{color:var(--text);font-weight:600}
 .orderSteps .done:before{background:var(--ink);border-color:var(--ink)}
-.orderSteps .working:before{border-color:var(--ink);background:var(--lime)}
+.orderSteps .working:before{left:1px;top:1px;width:20px;height:20px;border:3px solid var(--line);border-top-color:var(--ink);animation:spin .9s linear infinite}
+.orderSteps .working:after{z-index:0}
+.orderSteps small{display:block;color:var(--soft);font-weight:400}
+/* Indeterminate on purpose: the server does not report a percentage. */
+.progress{position:relative;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.progress:after{content:'';position:absolute;inset:0 62% 0 0;border-radius:3px;background:linear-gradient(90deg,var(--ink),#3b6b4f);animation:sweep 1.5s ease-in-out infinite alternate}
+@keyframes sweep{to{transform:translateX(163%)}}
+.pix .waiting{padding:12px 14px;border-radius:12px;background:var(--card)}
 dl{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:14px}dt{color:var(--soft)}dd{text-align:right;font-weight:600}
 .downloadFiles{display:grid;gap:10px}
 .downloadCard{display:grid;gap:12px;padding:16px 16px 4px;border-radius:14px;background:var(--card)}
@@ -284,6 +306,7 @@ footer{background:var(--ink);color:var(--mist);padding:4px var(--gap) 12px;font-
  .app:not([data-step=find]) .libraryToggle span{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
  .app[data-step=pay] .stage,.app[data-step=pay] footer,.app[data-step=cut] footer,.app:not([data-step=pay]) .purchase{display:none}
  .app[data-step=find] .stage{flex:1}
+ .replaySelection:has(.playChips) .trimHint{display:none}
 }
 @media(min-width:600px) and (max-width:999.98px){
  .finder,.cutter,.checkout,.stageStatus{width:100%;max-width:640px;margin-inline:auto}
@@ -313,6 +336,7 @@ footer{background:var(--ink);color:var(--mist);padding:4px var(--gap) 12px;font-
  .trimHint{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px}
  .cutter{padding-bottom:0}
  .cutActions{grid-template-columns:minmax(260px,340px) auto;justify-content:start;align-items:center;gap:8px 14px;padding-top:16px}
+ .playChips{margin-inline:0;padding-inline:0;flex-wrap:wrap}.editActions{grid-column:auto!important}
  .cutActions>:not(button){grid-column:1/-1}.cutActions>button~.hint{grid-column:auto}
  .purchase{padding:28px 24px}
  .checkout{position:sticky;top:28px;max-height:calc(100vh - 56px);overflow-y:auto;scrollbar-width:thin;margin:-4px;padding:4px}
@@ -365,4 +389,4 @@ footer{background:var(--ink);color:var(--mist);padding:4px var(--gap) 12px;font-
  .deliveryOption:hover:not(:has(input:checked)){box-shadow:inset 0 0 0 1px #929d96}
  .libraryItem:hover strong{text-decoration:underline}
 }
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition:none!important}.replaySpinner,.lightSpinner{animation:none!important;border-color:var(--lime)}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition:none!important}.replaySpinner,.lightSpinner{animation:none!important;border-color:var(--lime)}.orderSteps .working:before{animation:none!important;border-color:var(--ink);background:var(--lime)}.progress:after{animation:none!important;inset:0;opacity:.5}}

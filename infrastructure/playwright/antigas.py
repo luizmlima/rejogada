@@ -67,6 +67,7 @@ def notice(page, base, report, name):
     choose(page, last=True)
     expect(page.locator('.ageNotice')).to_have_text([NOTICE])
     # The first cut and the purchase need no confirmation of any kind.
+    expect(page.locator('.editorTile').first).to_be_visible(timeout=30000)  # the last thing the page loads
     page.wait_for_timeout(1500)
     page.screenshot(path=report / f'{name}-aviso.png')
     quiet = len(asked)
