@@ -23,6 +23,10 @@ Stop with Ctrl+C. Use previously completed recording sessions; the recorder can 
   {"start":"2026-11-25T23:59:53-03:00","end":"2026-11-26T00:00:13-03:00"}
   ```
 - `GET /api/previews/{identifier}` — serve only the generated preview; append the returned relative URL to the local server address to play.
+- `GET /api/site` — optional public links and whether recovery by e-mail is available.
+- `POST /api/recovery/code` — `{"email"}`; 202 with `challenge`, `expires_in` and `retry_after`, the same for any address. `GET /api/recovery/code/{challenge}` tells only whether sending failed.
+- `POST /api/recovery/verify` — `{"challenge","code"}`; the available orders, plus an HttpOnly session cookie limited to `/api/recovery`.
+- `GET /api/recovery/orders`, `GET /api/recovery/orders/{id}/files` — the session's own orders, checked again on every call. `POST /api/recovery/close` ends the session. Rules: [recuperacao-por-email.md](recuperacao-por-email.md).
 
 ## Rules and limitations
 

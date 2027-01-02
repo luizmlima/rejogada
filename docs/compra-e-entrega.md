@@ -15,7 +15,7 @@ A página mostra só o que o servidor informa: aguardando pagamento, na fila, pr
 
 - A página reabre a compra em andamento, ou a pronta que ainda não foi salva, e consulta o estado atual.
 - Enquanto está visível, consulta a cada 5 s durante pagamento e preparo e a cada 60 s depois de pronta. Escondida, não consulta. Ao desbloquear, voltar ou recuperar a conexão, consulta na hora. Essas consultas vão só ao servidor da arena, não ao Mercado Pago.
-- O link privado abre o pedido direto; o código é digitado em "Meus vídeos". Os dois são o mesmo segredo aleatório (UUID v4, 122 bits), ficam visíveis desde o pagamento e não pedem cadastro. Quem os tiver abre o pedido.
+- Em outro aparelho, a compra abre com o e-mail do pagamento e um código temporário ([recuperação por e-mail](recuperacao-por-email.md)). Links privados guardados de versões anteriores continuam abrindo, mas não são mais oferecidos.
 
 ## Download automático
 
@@ -25,14 +25,10 @@ O navegador pode recusar ou perguntar antes, sobretudo no iPhone; a página não
 
 ## As duas horas
 
-Contam do momento em que o arquivo fica pronto, não do pedido nem do pagamento. A página mostra o horário final e o tempo restante.
+Contam do momento em que o arquivo fica pronto, não do pedido nem do pagamento. Um aviso aparece logo antes do botão de pagamento; depois, a página mostra o horário final e o tempo restante.
 
 - Transferência iniciada antes do fim pelo servidor da arena termina normalmente: a limpeza espera.
 - **Retomar** uma transferência interrompida depois do fim não é possível. O link de cada arquivo vale até 10 minutos e é renovado enquanto a página está aberta; um download interrompido por mais tempo que isso precisa começar de novo pelo botão.
 - Se o servidor ficar desligado durante as duas horas, o prazo continua correndo.
 
-Testes: `infrastructure/playwright/retorno.py` e `checkout_pix.py`, em Chromium de computador com Pix sintético. O comportamento de iPhone e Android reais está no [roteiro de homologação](homologacao.md#celulares).
-
-## Em aberto: recuperação por e-mail
-
-Não aprovada e não implementada. Exigiria um serviço de envio, guardar ou reutilizar o e-mail do pagamento e um texto de privacidade. Hoje valem o link privado, o código e a reabertura no mesmo aparelho. Decidir depois dos testes com celulares reais.
+Testes: `infrastructure/playwright/retorno.py`, `recuperacao.py` e `checkout_pix.py`, em Chromium de computador com Pix sintético. O comportamento de iPhone e Android reais está no [roteiro de homologação](homologacao.md#celulares).

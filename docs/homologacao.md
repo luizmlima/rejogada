@@ -16,9 +16,10 @@ Depois da atualização, em um celular e em um computador. Com novas cobranças 
 | Preço | 30 s custam R$ 2,50; muda com a duração; hora completa R$ 50,00 | ☐ | ☐ |
 | Várias jogadas | adicionar três; **no próprio editor**, abrir a primeira, ajustar, salvar, desfazer, excluir e voltar ao corte atual; total atualizado; conferir e editar também na compra; aviso de trecho repetido | ☐ | ☐ |
 | Pagamento | código Pix, botão de copiar, prazo | ☐ | ☐ |
-| Preparo | etapas com animação; "Pode guardar o celular"; link e código visíveis | ☐ | ☐ |
+| Preparo | etapas com animação; "Pode guardar o celular"; orientação para voltar depois | ☐ | ☐ |
 | Vídeo pronto | um download automático ou, se recusado, o botão; tempo restante; baixar de novo | ☐ | ☐ |
-| Recuperação | link e código em outro navegador | ☐ | ☐ |
+| Primeira visita | o convite aparece uma vez; tutorial de três passos; "Ver tutorial" no rodapé; o recorte aberto não muda | ☐ | ☐ |
+| Recuperação | em outro navegador, e-mail da compra e código (em teste, de `storage/.email-teste.txt`) | ☐ | ☐ |
 | Retorno | bloquear a tela durante o preparo, voltar e ver o estado atual | ☐ | — |
 | Trecho saindo das 48 h | aviso de tempo extra; compra permitida por até 15 minutos | ☐ | ☐ |
 | Servidor cheio | com muitas abas, a página avisa que está ocupada e abre sozinha | ☐ | ☐ |
@@ -94,6 +95,6 @@ Faça em um **iPhone com Safari** e um **Android com Chrome**.
 | 5 | Tocar em "Salvar vídeo" e abrir o arquivo | o MP4 toca; anote onde ficou salvo | ☐ | ☐ |
 | 6 | Fechar o navegador à força e abrir o site | a compra reaparece; não há segundo download automático | ☐ | ☐ |
 | 7 | Trocar de Wi-Fi para 4G durante um download | continua, ou recomeça pelo botão | ☐ | ☐ |
-| 8 | Abrir o link privado em outro celular | pedido pronto, sem pagar | ☐ | ☐ |
+| 8 | Recuperar a compra em outro celular, com o e-mail | o código chega em segundos, fora do spam; o pedido abre pronto, sem pagar | ☐ | ☐ |
 | 9 | Três recortes separados e uma hora completa | download manual de cada arquivo | ☐ | ☐ |
 | 10 | Compartilhar pelo WhatsApp | vídeo chega inteiro | ☐ | ☐ |

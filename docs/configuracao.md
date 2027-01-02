@@ -8,13 +8,23 @@ O perfil fica em um só arquivo, versionado e sem segredos: [`infrastructure/sys
 |---|---|---|
 | `infrastructure/systemd/homologada.env` | vídeo, prévias, filas e banda | sim |
 | `/etc/arena-replay/pilot.env` | o que é desta instalação: modo de teste, reserva de disco, identificador do HD | só o exemplo |
-| `/etc/arena-replay/r2.env`, `mercadopago.env` | credenciais (0600, root) | nunca |
+| `/etc/arena-replay/r2.env`, `mercadopago.env`, `email.env` | credenciais (0600, root) | nunca |
 
 Para conferir o que está valendo no processo em execução, sem ler nenhuma credencial:
 
 ```bash
 cd /home/arena/Documents/arena-replay && .venv/bin/python infrastructure/scripts/verificar-configuracao.py
 ```
+
+## Atendimento e ajuda
+
+Em `/etc/arena-replay/pilot.env`. Sem endereço, a linha correspondente não aparece no site. Só são aceitos endereços `https` de `instagram.com`; um valor inválido é registrado e ignorado.
+
+| Variável | O que mostra |
+|---|---|
+| `ARENA_INSTAGRAM_URL` | "Precisa de ajuda? Fale conosco pelo Instagram." no rodapé, em Meus vídeos e no pedido |
+| `ARENA_TUTORIAL_VIDEO_URL` | "Assistir ao tutorial em vídeo", em Como funciona? |
+| `ARENA_EMAIL_PROVIDER` | recuperação por e-mail: [como ativar](recuperacao-por-email.md#ativar-depende-de-aprovação-do-responsável) |
 
 ## Banda de envio
 

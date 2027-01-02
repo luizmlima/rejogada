@@ -24,6 +24,6 @@ Piloto privado de uma arena com quatro quadras, ainda **não liberado comercialm
 | Celulares | iPhone com Safari e Android: corte, reprodução, download e compartilhamento |
 | Hora completa (R$ 50) | gravação real de uma hora, exportação nas duas qualidades, tamanho e download dentro de 2 h |
 
-3. Decisões do responsável: termos, privacidade e uso de imagem, atendimento, licença do código e liberação comercial ([checklist](site-release.md)).
+3. Decisões do responsável: serviço de envio da [recuperação por e-mail](recuperacao-por-email.md) e seus registros DNS, endereço do Instagram, termos, privacidade e uso de imagem, licença do código e liberação comercial ([checklist](site-release.md)).
 
 Intenções de Pix em revisão não devem ser apagadas nem liberadas sem confirmação do provedor.

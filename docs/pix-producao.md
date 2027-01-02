@@ -2,8 +2,8 @@
 
 Esta integração usa Checkout Transparente / Orders (`/v1/orders`), não Payments legacy.
 O Pix é criado com preço confirmado pelo backend e e-mail do comprador (exigido pelo provedor).
-Não há cadastro na Rejogada. O e-mail não é guardado no banco ou no armazenamento do navegador;
-é enviado ao Mercado Pago por HTTPS. Não logar corpo, QR, cabeçalhos, e-mail ou Access Token.
+Não há cadastro na Rejogada. O e-mail não é guardado no banco nem no navegador: é enviado ao Mercado Pago por HTTPS,
+e o banco fica só com um resumo com chave, para a [recuperação](recuperacao-por-email.md). Não logar corpo, QR, cabeçalhos, e-mail ou Access Token.
 
 ## Ativação em duas fases
 
