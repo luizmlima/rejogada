@@ -1,62 +1,54 @@
-# Private administration v0.2.1
+# Private administration panel
 
-## Install and start
-Stop both old backend and scheduled recorder/maintenance before extracting the update.
-Run `uv run python -m pytest -q`. This update does not modify the React player UI.
+Served by `arena-admin.service` on `127.0.0.1:8001`, separate from the public site.
+The public API on port 8000 has no administrative routes. Installation and updates
+follow [implantacao.md](implantacao.md); the panel needs no separate upgrade steps.
 
-From the repository root, run once:
+## Access
 
-    uv run python -m backend.admin_auth
+The panel is never published: no public proxy, tunnel hostname or firewall rule may
+point to port 8001, and the service must not bind to another address. Open it on the
+server itself or through an SSH tunnel, as described in [operacao.md](operacao.md):
 
-Choose a unique 16–128 character password and confirm it. No authenticator is
-required in this local-only password mode. Never share the password or the
-credentials file. Credentials are kept in `storage/config/admin-credentials.json`
-(0600), outside Git. Password uses scrypt with a random salt. If migrating from
-v0.2 credentials (TOTP), stop admin service and run the same command with
-`--reset`. Legacy credentials are rejected until explicitly replaced; the reset
-replaces only the credentials file, not operational settings or orders.
+    ssh -L 18001:127.0.0.1:8001 arena
 
-Private administration:
+Then open http://localhost:18001/admin.
 
-    uv run python -m uvicorn backend.admin_server:app --host 127.0.0.1 --port 8001 --no-proxy-headers
+Set the password once, on the server, from the repository root:
 
-Open http://127.0.0.1:8001/admin. Public API on port 8000 has NO administrative
-routes. No public proxy must forward to port 8001. Use the local computer only
-for now. For future remote administration, configure an authenticated private
-SSH tunnel or equivalent private VPN and test firewall/network isolation. Never
-bind the admin service to 0.0.0.0. Use HTTPS if serving over a network. HTTP
-loopback cookies intentionally omit Secure, so remote HTTP access is unsupported.
-Sessions expire after 30 minutes; login/logout and attempts are logged, in-memory
-rate limiting after five failures in five minutes. Only one active session.
-Rate limits and sessions are process-local; restarting
-clears them. A real production security review, host/service privilege isolation,
-HTTPS for the customer-facing API, backup and security tests remain mandatory.
+    .venv/bin/python -m backend.admin_auth
 
-Public API (local simulation only):
+Use a unique password of 16 to 128 characters. To replace it, stop `arena-admin`, run
+the same command with `--reset` and start the service again; orders and settings are
+not touched. Only a salted scrypt hash is kept, in `storage/config/admin-credentials.json`
+(0600), outside Git and outside the database backups.
 
-    ARENA_TEST_PAYMENTS=1 uv run python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+Sessions last 30 minutes and only one is active at a time. Five wrong passwords in
+five minutes block new attempts for that period. Sessions and this counter are in
+memory: restarting the service clears them. Login, logout and failures are logged.
+There is no second factor, which is one more reason to keep the panel private.
+Loopback cookies omit `Secure` on purpose, so plain HTTP over a network is unsupported.
 
-## Operation
-The four editable times are saved atomically in `storage/config/operations.json`.
-New installations default to 17:00–00:00 Monday–Friday and 15:00–00:00 Saturday–Sunday, maintenance 04:00, seven-day retention. Existing daily settings are preserved until explicitly saved in the admin panel. Maintenance must be
-outside recording and more than 15 minutes before recording starts. Settings are
-read every two seconds by scheduled recorder and every 30 seconds by maintenance.
-Explicit CLI `--start`/`--end` override respective configured settings; do not use
-those overrides during normal operation. The services must run independently;
-saving settings does not launch stopped processes.
+## What can be changed here
 
-    uv run python -m recorder.continuous --check-schedule
-    uv run python -m recorder.continuous --scheduled
-    uv run python -m recorder.maintenance --scheduled --apply
+| Action | Effect |
+| --- | --- |
+| Operating hours | Opening on weekdays, opening on weekends, closing and maintenance time |
+| Consultar pagamento | Asks the API for one read-only query to Mercado Pago |
+| Retry a failed export | Puts an eligible paid order back in the queue, without a new charge ([rules](order-refunds.md)) |
+| Answer a support request | One reply, which cannot be edited ([rules](termos-e-atendimento.md#atendimento)) |
 
-Keep maintenance and recording on the same storage root as the APIs. Changing the
-maintenance hour does not force a second execution on an already completed date.
-Sales use the order creation date, not the bank settlement date; the panel never
-exposes buyer tokens. Details show selection ranges,
-order status, duration, delivery format and price. No manual payment approval,
-cancellation, deletion, reprocessing, real payment or price editing is added.
-Disk numbers use decimal GB from the API's byte fields. Last segment is not live
-camera connectivity. The existing SQLite orders and media are not replaced.
+The panel cannot approve, cancel, refund or delete an order, nor change a price.
+Order details never show buyer tokens, recovery codes or credentials.
+
+Hours are saved in `storage/config/operations.json`. New installations start with
+17:00–00:00 on weekdays, 15:00–00:00 on weekends and maintenance at 04:00. Maintenance
+must be outside recording and more than 15 minutes before it starts. The recorder reads
+changes every two seconds and maintenance every 30; saving does not start a stopped
+service, and changing the maintenance time does not repeat a day already done.
+
+Sales use the order creation date, not the settlement date. Disk sizes are decimal GB.
+"Last segment" is the last finished minute of recording, not proof of a live camera.
 
 ## Sections and where each number comes from
 
@@ -64,9 +56,10 @@ camera connectivity. The existing SQLite orders and media are not replaced.
 | --- | --- | --- |
 | Visão geral | Alerts, unsettled payments, gross sales for today/week/month, 30-day chart, arena status | `overview`, `sales` |
 | Vendas | Gross sales by day (30), week (12) or month (12), average ticket, court, payment states, refunds | `sales` (SQLite, read-only) |
-| Pedidos | History, date presets, court, status, payment and refund filters | `orders` |
+| Pedidos | History, date presets, court, status, payment and refund filters; support requests | `orders`, `support` |
 | Operação | Cameras, recorded share of the scheduled window, damaged sessions, queue, services, CPU, RAM, temperature, disk, hardware encoding, maintenance, backups | `overview`, `monitoring` |
 | Nuvem R2 | Occupancy and limits, local versus R2 answers, preview reuse, transfers, free tier estimate | `overview`, `monitoring` |
+| Configurações | Operating hours | `overview`, `settings` |
 
 `overview` keeps its 15-second refresh while the page is visible. `sales` and
 `monitoring` run only while a section that uses them is open, at most once a
@@ -80,14 +73,14 @@ environment and is reported as "sem Pix gerado".
 revenue, and provider refusals as a separate state. A charge closed without
 payment counts as expired; an unexpected result stays under review.
 
-**New local files, with no customer data:**
+**Local files behind these numbers, with no customer data:**
 - `storage/.usage.json`: daily counters written by the API at most once a minute,
-  kept for 62 days. They start at zero when this version is installed.
+  kept for 62 days. They start at zero on a new installation.
 - `storage/.maintenance-health.json`: last sign of life of the maintenance service.
 - `.media-delivery.json` also carries the encoder state and the R2 inventory the
   API already keeps in memory. The panel makes no request to R2.
 
-Services show "Sem registro" until each one has been restarted with this version.
+Services show "Sem registro" until each one reports for the first time.
 CPU use is the average between two panel refreshes. Temperature needs an Intel
 `coretemp` sensor. The recorded share compares manifests with the schedule now in
 force, so it is inaccurate on the day the schedule is changed.
@@ -101,6 +94,8 @@ Alerts: camera without recent recording inside the schedule, silent site or
 maintenance, failed maintenance, last backup older than 48 hours, disk from 80%,
 memory from 90%, processor from 85 °C, hardware encoding unavailable or failing,
 R2 without inventory after an error, and R2 occupancy from 90% of its limit.
+Alerts appear only on this page; nothing is sent outside it
+([external monitoring](preparacao-operacional.md#3-monitoramento-externo)).
 
 ## Pending refunds and uncertain charges
 
@@ -111,7 +106,7 @@ no longer reports a refundable payment, or 30 minutes after submission without
 confirmation. It is never submitted twice; the system keeps checking by GET every
 10 minutes, so a refund completed in the Mercado Pago panel is recognized without
 editing the database. Uncertain charges are listed from the start and require
-action after 35 minutes. The panel cannot approve, cancel or refund.
+action after 35 minutes.
 
 `Consultar pagamento`, in the order details, registers a request that the API answers
 with one GET; the panel service never receives the Mercado Pago credential. Badges
@@ -123,11 +118,7 @@ The banner states the environment from the ledger: production once the API has r
 with production Pix credentials on this database, test otherwise.
 
 ## Validation
-Check public `/admin` and `/api/admin/overview` return 404; private APIs reject
-unauthenticated access. Test password-only login, logout, filters and details, valid
-and invalid schedule changes, refresh/restart persistence, mobile layout at 390px.
-Restore the default schedule after testing if desired. Do not expose either server
-to the internet while test payments are enabled.
 
-Password-only authentication is intentionally weaker than MFA. Keep the private
-service on loopback; do not publish it. Reassess MFA before remote administration.
+After an update, check that `/admin` and `/api/admin/overview` return 404 on port 8000,
+that the private API rejects unauthenticated access, and that login, logout, filters and
+order details work at 390 px. The full list is in [homologacao.md](homologacao.md).

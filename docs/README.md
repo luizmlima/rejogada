@@ -10,6 +10,7 @@ Comece por aqui. O que está em [historico/](historico/README.md) não vale como
 | mudar banda ou outro ajuste | [configuracao.md](configuracao.md) |
 | ver resultados de desempenho | [desempenho.md](desempenho.md), [benchmarks/](benchmarks/README.md) |
 | aprovar a versão ou homologar equipamentos | [homologacao.md](homologacao.md) |
+| preparar backup, avisos, logs, custos e limpeza antes de abrir | [preparacao-operacional.md](preparacao-operacional.md) |
 | abrir ao público | [site-release.md](site-release.md) |
 
 **Operação:** [operacao](operacao.md) · [painel](admin-dashboard.md) · [manutenção](maintenance.md) · [retenção em disco](storage-manager.md) · [gravador](continuous-recorder.md) · [saúde do gravador](recorder-monitoring.md) · [ensaios de falha](failure-injection.md)

@@ -12,20 +12,65 @@ Piloto privado de uma arena com quatro quadras, ainda **não liberado comercialm
 | Novas cobranças | bloqueadas, também porque os Termos e a Política são preliminares |
 | Compra real | uma, de R$ 2,50, em 29/12/2026, estornada pelo operador e confirmada no banco |
 
-## Falta, em ordem
+## Roadmap até a abertura
 
-1. Encerrar o modo temporário de teste no servidor, antes da abertura.
-2. O que depende de equipamento ou serviço real, no [roteiro](homologacao.md#equipamentos-e-serviços-reais):
+A [revisão final](#revisão-final) não encontrou problema crítico. Nada abaixo está feito, salvo indicação. O **como** de cada item operacional está em [preparacao-operacional.md](preparacao-operacional.md); os testes, em [homologacao.md](homologacao.md#equipamentos-e-serviços-reais).
 
-| Depende de | O que confirmar |
+### 1. Ao instalar as câmeras
+
+| Pendência | Risco que evita |
 |---|---|
-| Câmeras | [qualidade e tamanho](homologacao.md#qualidade-e-tamanho) das prévias e dos vídeos comprados; instalação, relógios, gravação por 72 h, HD externo, quedas de energia e rede; só depois, o [substream](configuracao.md#substream-desligado-até-a-homologação-com-câmeras) |
-| Internet da arena | envio medido por cabo em horário de movimento, e a coluna correspondente em [configuracao.md](configuracao.md#banda-de-envio) |
-| R2 | envio e leitura em uso normal, consumo da franquia depois de uma semana |
-| Mercado Pago | itens listados em [pix-estados-e-erros.md](pix-estados-e-erros.md), bloqueio de downloads do pedido estornado, e estorno fora da janela ativa |
-| Celulares | iPhone com Safari e Android: corte, reprodução, download e compartilhamento |
-| Hora completa (R$ 50) | gravação real de uma hora, exportação nas duas qualidades, tamanho e download dentro de 2 h |
+| Configurar `court01` a `court04` no MediaMTX com os endereços reais, guardando as senhas fora do Git, e documentar o passo a passo | o repositório ainda não traz essa configuração |
+| Câmeras em H.264, com endereço fixo e relógio sincronizado | horários errados; outro formato não foi testado |
+| HD externo por UUID. A 4 a 6 Mbps por câmera, 7 dias ocupam cerca de 380 a 570 GB (cálculo) | com menos de 30 GB livres, a gravação para |
+| Servidor que liga sozinho após queda de energia e não suspende; nobreak recomendável | noite sem gravação |
+| [Limite de tamanho dos logs](preparacao-operacional.md#5-tamanho-dos-logs) | disco do sistema cheio |
+| [Segunda cópia dos backups e da chave](preparacao-operacional.md#1-segunda-cópia-dos-backups-e-da-chave) e [teste de restauração](preparacao-operacional.md#2-teste-de-restauração) | hoje as cópias ficam no mesmo SSD do banco: uma falha leva tudo |
 
-3. Decisões do responsável: serviço de envio da [recuperação por e-mail](recuperacao-por-email.md) e seus registros DNS, endereço do Instagram, [termos, privacidade](termos-e-atendimento.md), identificação do fornecedor e uso de imagem e liberação comercial ([checklist](site-release.md)).
+### 2. Homologação física
+
+| Pendência | O que confirmar |
+|---|---|
+| Gravação | um dia inteiro, jogos à noite, [qualidade e tamanho](homologacao.md#qualidade-e-tamanho), 72 h seguidas, quedas de energia, rede e câmera |
+| Internet da arena | envio medido por cabo em horário de movimento. Os [limites de banda](configuracao.md#banda-de-envio) supõem 50 Mbps, ainda não medidos |
+| [Wi-Fi compartilhado](preparacao-operacional.md#7-limite-compartilhado-no-wi-fi) | por cálculo, perto de 20 pessoas durante um jogo atingem o limite por endereço |
+| Espera com trechos não preparados | com 16 pessoas, mediana de 13,5 s na [última medição](desempenho.md) |
+| [R2 e seus custos](preparacao-operacional.md#6-franquias-e-custos-do-r2) | uma semana de uso normal |
+| Celulares | iPhone com Safari e Android: corte, reprodução, download e compartilhamento |
+| Hora completa (R$ 50) | exportação nas duas qualidades e download dentro de 2 h. Acima de 1 GB não cabe no espaço de compras do R2 e sai pelo servidor: cerca de 37 min a 6,2 Mbps |
+
+Só depois disso, avaliar o [substream](configuracao.md#substream-desligado-até-a-homologação-com-câmeras).
+
+### 3. Decisões do responsável e serviços externos
+
+| Pendência | Observação |
+|---|---|
+| [Termos e Política](termos-e-atendimento.md#o-que-falta-do-responsável) revistos por advogado, com identificação do fornecedor | enquanto forem preliminares, cobranças novas são recusadas |
+| Uso de imagem, menores e aviso de filmagem nas quadras | com o advogado |
+| Prazo de guarda de pedidos, aceites e atendimentos | hoje não há exclusão |
+| [Recuperação por e-mail](recuperacao-por-email.md): ativar ou retirar dos Termos | os Termos a prometem e ela está desligada |
+| [CodeQL](preparacao-operacional.md#4-codeql) | independe do servidor; pode ser feito a qualquer momento |
+| Endereço do Instagram | opcional; sem ele, nada aparece no site |
+| Quem abre o painel todos os dias e quem responde ao atendimento | não há aviso fora do painel |
+
+### 4. Preparação da abertura
+
+Nesta ordem, com o site ainda protegido pelo Cloudflare Access:
+
+1. Encerrar o modo temporário de teste no servidor e conferir `test_payments=false`.
+2. [Limpar os dados sintéticos](preparacao-operacional.md#9-limpeza-dos-dados-sintéticos).
+3. Testar com Pix real, com autorização: compra com o navegador fechado, Pix não pago, estorno bloqueando novos downloads, estorno fora da janela de 2 h e os itens de [pix-estados-e-erros.md](pix-estados-e-erros.md#depende-da-api-real).
+4. [Rever o limite por pedido](preparacao-operacional.md#8-limite-por-pedido), hoje de R$ 2,50.
+5. Confirmar o R2 ligado. Os termos da Cloudflare permitem limitar contas que servem vídeo pela CDN sem um serviço próprio para isso, como o R2. A entrega de reserva, pelo servidor, também passa pela Cloudflare; **falta confirmar como a regra se aplica ao túnel**.
+6. Concluir o [checklist de liberação](site-release.md) e autorizar as cobranças.
+7. Abrir o site, mantendo o painel privado, e ligar o [monitoramento externo](preparacao-operacional.md#3-monitoramento-externo).
+
+### 5. Depois da abertura
+
+Sem urgência: remover `pydantic-settings`, dependência sem uso, e avaliar as propostas abertas do Dependabot, uma por vez e com testes.
 
 Intenções de Pix em revisão não devem ser apagadas nem liberadas sem confirmação do provedor.
+
+## Revisão final
+
+Diagnóstico de 02/01/2027 sobre `430d9b2`, aprovado pelo responsável. Foi leitura de código, documentos e resultados anteriores, **sem acesso ao servidor e sem novos testes**. Nenhum problema crítico comprovado. Pagamentos, retomada após reinício, retenção e isolamento do painel não tiveram ressalva relevante no código; o comportamento com câmeras, disco, energia e Pix reais ainda depende da homologação.

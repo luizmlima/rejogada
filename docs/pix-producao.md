@@ -29,6 +29,11 @@ não habilita Pix real. `ARENA_MP_ACCEPT_NEW=0` bloqueia novas cobranças, mas m
 conciliação de pagamentos anteriores, estornos e autenticação de webhooks. Não desligar
 inteiramente o modo de produção se existirem pagamentos reais pendentes.
 `ARENA_MP_MAX_CENTS=250` é um limite por pedido da homologação, não um limite financeiro global.
+Ele precisa ser revisto antes da abertura ([como](preparacao-operacional.md#8-limite-por-pedido)).
+
+Enquanto os Termos e a Política forem preliminares, o servidor recusa cobranças novas mesmo com
+`ARENA_MP_ACCEPT_NEW=1` ([termos-e-atendimento.md](termos-e-atendimento.md)). O passo 9 só funciona
+depois da aprovação deles.
 
 4. Instalar o drop-in `90-mercadopago.conf.example` como `/etc/systemd/system/arena-api.service.d/90-mercadopago.conf`, executar `daemon-reload` e reiniciar API/admin.
 5. Confirmar `GET http://127.0.0.1:8000/api/checkout/config`: `test_payments=false`, `pix_production=true`, `pix_accept_new=false`, `pix_max_cents=250`.
@@ -55,7 +60,9 @@ inteiramente o modo de produção se existirem pagamentos reais pendentes.
 - A leitura autenticada confirma referência local, ID do pedido, ID do pagamento, vendedor,
   aplicação, Brasil, moeda, meio Pix e valor integral efetivamente pago. O corpo do webhook
   não é fonte de aprovação. A assinatura HMAC valida timestamp, request-id e data.id.
-- O pagamento Pix tem validade solicitada de 30 minutos, com limite local adicional das 04h.
+- O pagamento Pix tem validade solicitada de 30 minutos, contada do início da cobrança. Não há mais
+  limite às 04h: vencido o prazo, o sistema consulta o provedor antes de encerrar
+  ([regras](pending-payment-expiry.md)).
   As preparações privadas continuam com TTL de 15 minutos. A retenção dos originais durante
   conciliação evita perda da fonte quando a resposta do provedor é incerta.
 - O GET de conciliação continua mesmo sem webhook. Intenções sem ID podem ser recuperadas
