@@ -27,7 +27,7 @@ Fora do horário de jogos, sem pedido aberto nem download no prazo de 2 horas. O
 **1. Coloque o clone na versão aprovada.** Substitua `COMMIT`:
 
 ```bash
-cd ~/rejogada-comparativo && git fetch origin claude/determined-bohr-l7ivx1 && git switch --detach COMMIT && uv sync --frozen
+cd ~/rejogada-comparativo && git fetch origin main && git switch --detach COMMIT && uv sync --frozen
 ```
 
 **2. Ensaie.** Compila, testa com uma cópia do banco e confere se a arena está parada. Não altera nada:
@@ -51,7 +51,8 @@ O que o comando faz:
 | recusa alterações locais, mudança de dependências e arena em uso | troca código, página já compilada e unidades do systemd |
 | compila e monta a aplicação com o perfil homologado | retira os drop-ins `40-video-optimization` e `45-export-queue`, substituídos pelo perfil |
 | abre uma **cópia** do banco com a versão nova | liga e exige resposta da API, da página e quatro serviços ativos |
-| guarda versão, página, banco e configuração | mostra a configuração em uso e se novas cobranças estão liberadas |
+| guarda versão, página e configuração | faz a cópia verificada do banco, com tudo parado; sem ela, não troca a versão |
+| | mostra a configuração em uso e se novas cobranças estão liberadas |
 
 Qualquer falha depois da parada, inclusive Ctrl+C, traz a versão anterior de volta e confere se ela responde. O site fica fora do ar cerca de um minuto; se houver um envio terminando, a API pode esperar até 15 minutos para parar.
 
@@ -99,7 +100,7 @@ Executada em 01/01/2027 na `a1faca1` ([resultado](desempenho.md)). **Não precis
 Prepare o clone:
 
 ```bash
-cd ~/rejogada-comparativo && git status --short && git fetch origin claude/determined-bohr-l7ivx1 && git switch --detach FETCH_HEAD && git log -1 --oneline
+cd ~/rejogada-comparativo && git status --short && git fetch origin main && git switch --detach FETCH_HEAD && git log -1 --oneline
 ```
 
 ```bash

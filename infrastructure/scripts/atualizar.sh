@@ -11,6 +11,8 @@
 #
 # Execute no clone separado, nunca na pasta de produção. Tudo que pode falhar sem parar o
 # site acontece antes; depois da parada, qualquer falha devolve a versão anterior e religa.
+# A cópia do banco é a exceção: exige o armazenamento só para ela, e o gravador o segura
+# durante todo o horário de funcionamento, mesmo sem câmera. É feita logo depois da parada.
 # O banco nunca é restaurado: isso apagaria pedidos e pagamentos recentes.
 set -euo pipefail
 novo=$(cd "$(dirname "$0")/../.." && pwd -P)
@@ -134,7 +136,7 @@ sem_uso || recusar 'tente quando não houver gravação nem pedido aberto.'
 echo 'sim'
 [[ $acao != conferir ]] || { printf '\nTudo certo. Nada foi alterado na produção.\n'; exit 0; }
 
-passo '4. Guardar a versão atual, o banco e a configuração'
+passo '4. Guardar a versão atual e a configuração'
 sudo -v
 # A parada pode esperar um envio terminar; a senha não pode vencer no meio.
 ( while sleep 50; do kill -0 $$ 2>/dev/null && sudo -n -v 2>/dev/null || exit 0; done ) 9>&- >/dev/null 2>&1 &
@@ -147,9 +149,7 @@ sudo cp -a /etc/arena-replay "$configuracao/arena-replay"
 for item in arena-replay.target "${unidades[@]}" arena-api.service.d arena-admin.service.d arena-recorder.service.d arena-maintenance.service.d; do
     if sudo test -e "/etc/systemd/system/$item"; then sudo cp -a "/etc/systemd/system/$item" "$configuracao/systemd/"; fi
 done
-(cd "$producao" && .venv/bin/python -m recorder.backup --create) || erro 'cópia do banco falhou; nada foi parado.'
 git -C "$producao" fetch --quiet "$novo" HEAD
-ln -sfn "$guardado" "$registro/ultima"
 
 concluido=
 ao_sair() {
@@ -164,10 +164,12 @@ ao_sair() {
     fi
     exit 1
 }
-passo '5. Trocar a versão (site fora do ar a partir daqui)'
+passo '5. Copiar o banco e trocar a versão (site fora do ar a partir daqui)'
 sem_uso || recusar 'a arena entrou em uso; nada foi parado.'
 trap ao_sair EXIT; trap 'exit 1' INT TERM HUP
 sudo systemctl stop arena-replay.target "${unidades[@]}"
+(cd "$producao" && .venv/bin/python -m recorder.backup --create) || erro 'cópia do banco falhou; a versão não foi trocada.'
+ln -sfn "$guardado" "$registro/ultima"
 git -C "$producao" switch --quiet --detach "$commit"
 rm -rf "$producao/frontend/dist"; cp -a "$novo/frontend/dist" "$producao/frontend/dist"
 bash "$producao/infrastructure/scripts/install-pilot-services.sh" >/dev/null

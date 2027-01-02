@@ -17,6 +17,7 @@ import pytest
 from backend.orders import OrderStore
 from recorder.health import publish
 from recorder.settings import Settings, save_settings, settings_path
+from recorder.storage_lock import StorageBusy, storage_lock
 
 ROOT = Path(__file__).parents[1]
 UNITS = {'arena-api.service', 'arena-admin.service', 'arena-recorder.service', 'arena-maintenance.service'}
@@ -32,7 +33,9 @@ exec "${args[@]}"''',
 action=$1; shift
 [ "$1" = --quiet ] && shift
 case $action in
-  stop) rm -f "$STATE"/ativos/*; [ -e "$STATE/parada-falha" ] && { rm "$STATE/parada-falha"; exit 1; }
+  stop) for pid in $(cat "$STATE/gravador" 2>/dev/null); do  # like systemd: returns once the process is gone
+          kill -TERM $pid; while grep -q "^State:.[^Z]" /proc/$pid/status 2>/dev/null; do /bin/sleep .05; done; done
+        rm -f "$STATE"/ativos/*; [ -e "$STATE/parada-falha" ] && { rm "$STATE/parada-falha"; exit 1; }
         [ -e "$STATE/interrompe" ] && { rm "$STATE/interrompe"; kill -TERM $(cat "$STATE/pid"); };;
   start) for u in api admin recorder maintenance; do touch "$STATE/ativos/arena-$u.service"; done
          [ -e "$STATE/gravador-cai" ] && grep -q nova "$PROD/frontend/dist/index.html" && rm "$STATE/ativos/arena-recorder.service";;
@@ -68,7 +71,7 @@ def arena(tmp_path):
     for folder in (clone, prod):
         (folder / '.venv' / 'bin').mkdir(parents=True)
         python = folder / '.venv' / 'bin' / 'python'
-        python.write_text(f'#!/bin/bash\ncase "$*" in *verificar-configuracao.py) exit 0;; esac\nexec {sys.executable} "$@"\n')
+        python.write_text(f'#!/bin/bash\ncase "$*" in *verificar-configuracao.py) exit 0;; *recorder.backup*) ls "$STATE/ativos" >"$STATE/ativos-na-copia"; [ -e "$STATE/copia-falha" ] && exit 1;; esac\nexec {sys.executable} "$@"\n')
         python.chmod(0o755)
     (prod / 'frontend' / 'dist' / 'assets').mkdir(parents=True)
     (prod / 'frontend' / 'dist' / 'index.html').write_text('<html>antiga</html>')
@@ -150,6 +153,67 @@ def test_update_then_back(arena):
 def test_any_failure_after_the_stop_brings_the_old_version_back(arena, flag):
     out, code = arena.run(flags=[flag])
     assert code == 1 and 'REVERTIDO' in out, out
+    old(arena)
+
+
+def snapshots(arena):
+    return list((arena.prod / 'storage' / 'backups').glob('manual-*/manifest.json'))
+
+
+@pytest.fixture
+def recorder(arena):
+    """The real recorder, without cameras, inside the opening hours: it holds the storage all day."""
+    now, storage = datetime.now(ZoneInfo('America/Fortaleza')), arena.prod / 'storage'
+    save_settings(storage, Settings(*((now + timedelta(hours=h)).strftime('%H:%M') for h in (-2, 2, 3))))
+    process = subprocess.Popen([sys.executable, '-m', 'recorder.continuous', '--scheduled', '--rtsp-base', 'rtsp://127.0.0.1:9',
+                                '--root', str(storage / 'recordings')], cwd=arena.clone, start_new_session=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(200):
+            try:
+                with storage_lock(storage, exclusive=True):
+                    pass
+            except StorageBusy:
+                break
+            assert process.poll() is None, 'O gravador não iniciou.'
+            time.sleep(.05)
+        else:
+            pytest.fail('O gravador não segurou o armazenamento.')
+        (arena.state / 'gravador').write_text(str(process.pid))
+        yield process
+    finally:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait()
+
+
+def test_the_recorder_holding_the_storage_does_not_block_the_backup(arena, recorder):
+    out, code = arena.run('--conferir')
+    assert code == 0 and not arena.stopped() and recorder.poll() is None, out
+    out, code = arena.run()
+    assert code == 0 and 'ATUALIZADO' in out, out
+    assert arena.version() == (arena.after, True) and arena.active() == UNITS
+    # One verified copy, made with every service stopped: nothing was written after it.
+    assert len(snapshots(arena)) == 1 and (arena.state / 'ativos-na-copia').read_text() == ''
+    assert recorder.wait(5) == 0  # asked to finish, never killed
+
+
+def test_without_a_backup_the_version_is_never_changed(arena):
+    out, code = arena.run(flags=['copia-falha'])
+    assert code == 1 and 'cópia do banco falhou' in out and 'REVERTIDO' in out, out
+    old(arena)
+    # A failed attempt does not replace the version --reverter goes back to.
+    assert not snapshots(arena) and not (arena.prod.parent / 'registro' / 'ultima').is_symlink()
+
+
+def test_the_storage_is_still_protected_from_whoever_did_not_stop(arena):
+    # Something outside the services (an audit, a repair) is using the storage.
+    with storage_lock(arena.prod / 'storage'):
+        out, code = arena.run()
+    assert code == 1 and 'Storage busy' in out and 'REVERTIDO' in out, out
+    assert not snapshots(arena)
     old(arena)
 
 
